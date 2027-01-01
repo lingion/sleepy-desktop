@@ -185,6 +185,9 @@ pub fn paint_float_card(
         style,
         state.is_grey,
         palette_dark,
+        // 浮卡跟手恒全亮(CourseTableView.kt:1763 注释), 不按 env.drag_dim
+        // 重判: 它与自己的原占位身份同日同节次, 重判会把自己置灰。
+        false,
     );
     // 上下把手: 14dp 命中区中央 16x3 primary 胶囊(FloatOccurrence.kt:513-531)。
     let handle = egui::vec2(16.0, 3.0);

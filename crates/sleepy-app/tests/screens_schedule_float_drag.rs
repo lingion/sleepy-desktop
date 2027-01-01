@@ -19,8 +19,8 @@ use sleepy_app::screens::schedule::float_drag::{
     float_edge_peek_origin_x, float_edge_peek_shrink, float_edge_peek_width_dp,
     float_lift_placement, float_menu_layout, float_scrim_visible, float_scroll_decision,
     project_float_drop, record_drag_direction, scrim_alpha_for, should_compose_float_drag_page,
-    CourseFloatState, EdgeDwell, FloatCommitDecision, FloatGridContext, FloatLift, FloatMenuLayout,
-    FloatRect, FloatScrollViewport, PendingResizeOutcome, FLOAT_DRAG_DIM_ALPHA,
+    CourseFloatState, DragDimTarget, EdgeDwell, FloatCommitDecision, FloatGridContext, FloatLift,
+    FloatMenuLayout, FloatRect, FloatScrollViewport, PendingResizeOutcome, FLOAT_DRAG_DIM_ALPHA,
     FLOAT_EDGE_DWELL_MS, FLOAT_EDGE_DWELL_STEP_MS, FLOAT_EDGE_SLOP_DP, FLOAT_EDGE_ZONE_DP,
     FLOAT_MENU_POPUP_OFFSET_DP, FLOAT_PAGE_ANIM_MS, FLOAT_PAGE_EASING, FLOAT_PEEK_ENTER_SCALE,
     FLOAT_PEEK_FADE_START, FLOAT_SNAP_ANIM_MS,
@@ -1000,6 +1000,24 @@ fn drag_dimmed_only_marks_the_original_placeholder_cell() {
     assert!(!drag_dimmed(&dragging, 1, &c(7, 2, 3, 2)));
     // 同日起点但跨度不同(浮卡被拉伸) → 原占位判定仍按 originEndNode。
     assert!(!drag_dimmed(&dragging, 1, &c(7, 2, 1, 3)));
+}
+
+// ===== DragDimTarget(SchedulePageEnv 置灰目标身份, 从 CourseFloatState
+// 摘出的值拷贝, 供渲染侧按课程身份比对) =====
+
+#[test]
+fn drag_dim_target_mirrors_drag_dimmed_identity_rule() {
+    let state = lifted_state();
+    let mut dragging = state.clone();
+    dragging.dragging = true;
+    let original = c(7, 2, 1, 2);
+    let target = DragDimTarget::from_float_state(&dragging, 1).expect("拖拽中+起拖周应有置灰目标");
+    assert!(target.matches(&original));
+    assert!(!target.matches(&c(8, 2, 1, 2)));
+    // 非拖拽期无置灰目标。
+    assert!(DragDimTarget::from_float_state(&state, 1).is_none());
+    // 翻到别的周无置灰目标。
+    assert!(DragDimTarget::from_float_state(&dragging, 2).is_none());
 }
 
 // ===== 末列浮框竖排(FloatMenuEdgeColumnTest) =====

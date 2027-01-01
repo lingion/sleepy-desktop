@@ -19,6 +19,19 @@ use sleepy_jw::script::grammar::kotlin_trim;
 /// 触发门户桌面版布局。基线 JwWebViewLoginScreen.kt:99-101, 逐字。
 pub const DESKTOP_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36";
 
+/// 审查条目 12: 安卓非桌面模式不显式设置 `userAgentString`, 直接用
+/// Android WebView 自身的默认值——安卓源码里没有这段常量的"逐字"
+/// 文本(基线只在 `desktopUa` 为真时才赋值, 见 JwWebViewLoginScreen.kt
+/// :555-561), 该默认值本身就是一条真实的 Android WebView 移动端 UA。
+/// 桌面三端(WebView2/WebKitGTK/WKWebView)的内核默认 UA 都是各自平台
+/// 的桌面浏览器标识, 不会自然长成移动端的样子, 之前非桌面模式不覆盖
+/// (`user_agent_for` 返回 `None`)会让按 UA 分流的门户(如需要手机版
+/// 入口才显示的页面)在桌面上一直被当桌面版对待, 即使工具条已经显示
+/// "手机版"。这里显式给一条典型的 Android WebView 移动端 UA 字符串,
+/// 换来与安卓同一语义("手机版 = 看起来像手机"), 字符串本身不是基线
+/// 逐字常量, 只是对位安卓默认值的真实形态。
+pub const MOBILE_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/121.0.0.0 Mobile Safari/537.36";
+
 /// 桌面模式 viewport 覆盖 JS (issue #18 PCUA 修复)。
 /// 基线 JwWebViewLoginScreen.kt:118-123: SEP 门户 Bootstrap 2 响应式布局纯宽度驱动
 /// (@media min-width:980px), UA 字符串对布局零影响, 把 layout viewport 钉到

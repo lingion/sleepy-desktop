@@ -55,8 +55,8 @@ use crate::jw_login::outcome::retryable_error_message;
 use crate::jw_login::parsers_wiring::RegistryFrameParsers;
 use crate::jw_login::runtime::{NavigationUrlState, ViewportTimer};
 use crate::jw_login::shell::{
-    drain_login_shell_commands, open_login_webview, request_frame_capture, LoginCaptureState,
-    LoginShellCommand, LoginShellConfig, LoginShellEvent,
+    drain_login_shell_commands, open_login_webview, rebuild_login_webview, request_frame_capture,
+    LoginCaptureState, LoginShellCommand, LoginShellConfig, LoginShellEvent, SepProtocolState,
 };
 use crate::render::sg_interaction_dialog::{
     show_sg_interaction_dialog, SgDialogAction, SgDialogEditState,
@@ -72,6 +72,24 @@ use sleepy_jw::registry::ParserOutput;
 /// ?: "app"`): 桌面内嵌资源不随用户数据目录变化, 用固定字符串即可, 仅
 /// 影响 `manifest_cache` 的键身份, 不影响内嵌内容本身。
 pub(crate) const SG_ASSET_DATA_DIR: &str = "desktop";
+
+/// fix/jw-login-webview 纯函数: egui 点坐标矩形(随当前 `pixels_per_point`
+/// 缩放)换算成 wry 子窗口要用的物理像素 `Rect`。宽或高换算后不足 1 物理
+/// 像素时返回 `None`, 调用方据此跳过这次下发, 不传负数或零尺寸的 bounds
+/// 给 `set_bounds`(wry 0.58.2 对零/负尺寸的行为未定义)。
+pub fn egui_rect_to_webview_bounds(rect: egui::Rect, pixels_per_point: f32) -> Option<wry::Rect> {
+    let width_px = rect.width().max(0.0) * pixels_per_point;
+    let height_px = rect.height().max(0.0) * pixels_per_point;
+    if width_px < 1.0 || height_px < 1.0 {
+        return None;
+    }
+    let x_px = rect.min.x * pixels_per_point;
+    let y_px = rect.min.y * pixels_per_point;
+    Some(wry::Rect {
+        position: wry::dpi::PhysicalPosition::new(x_px as i32, y_px as i32).into(),
+        size: wry::dpi::PhysicalSize::new(width_px as u32, height_px as u32).into(),
+    })
+}
 
 /// 生产时钟: 系统时间毫秒 (测试一律传假时钟, 本函数只服务 `open` 生产路径)。
 pub fn system_now_millis() -> i64 {
@@ -112,6 +130,19 @@ pub enum LoginHostResult {
     Closed,
 }
 
+/// fix/jw-login-webview 纯函数: 离开登录页(用户返回/切到别的底部页面/
+/// 子页栈里不再有 `JwWebViewLogin`)收尾时, 判定这次已经拿到的
+/// `LoginHostResult` 是否仍要经 `consume_jw_login_result` 往下走——
+/// 只有解析成功(`Parsed`)需要放行, 继续走既有落库预览流程;
+/// `Closed`/`FetchError`/`ParseError`/`EmptyCourses`/`Pending` 均已对位
+/// "用户已经主动离开, 不必再额外导航"(`consume_jw_login_result` 对
+/// `Closed` 分支本会退回选校页, 但那是给"用户点击登录窗内返回"这条
+/// 未来才接线的入口用的, 不该在"切到别的页面"这种已经发生过页面切换
+/// 的收尾路径上再叠加一次)。
+pub fn should_consume_result_on_leaving_page(result: &LoginHostResult) -> bool {
+    matches!(result, LoginHostResult::Parsed(_))
+}
+
 /// jw_login 宿主登录接线壳。`F` = `JwFetchSession` 时钟, 生产固定传
 /// `system_now_millis`(函数指针, 使 `LoginHost<fn() -> i64>` 可作为
 /// `main.rs` 字段的具体类型), 测试传假时钟闭包。
@@ -121,10 +152,23 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     commands_rx: Receiver<LoginShellCommand>,
     navigation: Arc<Mutex<NavigationUrlState>>,
     generation: Arc<AtomicU32>,
-    /// `cancelCapture` 取消脚本的发射口 (同一命令通道); 当前批次未暴露
-    /// 调用点 (入口/超时取消的触发留给后续批次), 字段先占位, 避免
-    /// `LoginCaptureState` 创建逻辑与命令通道分散到两处。
-    _capture: LoginCaptureState,
+    /// `cancelCapture` 取消脚本的发射口 (同一命令通道); jw-login-toolbar
+    /// 批起在 `toggle_desktop_ua` 的重建转移函数(`toggle_desktop_ua_and_
+    /// rebuild`)里真正调用到(该函数自己的第一步就是 `cancel_capture`)。
+    capture: LoginCaptureState,
+    /// jw-login-toolbar 批新增: `open()` 时收到的壳配置快照, 供
+    /// `toggle_desktop_ua` 重建网页时复用(`desktop_ua`/`recreate_key`
+    /// 翻转、`url`/`declared_type` 原样保留)。无真实窗口(测试/未打开)
+    /// 时为 `None`。
+    config: Option<LoginShellConfig>,
+    /// jw-login-toolbar 批新增: `open()` 时收到的 SEP cookie jar, 随
+    /// `toggle_desktop_ua` 重建一并复用(UCAS SEP 协议改写只认这一把,
+    /// 重建换新实例会丢失其内部已缓存的 cookie)。无真实窗口时为 `None`。
+    sep_jar: Option<Arc<Mutex<dyn crate::jw_login::cookies::CookieJar + Send>>>,
+    /// jw-login-toolbar 批新增: `open()` 时收到的 viewport 定时器, 随
+    /// `toggle_desktop_ua` 重建一并复用(`ThreadViewportTimer` 本身无状态,
+    /// 复用只是避免重复构造, 不影响正确性)。无真实窗口时为 `None`。
+    timer: Option<Arc<dyn ViewportTimer + Send + Sync>>,
     session: JwFetchSession<F>,
     /// jw-login-retry 批次续作任务 1/2 新增: 帧抓取(T7 DFS)自己的时钟副本
     /// (与 `session` 内部 `JwFetchRuntime` 同一把, 仅供本结构判定
@@ -153,14 +197,42 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     webview: Option<WebView>,
     context: Option<WebContext>,
     result: LoginHostResult,
+    /// 功能错误#4: 当前 `context` 是否已经挂过 `sleepy-sep` 自定义协议。
+    /// 这个标志在两个平台上的含义不同, 消费它的 `should_register_sep_
+    /// protocol` 另按 `cfg!(target_os = "linux")` 传入的
+    /// `protocol_shared_with_context` 区分对待:
+    ///
+    /// - Linux WebKitGTK 的协议注册按 `WebContext` 生效, 同一个 `context`
+    ///   第二次调用 `with_asynchronous_custom_protocol` 会返回
+    ///   `DuplicateCustomProtocol`(wry 0.58.2 webkitgtk/web_context.rs:
+    ///   130-134、lib.rs:1152-1157)——这个 `context` 已经挂过协议后,
+    ///   必须跳过重复注册, 本字段为 `true` 时就对应这一跳过判断。
+    /// - Windows WebView2 的协议表挂在每个网页窗口自身上, 不经过
+    ///   `WebContext`(webview2/mod.rs:531-536、1055、1082)。`toggle_
+    ///   desktop_ua` 重建出的新窗口是全新的注册面, 即使本字段已是
+    ///   `true`(上一个窗口注册过), 仍必须重新调用 `attach_sep_protocol`
+    ///   ——`protocol_shared_with_context = false` 使 `should_register_
+    ///   sep_protocol` 忽略本字段, 每次都重新注册。
+    ///
+    /// `open()` 之前恒为 `false`, 一旦真的挂过一次就是 `true`, 随
+    /// `context` 一起存续——`toggle_desktop_ua` 重建复用同一个
+    /// `context`, 不会把它重置回 `false`(两个平台都不重置, 区别只在
+    /// 这个值被不被用来跳过)。
+    sep_protocol_registered: bool,
+    /// 功能错误#4: 已注册的 `sleepy-sep` 协议处理器现读的"当前标识"
+    /// (当前生效的 User-Agent), 不是注册时捕获的固定值。UA 会随
+    /// `toggle_desktop_ua` 变化, `open_login_webview` 每次重建(不论
+    /// 这次要不要重新调用 `attach_sep_protocol`)都会把最新值写进这个
+    /// 共享单元格——Linux 上协议处理器可能跨好几次重建都不重新注册,
+    /// 全靠这个单元格才能跟上最新 UA; Windows 上虽然每次重建都重新
+    /// 注册、新闭包本可以直接捕获当时的 UA, 但同样经共享单元格现读,
+    /// 两个平台的 `attach_sep_protocol` 调用点不必按平台分叉两套取值
+    /// 写法。
+    sep_current_identifier: Arc<Mutex<Option<String>>>,
     /// jw-sg-asset 第 3 步: 跨帧持有的弹窗编辑态(输入框文本/选中项/
     /// 错误文案), 键身份按当前待答请求的 `id` 换新(`paint_sg_interaction_
     /// dialog` 内部据 `active_request_id` 判定, 本字段只存值不存键)。
     sg_dialog_state: Option<SgDialogEditState>,
-    /// jw-sg-asset 第 3 步: 弹窗占用期间临时隐藏的 WebView 原生层——
-    /// `set_visible` 调用失败(平台不支持等)时退化为"弹窗可能被网页盖住"
-    /// 而非 panic, 本字段记最近一次是否已隐藏, 避免每帧重复调用。
-    webview_hidden_for_dialog: bool,
     /// jw-sg-asset 第 4 步: 当前学校的候选适配器清单(`open`/`new_without_
     /// window` 时算一次, 内嵌资源编译期固定, 不随帧变化, 候选判断与
     /// 弹窗渲染都读这份缓存而非每次重新解析 manifest)。
@@ -170,10 +242,6 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     /// 选择框跨帧编辑态(与 `sg_dialog_state` 分离持有, 两个弹窗互斥
     /// 显示但键身份与生命周期彼此独立, 不共用一个字段)。
     sg_adapter_dialog_state: Option<SgDialogEditState>,
-    /// 选择框占用期间的网页隐藏标记, 语义同 `webview_hidden_for_dialog`,
-    /// 两个弹窗各自独立记, 避免一个弹窗的收起误把另一个弹窗期间的隐藏
-    /// 状态提前复位。
-    webview_hidden_for_adapter_dialog: bool,
     /// 对位 `chooseSgAdapter` 回调里的 `wv.loadUrl(choice.importUrl)`:
     /// 确认选择后产生的导航请求。测试环境无真实 `WebView` 时只落在这个
     /// 字段供断言; 生产环境 `open` 之后每帧一并消费并真正调用
@@ -187,6 +255,36 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     pending_sg_reload: bool,
     /// 重新加载提示的一次性槽位, take_notice 取走后清空。
     notice: Option<String>,
+    /// 审查条目 3: 对位安卓 `editingUrl`(:869-871
+    /// `onNavigationUrlChanged = { url -> if (!editingUrl && !url.
+    /// isNullOrBlank()) currentUrl = url }`)——地址栏正在编辑草稿时,
+    /// 导航回调不得用页面实际跳转地址覆盖 `JwFetchRuntime::current_url`
+    /// (草稿本身由调用方 `main.rs` 的 `jw_login_url_draft` 单独持有,
+    /// 本字段只是编辑态开关的只读镜像, 供 `pump` 内部判定用)。由
+    /// `set_editing_url` 在调用方(工具条"编辑"/"提交"/"返回"三个动作)
+    /// 切换编辑态的同一时刻同步写入, `open`/`new_without_window` 之前
+    /// 恒为 `false`。
+    editing_url: bool,
+    /// fix/jw-login-webview: 最近一次成功下发给 `set_bounds` 的物理像素
+    /// 矩形, 与下一次换算结果相同时跳过重复调用(wry 后端每次 `set_bounds`
+    /// 都触发一次真实平台调用, 同值不重复下发避免无谓抖动)。`None` =
+    /// 尚未成功下发过任何区域。
+    web_bounds: Option<wry::Rect>,
+    /// fix/jw-login-webview: 原生网页当前的真实可见状态缓存, 与统一
+    /// 显隐判定(`sync_webview_visibility`)结果相同时跳过重复
+    /// `set_visible` 调用。建窗时 `with_visible(false)`, 故初始为
+    /// `false`, 与之保持一致。
+    webview_visible: bool,
+    /// 测试专用记录槽: 每次真正(非去重跳过)要下发的 `set_bounds`
+    /// 矩形依次追加在这里, 供测试断言"相同区域不重复下发", 不影响生产
+    /// 行为(仅 `cfg(test)` 编译)。
+    #[cfg(test)]
+    dispatched_bounds: Vec<wry::Rect>,
+    /// 测试专用记录槽: 每次真正(非去重跳过)要下发的 `set_visible` 目标
+    /// 可见状态依次追加在这里, 供测试断言四种遮挡条件各自隐藏/恢复,
+    /// 不影响生产行为。
+    #[cfg(test)]
+    dispatched_visible: Vec<bool>,
 }
 
 impl<F: Fn() -> i64 + Clone> LoginHost<F> {
@@ -208,7 +306,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         runtime.set_sg_adapter_choice(decision.selected);
         Self {
             events,
-            _capture: LoginCaptureState::new(commands_tx.clone()),
+            capture: LoginCaptureState::new(commands_tx.clone()),
             commands_tx,
             commands_rx,
             navigation: Arc::new(Mutex::new(NavigationUrlState::new(""))),
@@ -222,16 +320,26 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             webview: None,
             context: None,
             result: LoginHostResult::Pending,
+            sep_protocol_registered: false,
+            sep_current_identifier: Arc::new(Mutex::new(None)),
+            config: None,
+            sep_jar: None,
+            timer: None,
             sg_dialog_state: None,
-            webview_hidden_for_dialog: false,
             sg_adapter_dialog_open: decision.open_dialog,
             sg_adapter_candidates,
             sg_adapter_dialog_state: None,
-            webview_hidden_for_adapter_dialog: false,
             pending_sg_navigation: None,
             sg_document_used: false,
             pending_sg_reload: false,
             notice: None,
+            editing_url: false,
+            web_bounds: None,
+            webview_visible: false,
+            #[cfg(test)]
+            dispatched_bounds: Vec::new(),
+            #[cfg(test)]
+            dispatched_visible: Vec::new(),
         }
     }
 
@@ -254,14 +362,121 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             &config,
             host.events.clone(),
             host.commands_tx.clone(),
-            timer,
-            sep_jar,
+            timer.clone(),
+            sep_jar.clone(),
             host.navigation.clone(),
             host.generation.clone(),
+            SepProtocolState {
+                registered: &mut host.sep_protocol_registered,
+                current_identifier: host.sep_current_identifier.clone(),
+            },
         )?;
         host.context = Some(context);
         host.webview = Some(webview);
+        // jw-login-toolbar 批: 留一份配置/cookie jar/定时器快照, 供
+        // `toggle_desktop_ua` 重建时复用, 不重新构造新实例。
+        host.config = Some(config);
+        host.sep_jar = Some(sep_jar);
+        host.timer = Some(timer);
         Ok(host)
+    }
+
+    /// 切换电脑版/手机版网页(对位安卓 :559-563 `onToggleUa`——按钮点击后
+    /// `cancelCapture()` + `desktopUa = !desktopUa` + `uaSwitchReload++`
+    /// 触发销毁重建, UA 只在创建期生效): 复用既有转移函数
+    /// `runtime::toggle_desktop_ua_and_rebuild`(内部先 `cancel_capture`,
+    /// 再翻转 `desktop_ua`/`recreate_key`, 用调用方传入的闭包在同一个
+    /// `WebContext` 上重建), 重建前先 `flush_before_rebuild` 冲刷旧代
+    /// 积压命令(义务 10, 对位 `rebuild_login_webview` 自身的前置步骤)、
+    /// `prepare_rebuild_url` 写回当前导航地址(:1079 `loadUrl(lastUrl)`,
+    /// 不回退入口页)。保留当前地址与登录态是因为重建复用同一个
+    /// `WebContext`(cookie 全局共享, wry 语义)且写回了 `lastUrl`。
+    ///
+    /// 重建后把 `web_bounds`/`webview_visible` 缓存清空——新 `WebView`
+    /// 句柄视为"尚未下发过任何区域/可见状态", 调用方下一帧的
+    /// `set_web_area`/`sync_webview_visibility` 会对新句柄重新下发一次
+    /// (不会被"相同区域不重复下发"的去重误判成跳过)。
+    ///
+    /// 没有真实窗口时(测试环境、`open` 失败后留在 `Pending`/错误态,
+    /// 或登录窗已经 `close()`)直接返回 `Ok(())`, 不做任何事——此时
+    /// `config`/`context`/`webview`/`sep_jar`/`timer` 理应同为 `None`
+    /// (`open()`/`close()` 成对维护这五者的在场性), 任一缺失都按"当前
+    /// 不具备重建条件"处理, 不 panic。
+    ///
+    /// 审查条目 7: 对位安卓 :559-563 `onToggleUa`——`cancelCapture()`
+    /// 恒在最前面调用, 不等重建结果。原先本方法完全没有调用取消, 导致
+    /// 脚本抓取后点切换、旧结果在点击后/新页面开始前排队时, `main.rs`
+    /// 仍先重建再消费事件, 实际抓取编号(`host/jw_fetch_runtime.rs` 的
+    /// `JwFetchBudget`)未取消, 旧结果仍能通过校验。经统一的
+    /// `cancel_capture` 同时清空整帧抓取的 `frame_host` 并自增
+    /// `frame_generation`, 按窗口代次过滤旧事件(审查条目 8 的同一防线)。
+    /// 取消动作与是否存在真实窗口无关, 故放在五元组解构之前——与安卓
+    /// 按钮点击时序一致(按钮本身 `enabled = webViewRef != null`, 无
+    /// 真实窗口时这条分支本就不会被触发, 这里提前执行不改变无窗口场景
+    /// 下的后续 `Ok(())` 早退行为)。
+    pub fn toggle_desktop_ua<W: HasWindowHandle>(&mut self, parent: &W) -> wry::Result<()> {
+        self.cancel_capture();
+        let (Some(mut config), Some(mut context), Some(old_webview), Some(sep_jar), Some(timer)) = (
+            self.config.take(),
+            self.context.take(),
+            self.webview.take(),
+            self.sep_jar.clone(),
+            self.timer.clone(),
+        ) else {
+            return Ok(());
+        };
+        let rebuilt = rebuild_login_webview(
+            parent,
+            &mut context,
+            &mut config,
+            &mut self.capture,
+            self.events.clone(),
+            self.commands_tx.clone(),
+            &self.commands_rx,
+            timer.clone(),
+            sep_jar.clone(),
+            self.navigation.clone(),
+            self.generation.clone(),
+            &old_webview,
+            SepProtocolState {
+                registered: &mut self.sep_protocol_registered,
+                current_identifier: self.sep_current_identifier.clone(),
+            },
+        );
+        // 功能错误#5 抽出的纯决策(`resolve_toggle_ua_outcome`): 只有
+        // 重建成功才该丢弃旧窗口, 失败时旧 WebView 与 `context` 都必须
+        // 原样放回——抽成纯函数是为了不用真实窗口也能把两条分支各写
+        // 一条穷举测试, 不止靠读代码判断。
+        let (restored_webview, context, rebuilt) =
+            resolve_toggle_ua_outcome(old_webview, context, rebuilt);
+        match rebuilt {
+            Ok(rebuilt) => {
+                self.webview = Some(rebuilt.webview);
+                self.context = Some(context);
+                self.config = Some(config);
+                self.sep_jar = Some(sep_jar);
+                self.timer = Some(timer);
+                self.web_bounds = None;
+                self.webview_visible = false;
+                Ok(())
+            }
+            Err(err) => {
+                // 重建失败: `restored_webview` 是 `Some(old_webview)`,
+                // 连同 `context`/`config`/`sep_jar`/`timer` 一起原样
+                // 放回——登录页仍然可用(保留原网页/上下文/配置), 用户
+                // 可以再点刷新或再次切换重试, 不会像修复前那样丢失
+                // `context` 导致下一次切换因为取不全这五者而静默
+                // `return Ok(())`、实际什么都没做却回报成功。调用方
+                // (main.rs)仍按既有的 `jw_login_open_error` 槽位把这次
+                // 失败呈现给用户。
+                self.webview = restored_webview;
+                self.context = Some(context);
+                self.config = Some(config);
+                self.sep_jar = Some(sep_jar);
+                self.timer = Some(timer);
+                Err(err)
+            }
+        }
     }
 
     /// 每帧调用一次: 取事件交给会话层(`JwFetchSession::on_shell_event`),
@@ -286,6 +501,20 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             if let LoginShellEvent::UrlChanged(url) | LoginShellEvent::PageFinished(url) = event {
                 if let Ok(mut nav) = self.navigation.lock() {
                     nav.on_page_finished(Some(url.as_str()));
+                }
+                // 审查条目 3: 对位安卓 :869-871 `onNavigationUrlChanged =
+                // { url -> if (!editingUrl && !url.isNullOrBlank())
+                // currentUrl = url }`——`current_url()` 原先只在构造时
+                // 用学校入口初始化一次, 导航事件只更新了上面那份
+                // `navigation`(仅供 `prepare_rebuild_url` 重建时回填
+                // 地址用), 从未跟着实际跳转更新, 导致编辑草稿回填、
+                // 按地址选脚本(`request_capture` 里的
+                // `jw_capture_dispatch::dispatch_capture`)都一直用学校
+                // 入口地址而不是真实当前页。编辑中的草稿不受影响
+                // (`editing_url` 为真时跳过, 草稿本身在 `main.rs` 的
+                // `jw_login_url_draft` 单独持有, 不经这个字段)。
+                if !self.editing_url && !url.is_empty() {
+                    self.session.runtime_mut().set_current_url(url);
                 }
             }
             if let LoginShellEvent::PageStarted(_) = event {
@@ -358,21 +587,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             .active_request()
             .cloned()
         else {
-            if self.webview_hidden_for_dialog {
-                if let Some(webview) = &self.webview {
-                    let _ = webview.set_visible(true);
-                }
-                self.webview_hidden_for_dialog = false;
-            }
             self.sg_dialog_state = None;
             return;
         };
-        if !self.webview_hidden_for_dialog {
-            if let Some(webview) = &self.webview {
-                let _ = webview.set_visible(false);
-            }
-            self.webview_hidden_for_dialog = true;
-        }
         let mut state = self
             .sg_dialog_state
             .take()
@@ -410,8 +627,36 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// `Cancelled` 语义天然覆盖, 本方法不重复判定。
     ///
     /// 与 `paint_sg_interaction_dialog` 同样临时隐藏原生 WebView 层
-    /// (各自独立的隐藏标记, 见字段文档), 两弹窗按会话状态互斥, 不会
-    /// 同帧都要求显示。
+    /// (统一显隐判定收在 `sync_webview_visibility`, 本方法不直接调用
+    /// `set_visible`), 两弹窗按会话状态互斥, 不会同帧都要求显示。
+    /// jw-login-toolbar 批新增: 工具条"切换教务入口"按钮的显示判据——
+    /// 对位安卓 JwWebViewLoginScreen.kt:542 `sgAdapters.size > 1`, 候选
+    /// 不足两个时按钮本身不出现(用户没有可切换的对象)。
+    pub fn has_multiple_sg_adapters(&self) -> bool {
+        self.sg_adapter_candidates.len() > 1
+    }
+
+    /// jw-login-toolbar 批新增: 工具条"切换教务入口"按钮点击入口(对位
+    /// 安卓 :545 `webViewRef?.let(::chooseSgAdapter)`——用户手动点击,
+    /// 与 `new_without_window` 里按 `decide_sg_adapter` 的自动首次弹框
+    /// 是两条独立触发路径, 共用同一个 `sg_adapter_dialog_open` 槽位与
+    /// 下方 `paint_sg_adapter_dialog` 绘制逻辑)。候选不足两个时忽略
+    /// (按钮本身按 `has_multiple_sg_adapters` 不会显示, 这里再保险一层
+    /// 不弹出一个没有候选可选的空框)。
+    ///
+    /// 审查条目 6: 对位安卓 :214-220 `chooseSgAdapter` 开头就是
+    /// `cancelCapture()`——多入口学校正在抓取时点"切换教务入口", 必须
+    /// 先收口旧会话(脚本抓取的 `JwFetchBudget`/`sgSessionId` 以及整帧
+    /// 抓取的 `frame_host`), 否则旧抓取仍可能在选择框停留期间送达结果。
+    /// 候选不足两个(按钮不出现)时不弹框, 也不取消——与安卓同口径, 没有
+    /// 对应点击动作就没有取消动作。
+    pub fn open_adapter_dialog(&mut self) {
+        if self.sg_adapter_candidates.len() > 1 {
+            self.cancel_capture();
+            self.sg_adapter_dialog_open = true;
+        }
+    }
+
     pub fn paint_sg_adapter_dialog(
         &mut self,
         ctx: &egui::Context,
@@ -419,20 +664,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         locale: &str,
     ) {
         if !self.sg_adapter_dialog_open {
-            if self.webview_hidden_for_adapter_dialog {
-                if let Some(webview) = &self.webview {
-                    let _ = webview.set_visible(true);
-                }
-                self.webview_hidden_for_adapter_dialog = false;
-            }
             self.sg_adapter_dialog_state = None;
             return;
-        }
-        if !self.webview_hidden_for_adapter_dialog {
-            if let Some(webview) = &self.webview {
-                let _ = webview.set_visible(false);
-            }
-            self.webview_hidden_for_adapter_dialog = true;
         }
         let request = InteractionRequest {
             session_id: String::new(),
@@ -481,11 +714,16 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 选择, 再让登录视图打开所选项的 importUrl; `index` 越界(理论上
     /// 不会发生, `can_confirm` 已核验已选中且选项数不变)时静默不做
     /// 任何事, 不 panic。
+    ///
+    /// 审查条目 6: 对位安卓 :215-218 第二次 `cancelCapture()`(确认切换
+    /// 时再收口一次, 与打开对话框前那次各自独立, 均不可少)。经统一的
+    /// `cancel_capture` 调用, 同时清空整帧抓取的 `frame_host` 并自增
+    /// `frame_generation`(原先只取消 `JwFetchRuntime` 的脚本/sg 会话)。
     fn confirm_sg_adapter_selection(&mut self, index: i32) {
         let Some(entry) = self.sg_adapter_candidates.get(index as usize).cloned() else {
             return;
         };
-        self.session.runtime_mut().cancel_capture();
+        self.cancel_capture();
         self.session
             .runtime_mut()
             .set_sg_adapter_choice(Some(entry.clone()));
@@ -524,6 +762,100 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         }
     }
 
+    /// jw-login-toolbar 批新增公开口: 对位安卓 :199-212 `cancelCapture`
+    /// 子集(脚本抓取会话态), 供顶部工具条"返回"/"刷新"两个按钮复用——
+    /// 两者在安卓侧点击时都先 `cancelCapture()` 再各自收尾(:511 返回/
+    /// :578 刷新), 桌面没有理由各自重写一遍同样的取消逻辑。
+    ///
+    /// 审查条目 6/7/8 落地统一面: 不只取消 `JwFetchRuntime` 的脚本/sg
+    /// 会话抓取(原有行为), 还一并清空整帧抓取状态机 `frame_host` 并把
+    /// `frame_generation` 自增一代——打开切换入口对话框、确认切换、
+    /// 切换标识、刷新、提交网址这五个动作都经由本方法或下方
+    /// `confirm_sg_adapter_selection`/`open_adapter_dialog`/
+    /// `toggle_desktop_ua` 调用它, 不各自重写一遍。`frame_host` 置空后
+    /// `handle_frame_snapshot`/`tick_frame_retry` 两处既有的"`frame_
+    /// host.as_mut()` 为空即原样返回"分支天然拦下旧代整帧快照与到期
+    /// 重试; 额外自增代次是按审查建议再加一层防线, 即使日后 `frame_
+    /// host` 重新在场也不会被旧代次号误认。
+    pub fn cancel_capture(&mut self) {
+        self.session.runtime_mut().cancel_capture();
+        self.frame_host = None;
+        self.frame_generation = self.frame_generation.wrapping_add(1);
+    }
+
+    /// jw-login-toolbar 批新增: 工具条切换 UA 按钮读取当前是桌面版还是
+    /// 手机版网页, 决定显示哪个图标/文案方向(对位安卓 `desktopUa` 状态
+    /// 读取, JwImportGlassChrome.kt:510-511)。无真实窗口(测试/未打开)
+    /// 时回落到 `false`(与手机版 UA 的默认外观一致), 不 panic。
+    pub fn desktop_ua(&self) -> bool {
+        self.config.as_ref().map(|c| c.desktop_ua).unwrap_or(false)
+    }
+
+    /// jw-login-toolbar 批新增: 工具条非编辑态显示用的当前网页地址
+    /// (对位安卓 `currentUrl`, JwWebViewLoginScreen.kt:498), 导航回调
+    /// (`on_shell_event`/`pump`)已经把它维护在 `session.runtime().
+    /// current_url()` 里, 这里只是开放一个只读访问口。
+    pub fn current_url(&self) -> &str {
+        self.session.runtime().current_url()
+    }
+
+    /// jw-login-toolbar 批补注: 工具条非编辑态第一行显示用的学校名
+    /// (对位安卓 `school.name`, JwWebViewLoginScreen.kt:491-495)——学校
+    /// 本身在整个登录会话期间不变(不随导航/编辑态变化), 这里只是开放
+    /// 一个只读访问口, 与 `current_url()` 同一惯例。
+    pub fn school_name(&self) -> &str {
+        &self.session.runtime().school().name
+    }
+
+    /// 刷新按钮生产入口(对位安卓 :576-579: `cancelCapture()` 之后
+    /// `wv.reload()`)。顺序与安卓一致——先收口旧抓取, 再重新加载页面,
+    /// 避免旧抓取的回调在新页面加载后迟到触发。
+    pub fn refresh(&mut self) {
+        self.cancel_capture();
+        self.reload_webview();
+    }
+
+    /// 地址栏提交生产入口(对位安卓 :434-451 `submitUrl`, 校验部分已拆成
+    /// 纯函数 `validate_submitted_url`, 本方法只负责"校验通过后的导航"
+    /// 这一半——对位 :449-451 `editingUrl = false`(由调用方/绘制层负责
+    /// 退出编辑态, 本结构不持有编辑态)、`cancelCapture()`、
+    /// `webViewRef?.loadUrl(normalized)`)。入参须已是
+    /// `validate_submitted_url` 返回 `Ok` 的规范化地址, 本方法不重复
+    /// 校验。
+    pub fn submit_url(&mut self, normalized_url: &str) {
+        self.cancel_capture();
+        self.navigate_to(normalized_url);
+    }
+
+    /// 审查条目 3: 对位安卓 `editingUrl` 状态——调用方(`main.rs` 工具条
+    /// "编辑"/"提交"/"返回"三个动作, 以及 Esc 优先级链的"退出编辑"一级)
+    /// 在切换地址栏编辑态的同一时刻同步调用, 让 `pump` 据此决定导航
+    /// 回调要不要覆盖 `current_url()`。本结构不持有编辑草稿本身(草稿
+    /// 仍在 `main.rs` 的 `jw_login_url_draft`), 只持有这一个开关。
+    pub fn set_editing_url(&mut self, editing: bool) {
+        self.editing_url = editing;
+    }
+
+    /// 审查条目 10: 对位安卓系统返回 BackHandler(:504-513)的网页历史
+    /// 回退一步——`wv.canGoBack()` 为真时 `wv.goBack()` 并留在登录页
+    /// (返回 `true`), 否则交调用方走"退出登录回选校页"这一级(返回
+    /// `false`)。工具条返回键没有这一步(对位 :508-511 一行只有
+    /// `editingUrl`/`onBack` 两级, 不检查 `canGoBack`——见
+    /// `JwLoginToolbarAction::Back` 对位同一行), 因此本方法只供
+    /// Esc/系统返回路径调用, 不接在工具条返回按钮上。没有真实
+    /// `WebView` 的测试/未打开场景恒为 `false`, 不 panic。
+    pub fn go_back_in_web_history(&mut self) -> bool {
+        let Some(webview) = &self.webview else {
+            return false;
+        };
+        if webview.can_go_back().unwrap_or(false) {
+            let _ = webview.go_back();
+            true
+        } else {
+            false
+        }
+    }
+
     /// 一次性取走重新加载提示文案(对位 :665 `snackbar.showSnackbar(...)`),
     /// 取走后清空, 调用方应经既有提示条通道(`show_import_message`)
     /// 回灌——在"正在获取"提示之后设置/取用, 确保最终可见的是这条,
@@ -531,6 +863,84 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 的在界面上最终可见, 桌面单槽位覆盖写同样效果)。
     pub fn take_notice(&mut self) -> Option<String> {
         self.notice.take()
+    }
+
+    /// fix/jw-login-webview: `main.rs` 每帧把中间给网页的 egui 区域(点,
+    /// 随当前 `pixels_per_point`)传进来, 换算成物理像素后下发
+    /// `webview.set_bounds`——窗口缩放、显示比例变化时区域自然跟着变
+    /// (每帧都传, 换算用纯函数 `egui_rect_to_webview_bounds`)。换算结果
+    /// 与上一次成功下发的相同时跳过调用; 宽或高换算后不足 1 物理像素时
+    /// (子页刚进入布局未稳定等)原样跳过, 不下发。无真实 `WebView`(测试
+    /// 环境)时只更新内部记账, 不触及平台调用。
+    pub fn set_web_area(&mut self, rect: egui::Rect, pixels_per_point: f32) {
+        let Some(bounds) = egui_rect_to_webview_bounds(rect, pixels_per_point) else {
+            // 功能错误#11: 区域换算后无效(宽或高不足 1 物理像素, 例如
+            // 窗口被缩到比工具条+导入条还矮)时, 不能留着旧 `web_bounds`
+            // 不管——`sync_webview_visibility` 只看"区域是否下发过"
+            // (`web_bounds.is_some()`), 留着旧值会让它继续判定"区域
+            // 已就绪"而显示网页, 原生网页因此会盖住被挤占空间后上移的
+            // 导入条。这里清空缓存, 调用方紧随其后的
+            // `sync_webview_visibility`(main.rs 同一帧调用, 测试里也要
+            // 紧跟着调)会据此算出"未下发"从而隐藏——显隐判定统一留在
+            // 那一处, 这里不直接调用 `set_visible`。区域恢复有效后
+            // `web_bounds` 从 `None` 重新变化, 上面的"相同则跳过"判断
+            // 不会再把"曾经有效"误当成"现在仍有效", 会重新下发。
+            self.web_bounds = None;
+            return;
+        };
+        if self.web_bounds == Some(bounds) {
+            return;
+        }
+        if let Some(webview) = &self.webview {
+            let _ = webview.set_bounds(bounds);
+        }
+        self.web_bounds = Some(bounds);
+        #[cfg(test)]
+        self.dispatched_bounds.push(bounds);
+    }
+
+    /// fix/jw-login-webview: 原生登录网页的统一显隐判定——区域已成功
+    /// 下发过至少一次(`web_bounds` 非空, 对位"建窗先隐藏, 首次定好区域
+    /// 再显示", 避免 200x200 默认边界先闪一下)、没有脚本弹窗
+    /// (`SgInteraction::active_request`)、没有适配器选择框
+    /// (`sg_adapter_dialog_open`)、也没有登录出错弹窗(`login_error_
+    /// present`, 由 `main.rs` 的 `jw_login_open_error` 字段传入, 本结构
+    /// 不持有该字段)时才显示, 其余四种任一条件成立都隐藏——四处遮挡
+    /// 来源统一在本方法一处决定, 不再各自直接调用 `set_visible` 互相
+    /// 覆盖。与上一次已下发的可见状态相同时跳过调用。
+    pub fn sync_webview_visibility(&mut self, login_error_present: bool) {
+        let desired = self.web_bounds.is_some()
+            && self
+                .session
+                .runtime()
+                .sg_interaction()
+                .active_request()
+                .is_none()
+            && !self.sg_adapter_dialog_open
+            && !login_error_present;
+        if self.webview_visible == desired {
+            return;
+        }
+        if let Some(webview) = &self.webview {
+            let _ = webview.set_visible(desired);
+        }
+        self.webview_visible = desired;
+        #[cfg(test)]
+        self.dispatched_visible.push(desired);
+    }
+
+    /// 测试专用: 只读访问每次真正下发(未被去重跳过)的 `set_bounds`
+    /// 矩形序列。
+    #[cfg(test)]
+    pub(crate) fn test_dispatched_bounds(&self) -> &[wry::Rect] {
+        &self.dispatched_bounds
+    }
+
+    /// 测试专用: 只读访问每次真正下发(未被去重跳过)的 `set_visible`
+    /// 目标可见状态序列。
+    #[cfg(test)]
+    pub(crate) fn test_dispatched_visible(&self) -> &[bool] {
+        &self.dispatched_visible
     }
 
     /// `LoginShellEvent::FrameSnapshot` 消费点 (基线 captureOnce 回调
@@ -826,6 +1236,11 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         if matches!(self.result, LoginHostResult::Pending) {
             self.result = LoginHostResult::Closed;
         }
+        // fix/jw-login-webview: 离开登录页时取消正在进行的抓取(Script
+        // 分支的会话态与整帧抓取的 `frame_host` 状态机均收口), 与
+        // 窗口句柄一并释放, 不留下一个仍在等结果的半截抓取。
+        self.session.runtime_mut().cancel_capture();
+        self.frame_host = None;
         self.webview = None;
         self.context = None;
     }
@@ -924,6 +1339,26 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 }
 
+/// 功能错误#5 抽出的纯决策, 供 `LoginHost::toggle_desktop_ua` 消费:
+/// 重建成功时旧窗口该被丢弃、换上新句柄, 这里返回 `None` 让调用方
+/// 不再持有它; 重建失败时旧窗口不能被丢弃, 返回 `Some(old_webview)`
+/// 原样交还调用方。`context` 不参与成功/失败判断, 两条分支都原样
+/// 放回——修复前的缺陷正是失败分支漏放了 `context`, 下一次切换因为
+/// `LoginHost::context` 变成 `None` 就会在 `toggle_desktop_ua` 开头的
+/// 五元组 `let...else` 直接短路 `return Ok(())`, 静默假装成功, 实际
+/// 什么都没做。抽成泛型纯函数是为了不建真实窗口也能把两条分支都
+/// 测到, 不止靠读代码判断这条规则有没有被改歪。
+fn resolve_toggle_ua_outcome<Wv, Ctx, T, E>(
+    old_webview: Wv,
+    context: Ctx,
+    rebuilt: Result<T, E>,
+) -> (Option<Wv>, Ctx, Result<T, E>) {
+    match rebuilt {
+        Ok(ok) => (None, context, Ok(ok)),
+        Err(err) => (Some(old_webview), context, Err(err)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -932,6 +1367,15 @@ mod tests {
     use std::cell::Cell;
     use std::collections::BTreeSet;
     use std::rc::Rc;
+
+    /// clippy `type_complexity` 收口: 下面
+    /// `refresh_submit_and_toggle_ua_all_clear_stale_frame_capture` 测试
+    /// 要把 `refresh`/`submit_url`/`toggle_desktop_ua` 三个动作塞进同一个
+    /// `Vec` 轮着跑, 动作类型本身(`fn(&mut LoginHost<fn() -> i64>)`)
+    /// 和外面一层 `fn() -> i64` 时钟类型参数嵌在一起导致类型表达式过长。
+    /// 这两个别名只是把同一个类型拆成两段命名, 不改变任何类型或行为。
+    type TestHost = LoginHost<fn() -> i64>;
+    type HostAction = fn(&mut TestHost);
 
     fn fake_school() -> School {
         School {
@@ -2831,5 +3275,588 @@ mod tests {
                 other => panic!("kind={kind} 应落 FetchError, 实际 {other:?}"),
             }
         }
+    }
+
+    // fix/jw-login-webview: 登录网页铺满页面并随窗口变化——换算纯函数、
+    // 区域去重、四种遮挡条件统一显隐、离开登录页释放宿主四组测试。
+
+    #[test]
+    fn egui_rect_to_webview_bounds_scales_with_pixels_per_point() {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(300.0, 150.0));
+        for ppp in [1.0_f32, 1.5, 2.0] {
+            let bounds = egui_rect_to_webview_bounds(rect, ppp).expect("区域足够大不应为 None");
+            let position: wry::dpi::PhysicalPosition<i32> = bounds.position.to_physical(ppp as f64);
+            let size: wry::dpi::PhysicalSize<u32> = bounds.size.to_physical(ppp as f64);
+            assert_eq!(position.x, (10.0 * ppp) as i32, "ppp={ppp}");
+            assert_eq!(position.y, (20.0 * ppp) as i32, "ppp={ppp}");
+            assert_eq!(size.width, (300.0 * ppp) as u32, "ppp={ppp}");
+            assert_eq!(size.height, (150.0 * ppp) as u32, "ppp={ppp}");
+        }
+    }
+
+    #[test]
+    fn egui_rect_to_webview_bounds_rejects_sub_pixel_regions() {
+        let tiny = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(0.4, 0.4));
+        assert!(
+            egui_rect_to_webview_bounds(tiny, 1.0).is_none(),
+            "换算后不足 1 物理像素的宽高不应下发(也不应产出负数/零尺寸)"
+        );
+        let zero_height = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 0.0));
+        assert!(egui_rect_to_webview_bounds(zero_height, 2.0).is_none());
+    }
+
+    #[test]
+    fn set_web_area_same_region_is_not_redispatched() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 64.0), egui::vec2(800.0, 400.0));
+        host.set_web_area(rect, 1.0);
+        host.set_web_area(rect, 1.0);
+        host.set_web_area(rect, 1.0);
+        assert_eq!(
+            host.test_dispatched_bounds().len(),
+            1,
+            "相同区域重复传入不应重复下发 set_bounds"
+        );
+        // 换算后的区域真的变了(窗口缩放), 才应该再下发一次。
+        host.set_web_area(rect, 2.0);
+        assert_eq!(host.test_dispatched_bounds().len(), 2);
+    }
+
+    #[test]
+    fn webview_visibility_stays_hidden_until_area_is_ready() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        host.sync_webview_visibility(false);
+        assert_eq!(
+            host.test_dispatched_visible(),
+            [] as [bool; 0],
+            "窗口本就以隐藏状态创建, 目标状态与初始状态相同时不应重复\
+             下发 set_visible"
+        );
+        assert!(
+            !host.webview_visible,
+            "区域尚未下发过时, 统一显隐判定不应显示网页"
+        );
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 64.0), egui::vec2(800.0, 400.0));
+        host.set_web_area(rect, 1.0);
+        host.sync_webview_visibility(false);
+        assert_eq!(
+            host.test_dispatched_visible(),
+            [true],
+            "区域下发后且没有任何遮挡时应显示"
+        );
+        // 相同可见状态不重复下发。
+        host.sync_webview_visibility(false);
+        assert_eq!(host.test_dispatched_visible().len(), 1);
+    }
+
+    /// 功能错误#11: 正常显示后区域变得无效(高度归零, 如窗口被缩到比
+    /// 工具条+导入条还矮)应立即清空缓存并隐藏, 不能让旧 `web_bounds`
+    /// 继续满足"已下发过"而让网页盖住上移后的导入条; 区域恢复有效后
+    /// 应重新下发并再次显示——覆盖正常、零高、恢复三个连续帧。
+    #[test]
+    fn webview_visibility_clears_cache_and_hides_on_invalid_area_then_restores() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+
+        // 正常: 区域有效, 显示。
+        let normal_rect =
+            egui::Rect::from_min_size(egui::pos2(0.0, 64.0), egui::vec2(800.0, 400.0));
+        host.set_web_area(normal_rect, 1.0);
+        host.sync_webview_visibility(false);
+        assert_eq!(host.test_dispatched_visible(), [true]);
+
+        // 零高: `egui_rect_to_webview_bounds` 对零高返回 `None`,
+        // `set_web_area` 应清空 `web_bounds`, 紧随其后的显隐判定因此
+        // 应隐藏, 而不是继续认为区域已就绪。
+        let zero_height_rect =
+            egui::Rect::from_min_size(egui::pos2(0.0, 64.0), egui::vec2(800.0, 0.0));
+        host.set_web_area(zero_height_rect, 1.0);
+        host.sync_webview_visibility(false);
+        assert_eq!(
+            host.test_dispatched_visible(),
+            [true, false],
+            "区域失效后旧 web_bounds 不应继续满足显示条件"
+        );
+
+        // 恢复: 区域重新有效, `web_bounds` 已经是 `None`, 新 bounds 与
+        // 它必然不同, 应重新下发并再次显示。
+        host.set_web_area(normal_rect, 1.0);
+        host.sync_webview_visibility(false);
+        assert_eq!(
+            host.test_dispatched_visible(),
+            [true, false, true],
+            "区域恢复有效后应重新下发并恢复显示"
+        );
+        assert_eq!(
+            host.test_dispatched_bounds().len(),
+            2,
+            "零高帧不应下发 set_bounds, 恢复帧应重新下发一次"
+        );
+    }
+
+    #[test]
+    fn webview_visibility_hides_for_sg_interaction_dialog_and_restores() {
+        // `SgInteraction::handle_request` 只有收到的 `sessionId` 匹配
+        // `begin_session` 建立的会话 id 才会入队(interaction.rs:104-108
+        // 的既有校验), 而 `begin_session` 只在 `evaluate_fetch_with_timeout`
+        // 的 `sg_asset=true` 分支里才会调用(jw_fetch_runtime.rs:163-174)。
+        // 普通 Script 分支(如 "neu")不建立这个会话, 事件会被原样丢弃
+        // ——借用
+        // `sg_asset_single_selection_production_entry_resolves_specific_course`
+        // 的既定写法, 走 `ty = "sg_asset"` + 内嵌 manifest 单候选的
+        // "三峡大学", 真正建立起会话。
+        let mut school = fake_school();
+        school.ty = Some("sg_asset".to_string());
+        school.name = "三峡大学".to_string();
+        let mut host = LoginHost::new_without_window(school, || 0);
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 64.0), egui::vec2(800.0, 400.0));
+        host.set_web_area(rect, 1.0);
+        host.sync_webview_visibility(false);
+        assert_eq!(host.test_dispatched_visible(), [true]);
+
+        // 弹窗事件带的 `sessionId` 要匹配正在进行的抓取会话, 否则
+        // `active_request` 不会入队——先用 `request_capture` 建立
+        // 一个 `cap-1` 会话。
+        host.request_capture("cap-1", "zh-CN")
+            .expect("sg_asset 单候选分支无窗口不应报错");
+        let request = serde_json::json!({
+            "sessionId": "cap-1",
+            "requestId": 1,
+            "kind": "alert",
+            "title": "提示",
+            "content": "示例",
+            "confirmText": "确定",
+            "tip": "",
+            "defaultText": "",
+            "items": [],
+        })
+        .to_string();
+        host.push_event_for_test(LoginShellEvent::SgInteraction(request));
+        host.pump();
+        host.sync_webview_visibility(false);
+        assert_eq!(
+            host.test_dispatched_visible(),
+            [true, false],
+            "脚本弹窗在场时应隐藏网页"
+        );
+
+        // 用户点确认只是把答案写进待注入脚本, 待答请求要等宿主真的收到
+        // 脚本桥回传的确认回执(`SgInteractionAcknowledged`)才会清空
+        // (对位 `sg_asset_single_selection_production_entry_resolves_specific_course`
+        // 同一条回执通道)——回执到达前网页应继续保持隐藏。
+        {
+            let interaction = host.session.runtime_mut().sg_interaction_mut();
+            interaction.click_positive();
+        }
+        host.sync_webview_visibility(false);
+        assert_eq!(
+            host.test_dispatched_visible(),
+            [true, false],
+            "点确认后仍在等待脚本桥回执, 待答请求未清空前网页仍应隐藏"
+        );
+
+        let ack = serde_json::json!({
+            "sessionId": "cap-1",
+            "requestId": 1,
+            "attemptId": 1,
+            "accepted": true,
+        })
+        .to_string();
+        host.push_event_for_test(LoginShellEvent::SgInteractionAcknowledged(ack));
+        host.pump();
+
+        // 确认回执抵达 → 待答请求消失 → 解除遮挡应恢复显示。
+        host.sync_webview_visibility(false);
+        assert_eq!(host.test_dispatched_visible(), [true, false, true]);
+    }
+
+    #[test]
+    fn webview_visibility_hides_for_sg_adapter_dialog_and_restores() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 64.0), egui::vec2(800.0, 400.0));
+        host.set_web_area(rect, 1.0);
+        host.sync_webview_visibility(false);
+        assert_eq!(host.test_dispatched_visible(), [true]);
+
+        host.sg_adapter_dialog_open = true;
+        host.sync_webview_visibility(false);
+        assert_eq!(
+            host.test_dispatched_visible(),
+            [true, false],
+            "适配器选择框打开时应隐藏网页"
+        );
+
+        host.sg_adapter_dialog_open = false;
+        host.sync_webview_visibility(false);
+        assert_eq!(host.test_dispatched_visible(), [true, false, true]);
+    }
+
+    #[test]
+    fn webview_visibility_hides_for_login_open_error_and_restores() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 64.0), egui::vec2(800.0, 400.0));
+        host.set_web_area(rect, 1.0);
+        host.sync_webview_visibility(false);
+        assert_eq!(host.test_dispatched_visible(), [true]);
+
+        host.sync_webview_visibility(true);
+        assert_eq!(
+            host.test_dispatched_visible(),
+            [true, false],
+            "main.rs 的 jw_login_open_error 在场时应隐藏网页"
+        );
+
+        host.sync_webview_visibility(false);
+        assert_eq!(host.test_dispatched_visible(), [true, false, true]);
+    }
+
+    #[test]
+    fn should_consume_result_on_leaving_page_only_for_parsed() {
+        let parsed = LoginHostResult::Parsed(Box::new(ParsedCapture {
+            courses: Vec::new(),
+            attempts: Vec::new(),
+            school: fake_school(),
+            start_date: String::new(),
+            snackbars: Vec::new(),
+            protocol_type: String::new(),
+            raw_source: String::new(),
+            captured_periods: Vec::new(),
+            dated_origin: None,
+        }));
+        assert!(should_consume_result_on_leaving_page(&parsed));
+        assert!(!should_consume_result_on_leaving_page(
+            &LoginHostResult::Closed
+        ));
+        assert!(!should_consume_result_on_leaving_page(
+            &LoginHostResult::Pending
+        ));
+        assert!(!should_consume_result_on_leaving_page(
+            &LoginHostResult::FetchError(String::new())
+        ));
+        assert!(!should_consume_result_on_leaving_page(
+            &LoginHostResult::EmptyCourses
+        ));
+    }
+
+    /// jw-login-toolbar 批: `refresh()` 对位安卓 :576-579
+    /// `cancelCapture(); wv.reload()`——无真实窗口时落在
+    /// `pending_sg_reload` 字段供断言, 写法同既有 `navigate_to`/
+    /// `reload_webview` 的测试惯例, 并确认它真的先取消了抓取(不是只
+    /// reload)。
+    #[test]
+    fn refresh_cancels_capture_and_queues_reload() {
+        let mut school = fake_school();
+        school.ty = Some("neu".to_string());
+        let mut host = LoginHost::new_without_window(school, || 0);
+        host.request_capture("cap-1", "zh-CN")
+            .expect("no real webview involved");
+        assert!(host.is_capturing());
+        host.refresh();
+        assert!(host.pending_sg_reload);
+        assert!(!host.is_capturing());
+    }
+
+    /// `submit_url` 对位安卓 :449-451: 先 `cancelCapture()` 再
+    /// `loadUrl(normalized)`——无真实窗口时落在 `pending_sg_navigation`
+    /// 字段供断言。
+    #[test]
+    fn submit_url_cancels_capture_and_queues_navigation() {
+        let mut school = fake_school();
+        school.ty = Some("neu".to_string());
+        let mut host = LoginHost::new_without_window(school, || 0);
+        host.request_capture("cap-1", "zh-CN")
+            .expect("no real webview involved");
+        assert!(host.is_capturing());
+        host.submit_url("https://new.example.edu.cn/");
+        assert_eq!(
+            host.pending_sg_navigation.as_deref(),
+            Some("https://new.example.edu.cn/")
+        );
+        assert!(!host.is_capturing());
+    }
+
+    /// `desktop_ua()` 无真实窗口(`config` 为 `None`)时回落 `false`,
+    /// 不 panic——对位手机版 UA 的默认外观。
+    #[test]
+    fn desktop_ua_defaults_to_false_without_window() {
+        let host = LoginHost::new_without_window(fake_school(), || 0);
+        assert!(!host.desktop_ua());
+    }
+
+    /// `has_multiple_sg_adapters`/`open_adapter_dialog` 对位安卓
+    /// `sgAdapters.size > 1`——候选不足两个(非 `sg_asset` 学校天然为空)
+    /// 时既不显示按钮, 手动调用也不应弹出选择框。
+    #[test]
+    fn adapter_dialog_requires_multiple_candidates() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        assert!(!host.has_multiple_sg_adapters());
+        host.sg_adapter_dialog_open = false;
+        host.open_adapter_dialog();
+        assert!(
+            !host.sg_adapter_dialog_open,
+            "候选不足两个时手动点击不应弹出选择框"
+        );
+    }
+
+    /// 候选足够两个时(`东北大学` 本科/研究生两个适配器), 工具条按钮应
+    /// 显示(`has_multiple_sg_adapters`), 手动点击也应能重新弹出选择框
+    /// (即便构造阶段的自动判定已经关闭过它, 对位安卓 :545 手动触发与
+    /// :882-884 自动触发是两条独立路径)。
+    #[test]
+    fn adapter_dialog_reopens_on_manual_click_with_multiple_candidates() {
+        let mut school = fake_school();
+        school.ty = Some("sg_asset".to_string());
+        school.name = "东北大学".to_string();
+        let mut host = LoginHost::new_without_window(school, || 0);
+        assert!(host.has_multiple_sg_adapters());
+        host.sg_adapter_dialog_open = false;
+        host.open_adapter_dialog();
+        assert!(host.sg_adapter_dialog_open);
+    }
+
+    /// 功能错误#5: 重建成功时旧窗口该被丢弃(换上新句柄), 不该继续
+    /// 被调用方持有。
+    #[test]
+    fn resolve_toggle_ua_outcome_discards_old_webview_on_success() {
+        let (restored, context, rebuilt) =
+            resolve_toggle_ua_outcome("old-webview", "ctx-token", Ok::<&str, &str>("new-webview"));
+        assert_eq!(
+            restored, None,
+            "重建成功应该丢弃旧窗口, 调用方不该继续持有它"
+        );
+        assert_eq!(context, "ctx-token");
+        assert_eq!(rebuilt, Ok("new-webview"));
+    }
+
+    /// 功能错误#5: 重建失败时旧窗口与 `context` 都必须原样放回——
+    /// 修复前的缺陷正是 `context` 在失败分支里漏放了, 下一次切换因为
+    /// 取不全五元组而静默 `return Ok(())`, 这里直接断言 `context` 和
+    /// 旧窗口两者都完整交还。
+    #[test]
+    fn resolve_toggle_ua_outcome_restores_old_webview_and_context_on_failure() {
+        let (restored, context, rebuilt) =
+            resolve_toggle_ua_outcome("old-webview", "ctx-token", Err::<&str, &str>("boom"));
+        assert_eq!(
+            restored,
+            Some("old-webview"),
+            "重建失败不能丢弃旧窗口, 原来的句柄要原样放回让页面继续可用"
+        );
+        assert_eq!(
+            context, "ctx-token",
+            "重建失败也必须放回 context, 不能让下一次切换因为五元组里\
+             缺一个 Some 就整体短路返回假成功"
+        );
+        assert_eq!(rebuilt, Err("boom"));
+    }
+
+    /// 审查条目 6/7/8 共用的无真实窗口测试桩: `toggle_desktop_ua` 的
+    /// 取消动作(新加的 `self.cancel_capture()`)排在五元组解构之前,
+    /// 五元组在 `new_without_window` 场景恒为 `None`, 早退分支不会
+    /// 碰 `parent.window_handle()`, 因此本桩的方法体允许 `unreachable!`
+    /// ——测试只需要满足 `HasWindowHandle` 约束, 不会真的被调用。
+    struct NoWindowStub;
+
+    impl wry::raw_window_handle::HasWindowHandle for NoWindowStub {
+        fn window_handle(
+            &self,
+        ) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError>
+        {
+            unreachable!("new_without_window 场景下 toggle_desktop_ua 应在取走窗口句柄前早退")
+        }
+    }
+
+    /// 审查条目 7: 切换标识前应先取消正在进行的脚本抓取(真实抓取编号,
+    /// `JwFetchRuntime::budget()`), 不是只取消 `shell.rs` 里那份未接线
+    /// 的 `LoginCaptureState`。无真实窗口时 `toggle_desktop_ua` 会在
+    /// 取消之后、五元组解构处早退 `Ok(())`, 但取消本身必须已经发生。
+    #[test]
+    fn toggle_desktop_ua_cancels_running_script_capture_before_rebuild_check() {
+        let mut school = fake_school();
+        school.ty = Some("neu".to_string());
+        let mut host = LoginHost::new_without_window(school, || 0);
+        host.request_capture("cap-1", "zh-CN")
+            .expect("no real webview involved");
+        assert!(host.is_capturing(), "发起抓取后应处于抓取中");
+
+        let result = host.toggle_desktop_ua(&NoWindowStub);
+
+        assert!(
+            result.is_ok(),
+            "无真实窗口场景应早退 Ok(()), 不应触碰窗口句柄"
+        );
+        assert!(
+            !host.is_capturing(),
+            "切换标识前必须先取消正在进行的抓取, 不能让旧结果在\
+             新页面开始前排队时仍通过校验"
+        );
+    }
+
+    /// 审查条目 8: 整帧抓取在刷新/提交网址/切换标识时必须清空
+    /// `frame_host` 并递增 `frame_generation`, 不能只取消脚本分支——
+    /// 否则换窗后旧快照、到期重试仍可能跨导航交付旧结果。三个动作
+    /// 共用同一条断言体, 分别覆盖审查条目 8 点名的三个入口。
+    #[test]
+    fn refresh_submit_and_toggle_ua_all_clear_stale_frame_capture() {
+        let actions: Vec<(&str, HostAction)> = vec![
+            ("refresh", |host| host.refresh()),
+            ("submit_url", |host| {
+                host.submit_url("https://new.example.edu.cn/")
+            }),
+            ("toggle_desktop_ua", |host| {
+                let _ = host.toggle_desktop_ua(&NoWindowStub);
+            }),
+        ];
+        for (name, action) in actions {
+            let mut school = fake_school();
+            school.ty = None; // 无静态脚本的学校走 Frame 分支。
+            let mut host = LoginHost::new_without_window(school, (|| 0) as fn() -> i64);
+            let gen1 = host.begin_frame_capture_for_test(None, "https://jw.example.edu/");
+            assert!(host.is_capturing(), "{name}: 发起整帧抓取后应处于抓取中");
+
+            action(&mut host);
+
+            assert!(
+                !host.is_capturing(),
+                "{name}: 动作后不应再处于抓取中(frame_host 应已清空)"
+            );
+
+            // 旧代次的迟到整帧快照(即使带着看起来能成功交付的课表 html)
+            // 必须被原样丢弃, 不得被当成新结果误判。
+            let success_html = r#"<table><tbody><tr><td>节次</td><td><div class='curriculum-item'><div><span>课程甲</span></div><div>张</div><div>1-2周[1-2节]</div><div>A</div></div></td><td></td><td></td><td></td><td></td><td></td><td></td></tr></tbody></table>"#;
+            host.push_event_for_test(LoginShellEvent::FrameSnapshot(
+                frame_snapshot_json(success_html),
+                gen1,
+            ));
+            host.pump();
+            assert!(
+                !host.is_capturing(),
+                "{name}: 旧代次迟到快照不应重新触发抓取中状态"
+            );
+            assert_eq!(
+                *host.result(),
+                LoginHostResult::Pending,
+                "{name}: 旧代次迟到快照不应把结果误判成终态"
+            );
+        }
+    }
+
+    /// 审查条目 6: 多入口学校(东北大学, 两个 sg_asset 适配器候选)已
+    /// 选定一个适配器并开始抓取后, 点"切换教务入口"打开选择框必须先
+    /// 取消这次正在进行的抓取(对位安卓 :214 `chooseSgAdapter` 开头的
+    /// `cancelCapture()`)——不是只到确认切换那一刻才取消(:607-615),
+    /// 否则旧抓取仍可能在选择框停留期间送达结果并被当前主循环接住。
+    #[test]
+    fn open_adapter_dialog_cancels_running_capture_before_reopening() {
+        let mut school = fake_school();
+        school.ty = Some("sg_asset".to_string());
+        school.name = "东北大学".to_string();
+        let mut host = LoginHost::new_without_window(school, || 0);
+        host.confirm_sg_adapter_selection(0); // 先选定本科适配, 关闭选择框。
+        host.sg_adapter_dialog_open = false;
+        host.request_capture("cap-1", "zh-CN")
+            .expect("sg_asset 已选择分支不触碰真实 webview");
+        assert!(host.is_capturing(), "已选定适配器后应已开始抓取");
+
+        host.open_adapter_dialog();
+
+        assert!(
+            !host.is_capturing(),
+            "打开切换入口对话框必须先取消正在进行的旧抓取, 不能等到\
+             确认切换那一刻才取消"
+        );
+        assert!(host.sg_adapter_dialog_open, "候选足够两个时应重新弹框");
+    }
+
+    /// 审查条目 3: 页面跳转后 `current_url()` 必须跟着真实导航更新,
+    /// 不能一直停在构造时的学校入口地址(对位安卓 :869-871
+    /// `onNavigationUrlChanged`)。`PageFinished`/`UrlChanged` 两种事件
+    /// 都要生效, 这里用 `PageFinished` 覆盖(`pump` 内部两者同一分支
+    /// 处理, 见 `LoginShellEvent::UrlChanged(url) | LoginShellEvent::
+    /// PageFinished(url)` 的或模式)。
+    #[test]
+    fn page_finished_syncs_runtime_current_url_when_not_editing() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        assert_eq!(host.current_url(), "https://jw.example.edu.cn/");
+        host.push_event_for_test(LoginShellEvent::PageFinished(
+            "https://jw.example.edu.cn/xk/LoginToXkLB".to_string(),
+        ));
+        host.pump();
+        assert_eq!(
+            host.current_url(),
+            "https://jw.example.edu.cn/xk/LoginToXkLB",
+            "导航完成后运行时地址必须跟着更新为实际页面, 不能停在学校入口"
+        );
+    }
+
+    /// 审查条目 3: 地址栏正在编辑草稿时, 导航回调不得用页面跳转地址
+    /// 覆盖 `current_url()`(对位安卓 `if (!editingUrl && ...)
+    /// currentUrl = url`)——草稿由调用方单独持有, 这里只断言编辑态
+    /// 开关生效, 不断言草稿本身(草稿不在 `LoginHost` 里)。
+    #[test]
+    fn page_finished_does_not_sync_current_url_while_editing() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        host.set_editing_url(true);
+        host.push_event_for_test(LoginShellEvent::PageFinished(
+            "https://jw.example.edu.cn/xk/LoginToXkLB".to_string(),
+        ));
+        host.pump();
+        assert_eq!(
+            host.current_url(),
+            "https://jw.example.edu.cn/",
+            "编辑地址栏草稿期间, 导航回调不应该覆盖运行时地址"
+        );
+        // 编辑态结束后恢复同步, 不是永久失效。
+        host.set_editing_url(false);
+        host.push_event_for_test(LoginShellEvent::PageFinished(
+            "https://jw.example.edu.cn/xk/LoginToXkLB".to_string(),
+        ));
+        host.pump();
+        assert_eq!(
+            host.current_url(),
+            "https://jw.example.edu.cn/xk/LoginToXkLB",
+            "退出编辑态后, 导航回调应恢复同步运行时地址"
+        );
+    }
+
+    /// 审查条目 3: 按地址选脚本的路由(`request_capture` 内
+    /// `jw_capture_dispatch::dispatch_capture`)必须用跳转后的实际地址,
+    /// 不是学校入口——学校不声明类型(`school.ty = None`, 路由完全靠
+    /// 地址特征判定), 入口地址本身不含任何已知特征(落 Frame), 跳转到
+    /// 一个带新版正方特征(`/jwglxt/`)的新地址后, 断言发起的抓取确实
+    /// 命中了新地址对应的 Script 路由, 证明路由判定用的是跳转后的
+    /// 地址而不是学校入口。
+    #[test]
+    fn request_capture_routes_by_navigated_url_not_school_entry() {
+        let mut school = fake_school();
+        school.url = "https://old-entry.example.edu.cn/".to_string();
+        school.ty = None; // 无声明类型, 路由完全靠地址特征判定。
+        let mut host = LoginHost::new_without_window(school, || 0);
+        host.push_event_for_test(LoginShellEvent::PageFinished(
+            "https://new.example.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html".to_string(),
+        ));
+        host.pump();
+        assert_eq!(
+            host.current_url(),
+            "https://new.example.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html"
+        );
+        host.request_capture("cap-1", "zh-CN")
+            .expect("no real webview involved");
+        // 新版正方走 WebView 内 fetch(Script 分支), 命中说明路由判定用的
+        // 是跳转后的 `/jwglxt/` 地址, 不是学校入口(入口地址不含这个
+        // 路径特征, 不会走这条分支)。
+        assert!(
+            host.session.runtime().budget().capture_id().is_some(),
+            "按跳转后的新地址应命中新版正方脚本分支(走 Script 路由),\
+             若仍用学校入口地址会落回无特征的 Frame 分支"
+        );
+    }
+
+    /// 审查条目 10: 没有真实 `WebView`(测试/未打开场景)时网页历史回退
+    /// 恒为 `false`, 不 panic——调用方据此落到"退出登录回选校页"
+    /// 这一级。真实窗口下 `can_go_back`/`go_back` 的平台行为(wry 三端
+    /// 实现)线上验证, 本机无法建真实窗口核验。
+    #[test]
+    fn go_back_in_web_history_is_false_without_real_window() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        assert!(!host.go_back_in_web_history());
     }
 }

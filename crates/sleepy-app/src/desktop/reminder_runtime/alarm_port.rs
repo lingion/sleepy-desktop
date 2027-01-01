@@ -105,15 +105,20 @@ mod tests {
     }
 
     fn tempdir() -> PathBuf {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let base = std::env::temp_dir().join(format!(
-            "sleepy-alarm-port-test-{}-{}",
+            "sleepy-alarm-port-test-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            seq
         ));
-        std::fs::create_dir_all(&base).unwrap();
+        // Windows 系统时钟粒度约 100ns, 同进程并行测试可能撞名; create_dir
+        // (非 create_dir_all) 撞名时直接报错, 而不是悄悄共用已存在的目录。
+        std::fs::create_dir(&base).unwrap();
         base
     }
 

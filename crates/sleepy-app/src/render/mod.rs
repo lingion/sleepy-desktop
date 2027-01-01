@@ -3,6 +3,8 @@
 //! 禁重写任何决策/几何/文案逻辑, 禁发明基线没有的视觉行为。
 
 pub mod choice_menu;
+pub mod conflict_paint;
+pub mod conflict_picker;
 pub mod date_time_pickers;
 pub mod easing;
 pub mod edit_paint;
@@ -20,6 +22,8 @@ pub mod jw_glass_motion_host;
 pub mod jw_glass_paint;
 pub mod jw_glass_toolbar_motion;
 pub mod jw_import_capture_bar;
+pub mod jw_login_glass_toolbar;
+pub mod jw_login_toolbar;
 pub mod jw_shsmu_start_date;
 pub mod jw_update_confirm;
 pub mod manage;
@@ -44,5 +48,6 @@ pub mod theme;
 pub mod time_picker;
 pub mod time_picker_field;
 pub mod units;
+pub mod update_dialog;
 pub mod wide_shell;
 pub mod widgets_paint;

@@ -687,7 +687,7 @@ pub fn duration_display_label(
 /// remember(value)(:588)/displayRows+pendingManualInsertion 存储旗标
 /// (TimeSlotEditor.kt:365, LaunchedEffect(rows) :386 同步) 全部在此持有。
 /// 进入编辑页重建(open_edit_table), 基线 remember 组合生命周期对位。
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TimeSlotEditorUiState {
     pub mode: TimeSlotEditorMode,
     pub rejected_change: Option<sleepy_jw::pipeline::smart_config::SmartPeriodValidationError>,
@@ -698,6 +698,9 @@ pub struct TimeSlotEditorUiState {
     pub editor_rows: Option<Vec<ManualEditorRow>>,
     /// Toast 平台面候选(SmartPeriodEditor.kt:93), 壳层排入上屏槽。
     pub smart_toast: Option<String>,
+    /// 节次卡折叠态(EditTableScreen.kt timeSlotsExpanded remember): 进页重建
+    /// 默认收起(open_edit_table 用 Default::default() 重置)。
+    pub slots_expanded: bool,
 }
 
 impl TimeSlotEditorUiState {

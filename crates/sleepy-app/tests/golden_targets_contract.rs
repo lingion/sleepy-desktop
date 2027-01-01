@@ -153,7 +153,9 @@ fn widget_targets_carry_16dp_pane_outline_and_theme_growth_direction() {
             | GoldenFamily::Picker
             | GoldenFamily::Component
             | GoldenFamily::SettingsPage
-            | GoldenFamily::WeekPage => assert!(meta.pane_outline.is_none(), "{}", t.id),
+            | GoldenFamily::PeriodPage
+            | GoldenFamily::WeekPage
+            | GoldenFamily::ConflictSchedule => assert!(meta.pane_outline.is_none(), "{}", t.id),
         }
         let expected = match t.theme {
             ThemeVariant::GlassLight => Some(-1),
@@ -221,6 +223,18 @@ fn glass_frames_differ_from_classic_frames() {
         if glass.family == GoldenFamily::SettingsPage {
             continue;
         }
+        // 作息表页族同样只接 classic_light/glass_dark/custom_light 三主题
+        // (C09g 第 8 步), 无 classic_dark 对位, 跳过同口径。
+        if glass.family == GoldenFamily::PeriodPage {
+            continue;
+        }
+        // 第 4 步(G13-conflict): 冲突叠层课表族只接 classic_light/
+        // glass_dark/custom_light 三主题(与 scenes.json conflict_layers
+        // 组台账固定, 同 SettingsPage 先例), 无 classic_dark 变体,
+        // 同 id 经典对位不存在, 跳过本锁; 不放宽其他场景。
+        if glass.family == GoldenFamily::ConflictSchedule {
+            continue;
+        }
         // 周视图整页 (week_page) 只画 WeekStrip+DetailPanel 内容区, 不过
         // Shell/Widget 的玻璃容器链路; CourseTableView.kt:1487-1488 的
         // LocalUiStyle 分叉只在课程菜单弹出态生效 (glassCourseMenu), 本帧
@@ -237,6 +251,23 @@ fn glass_frames_differ_from_classic_frames() {
         // 只定义了 glass_light/glass_dark 两张(见 `scenes.json`
         // `jw_glass_capture_bar_scenes`), 跳过本锁。不放宽其他组件。
         if glass.id.contains("jw_glass_capture_bar") {
+            continue;
+        }
+        // G10-004: 关于页更新弹窗 (`about_update_dialog_available`/
+        // `about_update_dialog_failed`) 场景表只取 classic_light/glass_dark/
+        // custom_light 三主题 (见 `scenes.json` id `about_update_dialog`),
+        // 没有 classic_dark 变体, 同 id 经典对位不存在, 跳过本锁。不放宽其他组件。
+        if glass.id.contains("about_update_dialog") {
+            continue;
+        }
+        // feat/edit-table-look 批次: 编辑课表页四场景只接台账三主题
+        // (classic_light/glass_dark/custom_light, 同 SettingsPage 口径),
+        // 无 classic_dark 变体, 没有同 id 经典对位场景, 跳过本锁。
+        if glass.id.contains("edit_table_normal")
+            || glass.id.contains("edit_table_slots_expanded")
+            || glass.id.contains("edit_table_error")
+            || glass.id.contains("edit_table_new")
+        {
             continue;
         }
         let classic_slug = if glass.theme == ThemeVariant::GlassLight {
@@ -315,8 +346,8 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
     }
     let total = golden_targets().len();
     assert_eq!(
-        total, 235,
-        "P0 目标数 = 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态)"
+        total, 286,
+        "P0 目标数 = 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体)"
     );
     // Cards / 导入预览 / 设置子页 P1 未接线, 不得出现在目标 id。
     for t in golden_targets() {

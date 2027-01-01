@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use sleepy_app::jw_login::config::{DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS};
+use sleepy_app::jw_login::config::{DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS, MOBILE_USER_AGENT};
 use sleepy_app::jw_login::shell::{
     page_load_action, user_agent_for, LoginShellConfig, PageLoadAction,
 };
@@ -14,8 +14,20 @@ use sleepy_app::jw_login::shell::{
 #[test]
 fn user_agent_desktop_mode_uses_verbatim_chrome_ua() {
     assert_eq!(user_agent_for(true), Some(DESKTOP_USER_AGENT));
-    // 移动模式不伪造 UA — 用平台默认 (差异进报告折算表)。
-    assert_eq!(user_agent_for(false), None);
+}
+
+/// 审查条目 12: 非桌面模式必须显式给一条看起来像手机的 UA, 不能回落
+/// 平台内核默认(那是桌面浏览器标识, 不是手机)——否则按 UA 分流的
+/// 门户在"手机版"下仍会被当成桌面版, 与安卓"手机版 = 真的看起来像
+/// 手机"语义不一致。两种模式各自的值互不相同、各自稳定。
+#[test]
+fn user_agent_mobile_mode_uses_explicit_mobile_ua() {
+    assert_eq!(user_agent_for(false), Some(MOBILE_USER_AGENT));
+    assert_ne!(
+        user_agent_for(false),
+        user_agent_for(true),
+        "两种模式必须是不同的 UA 字符串, 不能有一种回落成另一种或空值"
+    );
 }
 
 #[test]

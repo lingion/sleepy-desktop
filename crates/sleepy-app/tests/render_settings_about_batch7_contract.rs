@@ -46,6 +46,7 @@ fn run_with_update_check(
     let mut ui_state = AboutUpdateUi {
         update_version: None,
         update_check_enabled,
+        checking: false,
     };
     let mut output = ctx.run_ui(input, |ui| {
         ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {

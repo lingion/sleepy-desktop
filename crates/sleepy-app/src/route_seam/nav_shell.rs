@@ -1,4 +1,5 @@
 //! B00 路由接缝预埋: `paint_split` 原样搬迁到本文件, 行为零变化。
+use crate::route_seam::schedule_page::refresh_schedule_detail_if_stale;
 use crate::{course_neutral_argb, ShellApp, RAIL_WIDTH_DP};
 use sleepy_app::render::nav::{
     report_dock_measurement, show_bottom_nav, show_rail, NavStyle, ATTACHED_BAR_FALLBACK_DP,
@@ -97,6 +98,7 @@ pub(crate) fn paint_split(
         neutral,
         true,
     );
+    refresh_schedule_detail_if_stale(app);
     app.paint_detail_sheet(ui, scheme, ui_style);
 }
 
@@ -152,6 +154,7 @@ pub(crate) fn paint_single(
         app.subpages.clear();
     }
     report_dock_measurement(&mut app.dock_seam, nav_form, bar_rect);
+    refresh_schedule_detail_if_stale(app);
     app.paint_detail_sheet(ui, scheme, ui_style);
 }
 

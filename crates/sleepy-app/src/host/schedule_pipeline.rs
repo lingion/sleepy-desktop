@@ -270,6 +270,40 @@ impl SchedulePipeline {
         self.clamp_week_range();
     }
 
+    /// WeekDisplayResolver.resolve 双开关(课表页/今日页触发语义各一次)的共用
+    /// 点(ScheduleViewModel.kt:397-465): load_courses 与 refresh_week_display
+    /// 共用, 入参顺序/字段源与原两处调用逐一对齐, 不分叉实现。
+    fn resolve_week_display_pair<S: PrefsStore>(
+        table: &TimeTable,
+        now: NaiveDateTime,
+        courses: &[Course],
+        transfers: &[HolidayTransferEntry],
+        prefs: &AppPrefs<S>,
+        trigger: NearestBusyDayTrigger,
+    ) -> (WeekDisplayContext, WeekDisplayContext) {
+        let display_context = week_display::resolve(
+            &table.start_date,
+            table.max_week,
+            now,
+            courses,
+            &table.time_json,
+            prefs.is_nearest_busy_day_enabled_for_schedule(),
+            transfers,
+            trigger,
+        );
+        let today_context = week_display::resolve(
+            &table.start_date,
+            table.max_week,
+            now,
+            courses,
+            &table.time_json,
+            prefs.is_nearest_busy_day_enabled_for_today(),
+            transfers,
+            trigger,
+        );
+        (display_context, today_context)
+    }
+
     /// loadCourses(:397-465) 的课程+时间表合并发射分支。
     pub fn load_courses<S: PrefsStore, F: Fn() -> i64 + Clone>(
         &mut self,
@@ -291,30 +325,20 @@ impl SchedulePipeline {
         } else {
             NearestBusyDayTrigger::AfterClasses
         };
-        let display_context = table.as_ref().map(|t| {
-            week_display::resolve(
-                &t.start_date,
-                t.max_week,
-                now,
-                &courses,
-                &t.time_json,
-                repo.prefs().is_nearest_busy_day_enabled_for_schedule(),
-                &self.transfers,
-                trigger,
-            )
-        });
-        let today_context = table.as_ref().map(|t| {
-            week_display::resolve(
-                &t.start_date,
-                t.max_week,
-                now,
-                &courses,
-                &t.time_json,
-                repo.prefs().is_nearest_busy_day_enabled_for_today(),
-                &self.transfers,
-                trigger,
-            )
-        });
+        let (display_context, today_context) = match table.as_ref() {
+            Some(t) => {
+                let (display, today) = Self::resolve_week_display_pair(
+                    t,
+                    now,
+                    &courses,
+                    &self.transfers,
+                    repo.prefs(),
+                    trigger,
+                );
+                (Some(display), Some(today))
+            }
+            None => (None, None),
+        };
         let week = display_context.as_ref().map(|c| c.actual_week).unwrap_or(1);
         // v7.10.16s: 只更新真实周; 首次加载/非手动仍落 targetWeek, 手动保持。
         self.selected_week = if !self.initial_week_settled || !self.week_selection_manual {
@@ -335,6 +359,42 @@ impl SchedulePipeline {
         self.effective_current_table = table;
         // :459-464 课程数据变更后刷新所有 widget(每次发射各一次)。
         self.request_widgets_refresh();
+    }
+
+    /// ScheduleViewModel.kt:726-767 recalculateWeekDisplay 等价:
+    /// ScheduleScreen.kt:170-179/TodayScreen.kt:69-82,233-246 进页+回前台
+    /// 时按当前时间重算周显示, 用已有课程/课表, 不重查课程、不发
+    /// request_widgets_refresh(安卓同一处不发 WidgetUpdater 事件)。没有
+    /// effective_current_table(未选表/表已删)直接返回。
+    pub fn refresh_week_display<S: PrefsStore, F: Fn() -> i64 + Clone>(
+        &mut self,
+        repo: &Repo<S, F>,
+        now: NaiveDateTime,
+    ) {
+        let Some(table) = self.effective_current_table.clone() else {
+            return;
+        };
+        let trigger = if repo.prefs().is_nearest_busy_day_empty_day_trigger() {
+            NearestBusyDayTrigger::EmptyDay
+        } else {
+            NearestBusyDayTrigger::AfterClasses
+        };
+        let (display_context, today_context) = Self::resolve_week_display_pair(
+            &table,
+            now,
+            &self.courses,
+            &self.transfers,
+            repo.prefs(),
+            trigger,
+        );
+        self.current_week = display_context.actual_week;
+        self.selected_week = if self.week_selection_manual {
+            self.selected_week
+        } else {
+            display_context.target_week
+        };
+        self.week_display_context = Some(display_context);
+        self.today_display_context = Some(today_context);
     }
 
     /// selectTable(:469-489): 切表 = 新学期语境 + prefs 写入 + isDefault 同步。

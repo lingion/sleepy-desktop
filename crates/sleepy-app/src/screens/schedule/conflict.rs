@@ -251,8 +251,11 @@ pub fn layout_for_with_session(
     style: &str,
     session: &super::ScheduleOverrideSession,
     defaults: &HashMap<String, i64>,
+    // conflict_paint 接线(app-closeout 义务跟进): 安卓 CourseTableView.kt:1198
+    // 聚簇即传 timeJson, 与渲染网格同一时间域; 无调用方需要节点域聚簇时传 None。
+    time_json: Option<&str>,
 ) -> Vec<(String, Vec<LaidOutCourse>)> {
-    find_clusters(courses, None)
+    find_clusters(courses, time_json)
         .iter()
         .map(|cluster| {
             let key = sleepy_core::conflict::conflict_cluster_key(cluster);

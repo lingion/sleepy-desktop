@@ -37,7 +37,10 @@ use sleepy_jw::pipeline::smart_config::{
     SmartPeriodValidationError, MAX_PERIODS_PER_DAY,
 };
 
-use crate::render::icons::{paint_icon, KEYBOARD_ARROW_RIGHT_ROUNDED};
+use crate::render::icons::{
+    paint_icon, CHECK_OUTLINED, DELETE_OUTLINED, EXPAND_MORE_OUTLINED, INFO_OUTLINED,
+    KEYBOARD_ARROW_DOWN_ROUNDED, KEYBOARD_ARROW_RIGHT_ROUNDED, KEYBOARD_ARROW_UP_ROUNDED,
+};
 use crate::render::measure::TextMeasurer as _;
 use crate::screens::manage::courses::CourseGroup;
 use crate::screens::manage::edit_table::{
@@ -627,6 +630,66 @@ pub enum PeriodsPageAction {
     CreateNew,
 }
 
+/// 标题 Medium 字重(PeriodTablesScreen.kt:158 itemStyle.copy(fontWeight=Medium)):
+/// 字号/行高/字距沿用 token 档位, 仅字族换成 Medium(与 `styled_label` 同类手法,
+/// 本文件已有先例见 `theme::fonts::medium_family` 的其余调用点)。
+fn styled_label_medium(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
+    let mut format = text_format(token);
+    format.font_id.family = crate::theme::fonts::medium_family();
+    format.color = color;
+    let job = egui::text::LayoutJob::single_section(text.to_string(), format);
+    ui.add(egui::Label::new(job));
+}
+
+/// 整宽图标+文案按钮(SleepyGlassActionButton 默认内容 Row: Icon + Spacer(8dp) +
+/// Text, Button 默认把内容水平/垂直居中)。本文件/`period_edit.rs` 各自一份
+/// (与 `styled_label` 同款仓库既有约定, 不跨文件共享)。
+fn icon_label_button(
+    ui: &mut egui::Ui,
+    icon: &crate::render::icons::Icon,
+    icon_size: f32,
+    label: &str,
+    fill: Color32,
+    content_color: Color32,
+    corner: f32,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), REGULAR_BUTTON_HEIGHT_DP),
+        egui::Sense::click(),
+    );
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius::same(corner as u8),
+        if response.hovered() {
+            fill.gamma_multiply(0.92)
+        } else {
+            fill
+        },
+    );
+    let mut format = text_format(TypeToken::LabelLarge);
+    format.color = content_color;
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            label.to_owned(),
+            format,
+        ));
+    let gap = 8.0;
+    let total_w = icon_size + gap + galley.size().x;
+    let start_x = rect.center().x - total_w * 0.5;
+    let icon_rect = egui::Rect::from_min_size(
+        egui::pos2(start_x, rect.center().y - icon_size * 0.5),
+        egui::vec2(icon_size, icon_size),
+    );
+    crate::render::icons::paint_icon(ui.painter(), icon, icon_rect, content_color);
+    let text_pos = egui::pos2(
+        start_x + icon_size + gap,
+        rect.center().y - galley.size().y * 0.5,
+    );
+    ui.painter().galley(text_pos, galley, content_color);
+    response
+}
+
 /// 作息表页(PeriodTablesScreen.kt:130-190)。
 pub fn show_period_tables(
     ui: &mut egui::Ui,
@@ -646,14 +709,16 @@ pub fn show_period_tables(
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = LIST_GAP_DP;
             for period in periods {
-                egui::Frame::new()
+                let mut row_action: Option<PeriodsPageAction> = None;
+                let frame_resp = egui::Frame::new()
                     .fill(scheme.surface_container)
                     .corner_radius(period_row_corner(style))
                     .inner_margin(egui::Margin::same(LIST_INSET_DP as i8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
-                                styled_label(
+                                // :158 itemStyle.copy(fontWeight=Medium)。
+                                styled_label_medium(
                                     ui,
                                     &period.name,
                                     TypeToken::BodyMedium,
@@ -708,24 +773,53 @@ pub fn show_period_tables(
                                             );
                                             response
                                         };
+                                    // 复制按钮先消费点击(行点击在本块之后才注册),
+                                    // 命中复制/编辑按钮时各自落自己的动作, 不再落行点击
+                                    // ("行内复制按钮不能同时触发编辑")。
                                     if icon_button(ui, edit_icon).clicked() {
-                                        action = Some(PeriodsPageAction::Edit(period.id));
+                                        row_action = Some(PeriodsPageAction::Edit(period.id));
                                     }
                                     if icon_button(ui, copy_icon).clicked() {
-                                        action = Some(PeriodsPageAction::Copy(period.id));
+                                        row_action = Some(PeriodsPageAction::Copy(period.id));
                                     }
                                 },
                             );
                         });
                     });
+                if row_action.is_none() {
+                    // 液态玻璃主题整行可点进入编辑(PeriodTablesScreen.kt:154 `Row`
+                    // 本身无 `clickable`, 但本页既有的"整行进入编辑"口径与
+                    // `AllTablesScreen` 的 `paint_table_row` 同款 — 行级 interact
+                    // 最后注册, 按钮已消费的点击不会走到这里。
+                    let row = ui.interact(
+                        frame_resp.response.rect,
+                        ui.scope_id().with(("period_row", period.id)),
+                        egui::Sense::click(),
+                    );
+                    if row.clicked() {
+                        row_action = Some(PeriodsPageAction::Edit(period.id));
+                    }
+                }
+                if action.is_none() {
+                    action = row_action;
+                }
             }
-            if ui
-                .add(
-                    egui::Button::new("新建作息表")
-                        .fill(scheme.surface_container)
-                        .min_size(egui::vec2(ui.available_width(), REGULAR_BUTTON_HEIGHT_DP)),
-                )
-                .clicked()
+            let glass = style == UiStyle::LiquidGlass;
+            let add_icon = if glass {
+                &crate::render::icons::ADD_ROUNDED
+            } else {
+                &crate::render::icons::ADD_OUTLINED
+            };
+            if icon_label_button(
+                ui,
+                add_icon,
+                18.0,
+                &s("period_table_new"),
+                scheme.primary,
+                scheme.on_primary,
+                corner_radius(ShapeToken::Large),
+            )
+            .clicked()
             {
                 action = Some(PeriodsPageAction::CreateNew);
             }
@@ -738,7 +832,9 @@ pub fn show_period_tables(
 pub enum EditTableAction {
     Save,
     Delete,
-    PolicySelected(SchedulePolicy),
+    /// 待执行提示条「修改」按钮点击(PendingPolicyBanner.kt onClick =
+    /// openConflictSheet): 重新打开三选项面板, 已选策略/草稿不清。
+    ModifyPolicy,
     /// 作息表 Tab 选择(TimeSlotEditor.kt:232-236 onSelectPeriodTable):
     /// None = 未绑定; 选中态由调用方持有(pendingBind), 组件内零写库。
     SelectPeriodBind(Option<i64>),
@@ -1537,15 +1633,23 @@ pub fn show_edit_table_form(
     delete_visible: bool,
 ) -> Option<EditTableAction> {
     let mut editor = TimeSlotEditorUiState::default();
+    // 无会话态调用方占位 today: 本委托入口无真实时钟来源, 仅影响日期
+    // 弹窗"今天"描边, 取 1970-01-01 占位(同
+    // screens/mine/settings/holiday_edit_dialog.rs `DatePopup::default` 的
+    // epoch 占位先例, 不会被实际读取)。
+    let today = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).expect("valid epoch date");
     show_edit_table_form_with_editor(
         ui,
         scheme,
         form,
         pending_policy,
         delete_visible,
+        false,
+        None,
         &mut editor,
         &[],
         None,
+        today,
     )
 }
 
@@ -1592,24 +1696,137 @@ fn paint_holiday_entry_row(ui: &mut egui::Ui, scheme: &WakeUpColorScheme) -> boo
     clicked
 }
 
-/// 带 TimeSlotEditor 会话态的编辑表单(main.rs 消费入口): 节次段整体走
-/// show_time_slot_editor(TimeSlotEditor.kt:186-247 三 Tab), 其余段不变。
-#[allow(clippy::too_many_arguments)]
-pub fn show_edit_table_form_with_editor(
+/// 表单卡圆角(EditTableScreen.kt :281-283): 经典 extraLarge(28), 液态玻璃
+/// FlClashGlassShape(26f)。
+fn form_card_corner(glass: bool) -> f32 {
+    if glass {
+        LIQUID_CARD_CORNER_DP
+    } else {
+        corner_radius(ShapeToken::ExtraLarge)
+    }
+}
+
+/// 卡标题(CardSection 标题行, 对位设置页卡片标题字阶: TitleSmall Bold
+/// on_surface, settings.rs `styled_bold_label` 同款, 本文件不引入跨文件私有
+/// 依赖, 原地复刻)。
+fn card_title_label(ui: &mut egui::Ui, text: &str, color: Color32) {
+    let mut format = text_format(TypeToken::TitleSmall);
+    format.font_id.family = crate::theme::fonts::bold_family();
+    format.color = color;
+    let text = crate::render::strings::resolve_string(text);
+    ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
+        text, format,
+    )));
+}
+
+/// 开始日期弹窗帧间记忆态(同 render/time_picker_field.rs `DialogMemory`
+/// 先例): 是否打开 + 当前编辑中的日期选择器状态。
+#[derive(Clone, Debug, Default, PartialEq)]
+struct StartDatePickerMemory {
+    open: bool,
+    state: Option<crate::render::date_time_pickers::DatePickerState>,
+}
+
+/// 弹窗宽度 clamp(同 render/time_picker_field.rs 算法, 下限改用
+/// `date_time_pickers::PANEL_MIN_W_DP`, paint_date_dialog 自身容器最窄即此值)。
+const START_DATE_DIALOG_MAX_WIDTH_DP: f32 = 560.0;
+
+/// 开始日期字段 + 弹窗接线(DateTimePickers.kt `DatePickerField` 对照):
+/// `open_now` 为真时用当前 `form.start_date` 定位弹窗展示月份, 但不预选
+/// 日期(安卓语义: 刚打开直接点确定只关弹窗不写值, `DatePickerState.selected`
+/// 可表达未选态, 故不必借当前输入值兜底初选); 确认写回 yyyy-MM-dd,
+/// 取消/点遮罩/Esc 均不改值。弹窗外壳 = egui::Modal(带遮罩、
+/// Order::Foreground, 同 time_dialog_for_field 先例), paint_date_dialog
+/// 自己画容器(底色/圆角/内边距), 本层 Frame 不重复画, 只负责限宽。
+fn paint_start_date_picker_dialog(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    glass: bool,
     form: &mut EditTableForm,
-    pending_policy: SchedulePolicy,
-    delete_visible: bool,
-    editor: &mut TimeSlotEditorUiState,
-    period_options: &[(i64, String, i32)],
-    selected_bind: Option<i64>,
-) -> Option<EditTableAction> {
-    let mut action = None;
+    today: chrono::NaiveDate,
+    open_now: bool,
+) {
+    use crate::render::date_time_pickers::{
+        paint_date_dialog, DatePickerOutcome, DatePickerState, PANEL_MIN_W_DP,
+    };
+    let id = ui.make_persistent_id("edit_table_start_date_dialog");
+    let mut memory: StartDatePickerMemory = ui.memory(|m| m.data.get_temp(id)).unwrap_or_default();
+
+    if open_now {
+        let mut state = DatePickerState::from_value(&form.start_date, today);
+        state.selected = None;
+        memory.open = true;
+        memory.state = Some(state);
+    }
+
+    if memory.open {
+        let mut state = memory
+            .state
+            .clone()
+            .unwrap_or_else(|| DatePickerState::from_value(&form.start_date, today));
+        let mut keep_open = true;
+        let style = if glass {
+            UiStyle::LiquidGlass
+        } else {
+            UiStyle::Classic
+        };
+        let modal = egui::Modal::new(id.with("modal"))
+            .frame(egui::Frame::NONE)
+            .show(ui.ctx(), |ui| {
+                let dialog_width = ui
+                    .ctx()
+                    .viewport_rect()
+                    .width()
+                    .clamp(PANEL_MIN_W_DP, START_DATE_DIALOG_MAX_WIDTH_DP);
+                ui.set_width(dialog_width);
+                paint_date_dialog(ui, scheme, &mut state, style, false, &|_| true)
+            });
+        match modal.inner {
+            DatePickerOutcome::Confirm(text) => {
+                form.start_date = text;
+                keep_open = false;
+            }
+            DatePickerOutcome::Cancel => {
+                keep_open = false;
+            }
+            DatePickerOutcome::None => {
+                if modal.should_close() {
+                    keep_open = false;
+                }
+            }
+        }
+        memory.open = keep_open;
+        memory.state = if keep_open { Some(state) } else { None };
+    } else {
+        memory.state = None;
+    }
+
+    ui.memory_mut(|m| m.data.insert_temp(id, memory));
+}
+
+/// 基础信息卡(CardSection edit_table_basic_info): 标题下 12 间距, 三个输入框
+/// 间距 12, 输入框本身不改, 开始日期行外加日历图标按钮与弹窗。出错态
+/// (EditTableScreen.kt 错误分流): 周数错误只高亮周数框, 其余错误只高亮
+/// 日期框, 课表名框恒不出错。
+fn paint_basic_info_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    glass: bool,
+    form: &mut EditTableForm,
+    error: Option<&str>,
+    today: chrono::NaiveDate,
+) {
+    let week_count_error_text = crate::render::strings::resolve_string("edit_table_max_week_error");
+    let week_count_error = error == Some(week_count_error_text.as_str());
+    let date_error = error.is_some() && !week_count_error;
     egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(form_card_corner(glass))
         .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 12.0;
+            card_title_label(ui, "edit_table_basic_info", scheme.on_surface);
             let name_label = crate::render::strings::resolve_string("edit_table_name");
             crate::render::filled_text_field::filled_text_field(
                 ui,
@@ -1621,17 +1838,47 @@ pub fn show_edit_table_form_with_editor(
                     ..Default::default()
                 },
             );
+            // 开始日期行(安卓一横排竖直居中: 填充框占满剩余宽 + 4dp 间距 +
+            // 48dp 图标按钮, 图标在框外非 trailing_icon)。item_spacing.x 清零
+            // 避免默认间距叠加 add_space(4) 导致双倍间隙。
             let start_date_label = crate::render::strings::resolve_string("edit_table_start_date");
-            crate::render::filled_text_field::filled_text_field(
-                ui,
-                scheme,
-                &mut form.start_date,
-                crate::render::filled_text_field::FilledTextFieldOptions {
-                    label: Some(&start_date_label),
-                    id_salt: Some("edit_table_start_date"),
-                    ..Default::default()
-                },
-            );
+            let select_date_label = crate::render::strings::resolve_string("select_date");
+            let mut date_icon_clicked = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let field_width = (ui.available_width() - 4.0 - ACTION_TOUCH_TARGET_DP).max(0.0);
+                crate::render::filled_text_field::filled_text_field(
+                    ui,
+                    scheme,
+                    &mut form.start_date,
+                    crate::render::filled_text_field::FilledTextFieldOptions {
+                        label: Some(&start_date_label),
+                        id_salt: Some("edit_table_start_date"),
+                        error: date_error,
+                        width: Some(field_width),
+                        ..Default::default()
+                    },
+                );
+                ui.add_space(4.0);
+                let (rect, response) = ui.allocate_exact_size(
+                    egui::vec2(ACTION_TOUCH_TARGET_DP, ACTION_TOUCH_TARGET_DP),
+                    egui::Sense::click(),
+                );
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, select_date_label.clone())
+                });
+                let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(24.0, 24.0));
+                paint_icon(
+                    ui.painter(),
+                    &crate::render::icons::CALENDAR_MONTH_OUTLINED,
+                    icon_rect,
+                    scheme.primary,
+                );
+                if response.clicked() {
+                    date_icon_clicked = true;
+                }
+            });
+            paint_start_date_picker_dialog(ui, scheme, glass, form, today, date_icon_clicked);
             let max_week_label = crate::render::strings::resolve_string("edit_table_max_week");
             form.max_week_text.retain(|ch| ch.is_ascii_digit());
             crate::render::filled_text_field::filled_text_field(
@@ -1641,58 +1888,286 @@ pub fn show_edit_table_form_with_editor(
                 crate::render::filled_text_field::FilledTextFieldOptions {
                     label: Some(&max_week_label),
                     id_salt: Some("edit_table_max_week"),
+                    error: week_count_error,
                     ..Default::default()
                 },
             );
-            ui.separator();
-            ui.label(crate::render::strings::resolve_string("time_slot_rows"));
-            if let Some(editor_action) =
-                show_time_slot_editor(ui, scheme, form, editor, period_options, selected_bind)
-            {
+        });
+}
+
+/// 任意进度旋转图标(choice_menu.rs `paint_rotated_icon` 只支持 0/180 两态,
+/// 本函数支持连续 progress∈[0,1] 以配合 animate_bool_with_time 动画)。
+fn paint_icon_rotated_progress(
+    painter: &egui::Painter,
+    icon: &crate::render::icons::Icon,
+    rect: egui::Rect,
+    tint: Color32,
+    progress: f32,
+) {
+    if progress <= 0.0 {
+        paint_icon(painter, icon, rect, tint);
+        return;
+    }
+    let angle = progress * std::f32::consts::PI;
+    let (sin, cos) = angle.sin_cos();
+    let mut mesh = crate::render::icons::icon_mesh(icon, rect, tint);
+    let center = rect.center();
+    for vertex in &mut mesh.vertices {
+        let v = vertex.pos - center;
+        vertex.pos = center + egui::vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// 节次卡表头(EditTableScreen.kt :284-320 AccordionHeader 两行 + 24dp 箭头):
+/// 第一行标题同卡标题字阶, 第二行 BodySmall on_surface_variant 节数+展开态
+/// 文案; 整行可点, 返回是否被点击(调用方据此切换折叠态)。箭头经典主题用
+/// EXPAND_MORE_OUTLINED 按 animate_bool_with_time 连续旋转 0°→180°
+/// (AccordionChevron, AccordionControls.kt:74-90); 液态玻璃主题换符号不转
+/// (单独箭头按钮形态, 现状已对)。
+fn paint_time_slots_header(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    glass: bool,
+    row_count: usize,
+    expanded: bool,
+) -> bool {
+    const PAD_X: f32 = 16.0;
+    const PAD_Y: f32 = 16.0;
+    const ARROW_DP: f32 = 24.0;
+    const LINE_GAP: f32 = 4.0;
+    // 经典 accordionEffectsSpec 未钉死具体数值(基线记 None, 走
+    // MaterialTheme.motionScheme 默认档); 桌面取一个近似的 fast 档时长。
+    const CHEVRON_ANIM_MS: f32 = 200.0;
+    let mut title_format = text_format(TypeToken::TitleSmall);
+    title_format.font_id.family = crate::theme::fonts::bold_family();
+    title_format.color = scheme.on_surface;
+    let title_galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            crate::render::strings::resolve_string("edit_table_time_slots"),
+            title_format,
+        ));
+    let state_key = if expanded { "collapse" } else { "expand" };
+    let subtitle_text = format!(
+        "{} · {}",
+        crate::render::strings::resolve_string("n_periods").replacen(
+            "%1$d",
+            &row_count.to_string(),
+            1
+        ),
+        crate::render::strings::resolve_string(state_key),
+    );
+    let mut subtitle_format = text_format(TypeToken::BodySmall);
+    subtitle_format.color = scheme.on_surface_variant;
+    let subtitle_galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            subtitle_text,
+            subtitle_format,
+        ));
+    let content_h = title_galley.size().y + LINE_GAP + subtitle_galley.size().y;
+    let header_h = (content_h + 2.0 * PAD_Y).max(48.0);
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), header_h),
+        egui::Sense::click(),
+    );
+    let text_x = rect.min.x + PAD_X;
+    let text_top = rect.center().y - content_h * 0.5;
+    ui.painter().galley(
+        egui::pos2(text_x, text_top),
+        title_galley.clone(),
+        scheme.on_surface,
+    );
+    ui.painter().galley(
+        egui::pos2(text_x, text_top + title_galley.size().y + LINE_GAP),
+        subtitle_galley.clone(),
+        scheme.on_surface_variant,
+    );
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.max.x - PAD_X - ARROW_DP * 0.5, rect.center().y),
+        egui::vec2(ARROW_DP, ARROW_DP),
+    );
+    if glass {
+        let icon = if expanded {
+            &KEYBOARD_ARROW_UP_ROUNDED
+        } else {
+            &KEYBOARD_ARROW_DOWN_ROUNDED
+        };
+        paint_icon(ui.painter(), icon, icon_rect, scheme.on_surface_variant);
+    } else {
+        let progress = ui.ctx().animate_bool_with_time(
+            ui.scope_id().with("time_slots_chevron"),
+            expanded,
+            CHEVRON_ANIM_MS / 1000.0,
+        );
+        paint_icon_rotated_progress(
+            ui.painter(),
+            &EXPAND_MORE_OUTLINED,
+            icon_rect,
+            scheme.on_surface_variant,
+            progress,
+        );
+    }
+    response.clicked()
+}
+
+/// 节次卡(可折叠, 进页默认收起): 表头 + 展开后内容(左右/下内边距 16,
+/// 内容即 show_time_slot_editor 原样三 Tab, 几何零变化)。
+fn paint_time_slots_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    glass: bool,
+    form: &mut EditTableForm,
+    editor: &mut TimeSlotEditorUiState,
+    period_options: &[(i64, String, i32)],
+    selected_bind: Option<i64>,
+) -> Option<EditTableAction> {
+    let mut action = None;
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(form_card_corner(glass))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            if paint_time_slots_header(ui, scheme, glass, form.rows.len(), editor.slots_expanded) {
+                editor.slots_expanded = !editor.slots_expanded;
+            }
+            if editor.slots_expanded {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin {
+                        left: 16,
+                        right: 16,
+                        top: 0,
+                        bottom: 16,
+                    })
+                    .show(ui, |ui| {
+                        if let Some(editor_action) = show_time_slot_editor(
+                            ui,
+                            scheme,
+                            form,
+                            editor,
+                            period_options,
+                            selected_bind,
+                        ) {
+                            action = Some(editor_action);
+                        }
+                    });
+            }
+        });
+    action
+}
+
+/// 整宽图标+文字按钮(保存/删除复用): 图标居左、文字间距 8, 图标+文字整体
+/// 水平居中; 高 REGULAR_BUTTON_HEIGHT_DP, 圆角 ShapeToken::Large。
+fn icon_text_action_button(
+    ui: &mut egui::Ui,
+    icon: &crate::render::icons::Icon,
+    label_key: &str,
+    fill: Color32,
+    content: Color32,
+) -> bool {
+    const ICON_DP: f32 = 20.0;
+    const GAP_DP: f32 = 8.0;
+    let mut format = text_format(TypeToken::LabelLarge);
+    format.color = content;
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            crate::render::strings::resolve_string(label_key),
+            format,
+        ));
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), REGULAR_BUTTON_HEIGHT_DP),
+        egui::Sense::click(),
+    );
+    ui.painter()
+        .rect_filled(rect, corner_radius(ShapeToken::Large), fill);
+    let text_size = galley.size();
+    let group_w = ICON_DP + GAP_DP + text_size.x;
+    let group_left = rect.center().x - group_w * 0.5;
+    let icon_rect = egui::Rect::from_min_size(
+        egui::pos2(group_left, rect.center().y - ICON_DP * 0.5),
+        egui::vec2(ICON_DP, ICON_DP),
+    );
+    paint_icon(ui.painter(), icon, icon_rect, content);
+    let text_pos = egui::pos2(
+        group_left + ICON_DP + GAP_DP,
+        rect.center().y - text_size.y * 0.5,
+    );
+    ui.painter().galley(text_pos, galley, content);
+    response.clicked()
+}
+
+/// 带 TimeSlotEditor 会话态的编辑表单(main.rs 消费入口): 按安卓 LazyColumn
+/// 卡片顺序排——基础信息卡/节次卡(可折叠)/调休入口行/错误文字/待执行提示条/
+/// 保存按钮/删除按钮, 卡间距 8(SettingsLayout.cardGap), 页面外边距 16。
+#[allow(clippy::too_many_arguments)]
+pub fn show_edit_table_form_with_editor(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    form: &mut EditTableForm,
+    pending_policy: SchedulePolicy,
+    delete_visible: bool,
+    glass: bool,
+    error: Option<&str>,
+    editor: &mut TimeSlotEditorUiState,
+    period_options: &[(i64, String, i32)],
+    selected_bind: Option<i64>,
+    today: chrono::NaiveDate,
+) -> Option<EditTableAction> {
+    let mut action = None;
+    egui::Frame::new()
+        .inner_margin(egui::Margin::same(16))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            paint_basic_info_card(ui, scheme, glass, form, error, today);
+            if let Some(editor_action) = paint_time_slots_card(
+                ui,
+                scheme,
+                glass,
+                form,
+                editor,
+                period_options,
+                selected_bind,
+            ) {
                 action = Some(editor_action);
             }
-            ui.separator();
             // 调休入口行(EditTableScreen.kt:360-366 `AppearanceNavigationRow`,
-            // tag=edit_table_holiday): 紧跟节次行、早于策略组/保存, 始终可见, 无显示条件。
+            // tag=edit_table_holiday): 紧跟节次卡、早于错误文字/提示条/保存, 始终可见。
             if paint_holiday_entry_row(ui, scheme) {
                 action = Some(EditTableAction::OpenHoliday);
             }
-            // 三选项策略组(ScheduleEditPolicyState): 决策只登记, 保存时由模型落库。
-            for (policy, label) in [
-                (SchedulePolicy::None, "edit_policy_none"),
-                (SchedulePolicy::DetachCopy, "edit_policy_detach_copy"),
-                (SchedulePolicy::CreateNew, "edit_policy_create_new"),
-                (SchedulePolicy::Sync, "edit_policy_sync"),
-            ] {
-                if ui
-                    .add(egui::RadioButton::new(
-                        pending_policy == policy,
-                        crate::render::strings::resolve_string(label),
-                    ))
-                    .clicked()
-                {
-                    action = Some(EditTableAction::PolicySelected(policy));
-                }
+            // 错误文字(EditTableScreen.kt :369-373): 调休入口行之后、提示条之前。
+            if let Some(msg) = error {
+                styled_label(ui, msg, TypeToken::BodyMedium, scheme.error);
+            }
+            // 待执行提示条(PendingPolicyBanner.kt): 策略不再用单选组上屏,
+            // 只在保存弹出的三选项面板选过之后才画一条提示, "修改"重开面板。
+            if pending_policy != SchedulePolicy::None
+                && paint_pending_policy_banner(ui, scheme, glass, pending_policy)
+            {
+                action = Some(EditTableAction::ModifyPolicy);
+            }
+            // 保存在前、删除在后(EditTableScreen.kt :506-535 顺序)。
+            if icon_text_action_button(
+                ui,
+                &CHECK_OUTLINED,
+                "edit_table_save",
+                scheme.primary,
+                scheme.on_primary,
+            ) {
+                action = Some(EditTableAction::Save);
             }
             if delete_visible
-                && ui
-                    .add(egui::Button::new(crate::render::strings::resolve_string(
-                        "edit_table_delete",
-                    )))
-                    .clicked()
+                && icon_text_action_button(
+                    ui,
+                    &DELETE_OUTLINED,
+                    "edit_table_delete",
+                    scheme.error_container,
+                    scheme.on_error_container,
+                )
             {
                 action = Some(EditTableAction::Delete);
-            }
-            if ui
-                .add(
-                    egui::Button::new("保存")
-                        .fill(scheme.primary)
-                        .corner_radius(corner_radius(ShapeToken::Large))
-                        .min_size(egui::vec2(ui.available_width(), REGULAR_BUTTON_HEIGHT_DP)),
-                )
-                .clicked()
-            {
-                action = Some(EditTableAction::Save);
             }
         });
     action
@@ -1724,4 +2199,102 @@ pub fn show_period_preview(
 /// 节次行模型(TimeSlotRow)在编辑页的展示文案: "node start-end"。
 pub fn time_slot_row_label(row: &TimeSlotRow) -> String {
     format!("{} {} - {}", row.node, row.start, row.end)
+}
+/// 待执行策略提示条(PendingPolicyBanner.kt 对照, 整宽卡): secondaryContainer
+/// 底, 横16竖12内边距, 经典圆角 ShapeToken::Large / 液态玻璃 26; 左 18dp
+/// INFO_OUTLINED(on_secondary_container), 间距8, 中间 BodyMedium 可换行文案,
+/// 间距8, 右侧"修改"文字按钮(最小高48, 内边距横12竖6, LabelLarge 半粗
+/// primary)。先量按钮宽度, 说明文字按"剩余宽度-按钮宽度-两段间距"的宽度
+/// 换行, 不再被按钮挤出卡片; 整行按钮纵向居中。返回按钮是否被点击。
+fn paint_pending_policy_banner(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    glass: bool,
+    pending_policy: SchedulePolicy,
+) -> bool {
+    const ICON_DP: f32 = 18.0;
+    const GAP_DP: f32 = 8.0;
+    const BUTTON_PAD_X: f32 = 12.0;
+    let policy_title_key = match pending_policy {
+        SchedulePolicy::DetachCopy => "schedule_conflict_option_detach_title",
+        SchedulePolicy::CreateNew => "schedule_conflict_option_create_title",
+        SchedulePolicy::Sync | SchedulePolicy::None => "schedule_conflict_option_sync_sub_only",
+    };
+    let policy_title = crate::render::strings::resolve_string(policy_title_key);
+    let banner_text = crate::render::strings::resolve_string("schedule_conflict_banner_format")
+        .replacen("%1$s", &policy_title, 1);
+    let modify_label = crate::render::strings::resolve_string("schedule_conflict_banner_modify");
+    let corner = if glass {
+        LIQUID_CARD_CORNER_DP
+    } else {
+        corner_radius(ShapeToken::Large)
+    };
+    let mut clicked = false;
+    egui::Frame::new()
+        .fill(scheme.secondary_container)
+        .corner_radius(corner)
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // 先量按钮宽度(半粗 LabelLarge primary), 再决定说明文字换行宽度。
+            let mut button_format = text_format(TypeToken::LabelLarge);
+            button_format.font_id.family = crate::theme::fonts::medium_family();
+            button_format.color = scheme.primary;
+            let button_galley = ui
+                .painter()
+                .layout_job(egui::text::LayoutJob::single_section(
+                    modify_label.clone(),
+                    button_format,
+                ));
+            let button_w = button_galley.size().x + BUTTON_PAD_X * 2.0;
+            let button_h = ACTION_TOUCH_TARGET_DP;
+            let text_col_w = (ui.available_width() - ICON_DP - GAP_DP - button_w - GAP_DP).max(0.0);
+            let mut text_format_banner = text_format(TypeToken::BodyMedium);
+            text_format_banner.color = scheme.on_secondary_container;
+            let mut text_job =
+                egui::text::LayoutJob::single_section(banner_text.clone(), text_format_banner);
+            text_job.wrap.max_width = text_col_w;
+            let text_galley = ui.painter().layout_job(text_job);
+            let row_h = text_galley.size().y.max(ICON_DP).max(button_h);
+            let (rect, _) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), row_h),
+                egui::Sense::hover(),
+            );
+            let icon_rect = egui::Rect::from_center_size(
+                egui::pos2(rect.min.x + ICON_DP * 0.5, rect.center().y),
+                egui::vec2(ICON_DP, ICON_DP),
+            );
+            paint_icon(
+                ui.painter(),
+                &INFO_OUTLINED,
+                icon_rect,
+                scheme.on_secondary_container,
+            );
+            let text_x = rect.min.x + ICON_DP + GAP_DP;
+            let text_y = rect.center().y - text_galley.size().y * 0.5;
+            ui.painter().galley(
+                egui::pos2(text_x, text_y),
+                text_galley.clone(),
+                scheme.on_secondary_container,
+            );
+            let button_rect = egui::Rect::from_min_size(
+                egui::pos2(rect.max.x - button_w, rect.center().y - button_h * 0.5),
+                egui::vec2(button_w, button_h),
+            );
+            let button_response = ui.interact(
+                button_rect,
+                ui.scope_id().with("pending_policy_modify"),
+                egui::Sense::click(),
+            );
+            let button_text_pos = egui::pos2(
+                button_rect.center().x - button_galley.size().x * 0.5,
+                button_rect.center().y - button_galley.size().y * 0.5,
+            );
+            ui.painter()
+                .galley(button_text_pos, button_galley.clone(), scheme.primary);
+            if button_response.clicked() {
+                clicked = true;
+            }
+        });
+    clicked
 }

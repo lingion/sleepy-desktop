@@ -383,3 +383,75 @@ fn week_slider_ghost_never_paints_for_fresh_card_without_initials() {
         "新卡无原值永不画幽灵"
     );
 }
+
+/// 删表确认弹窗(DialogActionButtons 对照): 两键各点一次得到对应结果。
+#[test]
+fn delete_table_confirm_buttons_return_matching_answer() {
+    use sleepy_app::render::edit_paint::{show_delete_table_confirm, DeleteTableAnswer};
+
+    fn frame(c: &Context, input: RawInput) -> (egui::FullOutput, DeleteTableAnswer) {
+        let scheme = light_scheme();
+        let mut answer = DeleteTableAnswer::None;
+        let mut out = c.run_ui(input, |ui| {
+            answer = show_delete_table_confirm(ui, &scheme, "删除后不可恢复");
+        });
+        out.textures_delta.clear();
+        (out, answer)
+    }
+
+    fn click(c: &Context, label: &str) -> DeleteTableAnswer {
+        let base = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 400.0),
+            )),
+            ..Default::default()
+        };
+        frame(c, base.clone());
+        let (laid_out, _) = frame(c, base.clone());
+        let pos = laid_out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                Shape::Text(t) if t.galley.job.text == label => Some(t.pos + t.galley.size() / 2.0),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("弹窗应画出 {label} 键"));
+        frame(
+            c,
+            RawInput {
+                events: vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Modifiers::default(),
+                    },
+                ],
+                ..base.clone()
+            },
+        );
+        let (_, answer) = frame(
+            c,
+            RawInput {
+                events: vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::default(),
+                }],
+                ..base
+            },
+        );
+        answer
+    }
+
+    let c1 = Context::default();
+    install_fonts(&c1);
+    assert!(matches!(click(&c1, "删除"), DeleteTableAnswer::Confirm));
+
+    let c2 = Context::default();
+    install_fonts(&c2);
+    assert!(matches!(click(&c2, "取消"), DeleteTableAnswer::Cancel));
+}

@@ -531,12 +531,35 @@ fn main() -> eframe::Result {
         // 没有数据根目录, 或锁与通道都不可用: 降级单进程直启(不崩启动)。
         None => None,
     };
-    let options = eframe::NativeOptions {
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([420.0, 800.0])
             .with_title("Sleepy"),
         ..Default::default()
     };
+    // fix/jw-login-linux: 教务登录网页是 wry webkitgtk 后端, 其 new_x11
+    // 路径只接受 Xlib 窗口句柄, 且经 gdk::Display::default() 取 X11
+    // display; winit 默认在 Wayland 桌面优先选 Wayland 后端, GDK 也会
+    // 自行挑后端, 两边都可能选不中 X11, 登录窗就打不开。只在存在 X11
+    // display 时(DISPLAY 非空; 纯 Wayland 桌面经 XWayland 同样会有这个
+    // 变量)才强制 winit 和 GDK 走 X11, DISPLAY 为空(无 XWayland 或无
+    // 图形环境)时保持原样不动, 不影响不登录的用户正常启动。
+    #[cfg(target_os = "linux")]
+    {
+        let has_x11_display = std::env::var_os("DISPLAY")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        if has_x11_display {
+            // 在 gtk::init (main.rs 打开登录网页前那次) 之前让 GDK 也走
+            // X11, 不改环境变量。
+            gtk::gdk::set_allowed_backends("x11");
+            options.event_loop_builder = Some(Box::new(|builder| {
+                use winit::platform::x11::EventLoopBuilderExtX11;
+                builder.with_x11();
+            }));
+        }
+    }
     let result = eframe::run_native(
         "Sleepy",
         options,
@@ -674,8 +697,7 @@ enum Subpage {
     /// B00 预埋位: 自定义主题编辑器整页, 真实实现与接线归 C09e, 当前无入口可达。
     #[allow(dead_code)]
     CustomThemeEditor,
-    /// B00 预埋位: 作息表编辑整页, 真实实现与接线归 C09g, 当前无入口可达。
-    #[allow(dead_code)]
+    /// 作息表编辑整页(C09g 接线完): 入口见「我的→作息表」列表编辑/新建按钮。
     PeriodEdit,
     /// B00 预埋位: 节次表头设置整页, 真实实现与接线归 C09h, 当前无入口可达。
     #[allow(dead_code)]
@@ -825,6 +847,9 @@ struct ShellApp {
     /// onDefaultTopChanged, radio 纯持久化); false = 课表页(:565-572
     /// 回调非空, 会话双写)。开弹点登记, 分发点消费。
     detail_from_today: bool,
+    /// 课表页来源详情弹层的输入快照(ScheduleScreen.kt:534-552 remember
+    /// keys 等价); 每帧比较, 不同才重算, 今日页来源不读它。
+    detail_schedule_inputs: Option<route_seam::schedule_page::ScheduleDetailInputs>,
     color_cache: CourseColorCache,
     display_toggles: HashMap<String, bool>,
     display_sliders: HashMap<String, f32>,
@@ -833,7 +858,7 @@ struct ShellApp {
     // getHolidayStyle 对位), 无对位键回退首项; 点击写穿 typed setter 并落盘。
     display_segments: HashMap<String, String>,
     general_high_refresh: bool,
-    general_undo_depth: String,
+    general_undo_state: sleepy_app::screens::mine::settings::general::UndoState,
     /// V09(M-156/I18N-07): 语言行下拉选择会话态, 跨帧记录展开/关闭阶段。
     general_language_menu: ChoiceSession,
     widget_colorless: bool,
@@ -933,6 +958,34 @@ struct ShellApp {
     /// 失败/零门课文案——这三类结局不关闭登录窗, 弹窗关闭后按钮即恢复
     /// 可点, 允许原地重试。
     jw_login_open_error: Option<String>,
+    /// jw-login-toolbar 批新增: 登录页顶部工具条的地址编辑态(对位安卓
+    /// `editingUrl`/`urlDraft` 两个 `remember`)。离开登录页/登录窗重建
+    /// 时由 `close_jw_login_host_if_left_page`/`consume_pending_login_
+    /// open` 一并重置, 不随 `jw_login_host` 本身存续。
+    jw_login_editing_url: bool,
+    jw_login_url_draft: String,
+    /// feat/jw-login-glass-collapse: 玻璃主题工具条的折叠态(对位安卓
+    /// `JwImportGlassChrome.kt:409 var collapsed by rememberSaveable`)。
+    /// 实际显隐判据是 `effective_collapsed = collapsed && !editing_url`
+    /// (`jw_glass_toolbar_motion::effective_collapsed`), 本字段只存
+    /// `collapsed` 本身; 普通主题不读这个字段(工具条固定一行, 没有
+    /// 折叠概念)。打开新登录页时重置为 `true`(对位安卓初值),
+    /// 与 `jw_login_editing_url` 在同一处重置。
+    jw_login_toolbar_collapsed: bool,
+    /// feat/jw-login-glass-animation: 展开/折叠弹簧状态机(对位安卓
+    /// `JwImportGlassChrome.kt:414-418 expandProgress`), 每帧
+    /// `advance(effective_collapsed, dt)` 推进一次、`value()` 取当前
+    /// `progress`。只在玻璃主题下驱动(普通主题没有这段动画), 但字段
+    /// 本身恒在——与 `jw_login_toolbar_collapsed` 同一处(打开新登录页
+    /// 时)重置为初始折叠态, 避免上一次登录会话残留的弹簧速度/位移
+    /// 带进下一次会话。
+    jw_glass_toolbar_motion: sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion,
+    /// jw-login-toolbar 批新增: "切换电脑版/手机版网页"按钮点击后排队的
+    /// 重建请求——`LoginHost::toggle_desktop_ua` 需要窗口句柄(`frame`),
+    /// 而工具条绘制点(`paint_subpage`)拿不到 `frame`, 与 `pending_login_
+    /// open`/`consume_pending_login_open` 同一惯例, 下一帧 `ui()` 里有
+    /// `frame` 的地方(`consume_pending_toggle_ua`)再真正消费。
+    jw_login_pending_toggle_ua: bool,
     /// lastDiagnosticSnapshot remember(:208); 错误路置 null(:1271)。
     last_diagnostic_snapshot: Option<sleepy_app::screens::import::diag_dump::DiagnosticSnapshot>,
     /// dumpProgress remember(:211) 非空判定折算忙旗(阶段卡片 UI 归渲染批,
@@ -1036,6 +1089,13 @@ struct ShellApp {
     edit_prev_default: Option<i64>,
     /// pendingBind(:139-141): 初值=现绑定; 第三 Tab 改选时更新。
     edit_pending_bind: Option<i64>,
+    /// C09g: 作息表编辑页会话态(remember(periodTable.id) 对位), 进页重建;
+    /// None = 当前不在 PeriodEdit 子页或数据异常(表找不到)。
+    period_edit: Option<sleepy_app::render::period_edit::PeriodEditState>,
+    /// C09g 第 4 步: 列表页复制命名弹窗会话态(PeriodTablesScreen.kt:228-250
+    /// `copyTarget`/`copyName` 对位); 编辑页同款弹窗复用
+    /// `PeriodEditState.show_copy_dialog`/`copy_name`, 不需要这个字段。
+    period_copy_dialog: Option<sleepy_app::screens::manage::periods::PeriodCopyDialog>,
     /// TimeSlotEditor 会话态(remember(table.id) :186-197): 模式/数字缓冲/
     /// displayRows 存储位/拒收态, 进入编辑页重建。
     edit_editor_state: sleepy_app::screens::manage::edit_table::TimeSlotEditorUiState,
@@ -1050,9 +1110,33 @@ struct ShellApp {
     quick_add_state: sleepy_app::screens::schedule::QuickAddState,
     /// remember 键登记(键变重建选区态)。
     quick_add_key: Option<(Option<i64>, i32)>,
+    /// 浮卡会话态以课表 id 为 key(ScheduleScreen.kt:185
+    /// remember(selectedTableId))登记; None = 尚未绘制过首帧,
+    /// paint_schedule 统一判断, 换课表入口不逐个补。
+    schedule_float_table_key: Option<Option<i64>>,
+    /// ScheduleScreen.kt:170-179/TodayScreen.kt:69-82,233-246 进页+回前台
+    /// 重算周显示的边沿登记(上一帧窗口是否在前台); 初值 true, 避免首帧
+    /// (已由 reload_data 装载)重复触发一次。
+    window_was_foreground: bool,
+    /// 同上, 记上一帧选中 Tab 是否已在课表/今日(进页触发边沿)。
+    was_on_week_display_tab: bool,
     /// 空格子长按判型(FloatOccurrence 同判型; 桌面 floatAware 恒真,
     /// B 契约轻点无动作、长按才起选区)。
     quick_add_press: sleepy_app::screens::schedule::QuickAddPressTracker,
+    /// 第 2 步: 冲突标记长按判型(卡 noRippleCombinedClickable 同口径,
+    /// 轻点=切换/长按=选具体课次), 与 quick_add_press 同结构独立计时。
+    conflict_mark_press: sleepy_app::screens::schedule::ConflictMarkPressTracker,
+    /// 第 2 步: 本帧按下命中的后层卡/标记(轻点目标), Tap 效果触发时消费
+    /// (Some = 切换该簇, None = 走原详情打开路径)。
+    pending_conflict_tap: Option<sleepy_app::screens::schedule::ConflictTapTarget>,
+    /// 第 3 步: 选课弹窗开合态(卡 showPicker, 点徽标开, 点遮罩/Esc/选中
+    /// 一行关; 纯会话态不落盘, 与 schedule_override_session 同生命周期)。
+    conflict_picker: Option<sleepy_app::render::conflict_paint::ConflictBadgeData>,
+    /// 本次选课弹窗是不是「选课次」入口(长按标记/折角打开): 真则
+    /// 选中一行后走 chooseOccurrence(resolve_long_press_occurrence + 打开
+    /// 单次课编辑), 不切图层; 假(普通点徽标)仍是切换图层那条老路径。
+    /// 弹窗关闭(含取消)时清回假。
+    conflict_picker_for_occurrence: bool,
     /// 胶囊矩形逐帧登记(窗口逻辑坐标; outside_press 消费判定用,
     /// QuickAddCourse.kt:86 capsuleBounds 对位)。
     quick_add_capsule: Option<egui::Rect>,
@@ -1107,6 +1191,25 @@ struct ShellApp {
     row_pinch: sleepy_app::screens::schedule::row_scale::PinchGesture,
     /// app-closeout 义务 6: 周文案 contentDescription 逐帧登记(:797 semantics)。
     schedule_week_content_description: Option<String>,
+    /// feat/about-actions: 关于页更新 banner/外链卡/作者卡消费的外链打开器,
+    /// 生产默认 `host::external_open::open_external`(用系统默认程序打开 URL),
+    /// 测试换成记录闭包断言目标串, 不真的拉起浏览器。
+    external_opener: sleepy_app::host::external_open::ExternalOpener,
+    /// C06b: 反馈邮件无邮箱 / QQ 拉起失败与成功的提示文案独立槽
+    /// (与 import_toast/edit_toast 同口径, 绘制复用
+    /// `sleepy_app::render::import::show_import_message`)。
+    about_toast: Option<String>,
+    about_toast_until: Option<f64>,
+    /// G10-004: 关于页「获取更新」按钮真实检查状态机(基线
+    /// AboutScreen.kt:203-222/256-262), 与启动静默检查
+    /// (update_notice/update_check_rx)各自独立、互不影响。
+    about_update_state: sleepy_app::screens::mine::about::UpdateUiState,
+    /// 拉取器可替换: 生产默认真实网络, 测试换成 fixture 闭包, 零外呼。
+    about_update_fetcher: sleepy_app::host::update_notice::UpdateFetcher,
+    /// 后台线程检查结果管道(帧泵 drain; 发送端在线程内附带
+    /// `ctx.request_repaint()`, 保证结果到达后尽快重绘)。
+    about_update_rx:
+        Option<std::sync::mpsc::Receiver<Option<sleepy_app::screens::mine::update::UpdateInfo>>>,
 }
 
 /// 教务更新请求(SleepyNavHost onUpdateFromJw → JwImportActivity
@@ -1215,6 +1318,14 @@ impl ShellApp {
         let schedule_view_mode =
             sleepy_app::render::pages::view_mode_from_start_view(&snapshot.start_view);
         let appearance_mode = snapshot.theme_mode.clone();
+        // P2-General(撤回卡片接线): 高刷新开关与撤回深度的初值都来自已落盘偏好
+        // (GeneralSettingsScreen.kt:46/:49 `remember { AppPrefs.get... }`); 桌面
+        // 无 Activity recreate, 本值在应用生命周期内随开关/输入即时同步偏好,
+        // 等效安卓每次进入该 Composable 都重新取值。
+        let general_high_refresh = repo.prefs().is_high_refresh();
+        let general_undo_state = sleepy_app::screens::mine::settings::general::UndoState::initial(
+            repo.prefs().get_undo_depth(),
+        );
         Self {
             repo,
             pipeline: sleepy_app::host::schedule_pipeline::SchedulePipeline::new(),
@@ -1243,12 +1354,13 @@ impl ShellApp {
             today_override: false,
             detail_sheet: None,
             detail_from_today: false,
+            detail_schedule_inputs: None,
             color_cache: CourseColorCache::new(),
             display_toggles: HashMap::new(),
             display_sliders: HashMap::new(),
             display_segments: HashMap::new(),
-            general_high_refresh: false,
-            general_undo_depth: String::new(),
+            general_high_refresh,
+            general_undo_state,
             general_language_menu: ChoiceSession::idle(),
             widget_colorless: false,
             widget_separator: false,
@@ -1291,6 +1403,12 @@ impl ShellApp {
             jw_catalog_notice: None,
             jw_shsmu_start_date: None,
             jw_login_open_error: None,
+            jw_login_editing_url: false,
+            jw_login_url_draft: String::new(),
+            jw_login_toolbar_collapsed: true,
+            jw_glass_toolbar_motion:
+                sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion::new(),
+            jw_login_pending_toggle_ua: false,
             last_diagnostic_snapshot: None,
             diag_dump_busy: false,
             diag_dump_progress: None,
@@ -1356,12 +1474,21 @@ impl ShellApp {
             edit_pending_new: None,
             edit_prev_default: None,
             edit_pending_bind: None,
+            period_edit: None,
+            period_copy_dialog: None,
             edit_editor_state: Default::default(),
             edit_toast: None,
             schedule_override_session: Default::default(),
             quick_add_state: Default::default(),
             quick_add_key: None,
+            schedule_float_table_key: None,
+            window_was_foreground: true,
+            was_on_week_display_tab: true,
             quick_add_press: Default::default(),
+            conflict_mark_press: Default::default(),
+            pending_conflict_tap: None,
+            conflict_picker: None,
+            conflict_picker_for_occurrence: false,
             quick_add_capsule: None,
             schedule_session_active: true,
             edit_error: None,
@@ -1389,6 +1516,14 @@ impl ShellApp {
             schedule_view_mode,
             row_pinch: Default::default(),
             schedule_week_content_description: None,
+            external_opener: Box::new(sleepy_app::host::external_open::open_external),
+            about_toast: None,
+            about_toast_until: None,
+            about_update_state: sleepy_app::screens::mine::about::UpdateUiState::Idle,
+            about_update_fetcher: std::sync::Arc::new(
+                sleepy_app::host::update_notice::fetch_update_info,
+            ),
+            about_update_rx: None,
         }
     }
 
@@ -1501,6 +1636,16 @@ impl ShellApp {
         let now = self.data_now();
         self.pipeline.load_tables(&mut self.repo);
         self.pipeline.load_courses(&mut self.repo, now);
+        self.schedule_week = self.pipeline.selected_week();
+        self.schedule_max_week = self.pipeline.display_max_week();
+    }
+
+    /// ScheduleViewModel.kt:726-767 recalculateWeekDisplay 等价: 进课表
+    /// 页/今日页、窗口回前台时按当前时间重算周显示(不重查课程、不发
+    /// widget 刷新), 再像 reload_data 一样同步会话周字段。
+    fn refresh_week_display(&mut self) {
+        let now = self.data_now();
+        self.pipeline.refresh_week_display(&self.repo, now);
         self.schedule_week = self.pipeline.selected_week();
         self.schedule_max_week = self.pipeline.display_max_week();
     }
@@ -2580,30 +2725,11 @@ impl ShellApp {
     /// (2026-09-10 报障: 与网格同一时间域); saved = conflictDefaultTop
     /// 快照注入(:184-186 flow collectAsState 对位)。
     fn open_course_detail(&mut self, course: &sleepy_core::model::Course) {
-        let Some(table) = self.pipeline.current_table().cloned() else {
+        let Some(inputs) = route_seam::schedule_page::capture_schedule_detail_inputs(self) else {
             return;
         };
-        let all = self.pipeline.courses().to_vec();
-        let transfers = self.repo.prefs_mut().get_holiday_transfers(table.id);
-        let mut detail_courses: Vec<sleepy_core::model::Course> = Vec::new();
-        for day in 1..=7 {
-            let date =
-                sleepy_core::date_utils::date_of_week(&table.start_date, self.schedule_week, day);
-            for mut c in sleepy_core::prefs::holiday::courses_for_date(
-                date,
-                &table.start_date,
-                table.max_week,
-                &all,
-                &transfers,
-            ) {
-                c.day = day;
-                detail_courses.push(c);
-            }
-        }
-        let time_json = self
-            .pipeline
-            .effective_current_table()
-            .map(|t| t.time_json.clone());
+        let detail_courses = route_seam::schedule_page::schedule_detail_courses(&inputs);
+        let time_json = inputs.time_json.clone();
         let saved: HashMap<String, i64> = self
             .repo
             .prefs()
@@ -2625,6 +2751,9 @@ impl ShellApp {
                 Some(&saved),
             ),
         );
+        // 义务 11 续: 开弹登记输入快照(ScheduleScreen.kt:534-552), 供
+        // 每帧重算比较(refresh_schedule_detail_if_stale)。
+        self.detail_schedule_inputs = Some(inputs);
     }
 
     /// 义务 11: onDefaultTopChanged(ScheduleScreen.kt:565-572):
@@ -2690,6 +2819,7 @@ impl ShellApp {
         if decision.dismiss {
             self.detail_sheet = None;
             self.detail_course = None;
+            self.detail_schedule_inputs = None;
         }
         if let Some(id) = decision.route_course_id {
             // 基线 :563-564 state.courses.firstOrNull { it.id } ?: course。
@@ -2745,6 +2875,11 @@ impl ShellApp {
             self.pending_edit_course = None;
             self.reload_data();
             self.close_subpage();
+            // SleepyNavHost.kt:286-298 onSaved 续: 再切回首页 tab(今日页
+            // 优先开则今日页, 否则课表页); 只按返回键(A::Back)不切。
+            // 基线删除课程(AddCourseScreen.kt:962-971)也走 onSaved, 同样切。
+            let home = self.host.session().home();
+            self.host.session_mut().select(home);
         }
     }
 
@@ -3153,6 +3288,8 @@ impl ShellApp {
         }
         if self.subpages.last() == Some(&Subpage::EditTable) {
             self.handle_edit_table_back();
+        } else if self.subpages.last() == Some(&Subpage::PeriodEdit) {
+            self.handle_period_edit_back();
         } else {
             self.subpages.pop();
             if self.subpages.is_empty() {
@@ -3193,6 +3330,322 @@ impl ShellApp {
             self.pipeline.select_table(&mut self.repo, target, now);
             self.schedule_week = self.pipeline.selected_week();
             self.schedule_max_week = self.pipeline.display_max_week();
+        }
+    }
+
+    /// C09g 入口 1(PeriodTablesScreen.kt 编辑图标 → `PeriodTableEditScreen`
+    /// `periodTableId` 参数): 表不存在时不进页, 交列表自身保持原状(管理页
+    /// 保证按钮只对已存在行可点, 这里再兜底一次不崩溃)。
+    fn open_period_edit(&mut self, id: i64) {
+        let Some(table) = self.repo.get_period(id) else {
+            return;
+        };
+        let rows = sleepy_core::time_table::parse_time_slot_rows(&table.time_json);
+        self.period_edit = Some(sleepy_app::render::period_edit::PeriodEditState::new(
+            table, rows, false,
+        ));
+        self.push_subpage(Subpage::PeriodEdit);
+    }
+
+    /// C09g 入口 2(PeriodTablesScreen.kt 新建按钮 → `newPeriodEditorCreation`
+    /// 落库后直接进编辑页, isNewUnsaved=true): 名字按
+    /// `insert_period_table_with_unique_name` 全局唯一顺延, 草稿内容取自
+    /// `new_period_editor_draft`。
+    fn create_period_table_and_edit(&mut self) {
+        let draft = sleepy_app::screens::manage::periods::new_period_editor_draft();
+        let new_id = self.repo.insert_period_table_with_unique_name(
+            &draft.name,
+            &draft.name,
+            &draft.time_json,
+            draft.nodes_per_day,
+            &draft.smart_config_json,
+        );
+        self.reload_data();
+        let Some(table) = self.repo.get_period(new_id) else {
+            return;
+        };
+        let rows = sleepy_core::time_table::parse_time_slot_rows(&table.time_json);
+        self.period_edit = Some(sleepy_app::render::period_edit::PeriodEditState::new(
+            table, rows, true,
+        ));
+        self.push_subpage(Subpage::PeriodEdit);
+    }
+
+    /// handlePeriodBack(PeriodTableEditScreen.kt:156-165) 对位: saving 中不
+    /// 动作; 本批未接 onDiscardPending(没有独立于子页栈的会话清理回调), 走
+    /// `period_back_decision(unsaved_new, false)` 简化分支 —— 未保存新表先
+    /// `only_if_unbound=true` 删, 已保存表直接出栈。
+    fn handle_period_edit_back(&mut self) {
+        let Some(state) = self.period_edit.as_ref() else {
+            self.close_subpage();
+            return;
+        };
+        if state.saving {
+            return;
+        }
+        let id = state.table.id;
+        let unsaved_new = state.unsaved_new;
+        let decision =
+            sleepy_app::screens::manage::periods::period_back_decision(unsaved_new, false);
+        if decision.discard_unsaved {
+            let today = self.data_now().date();
+            let _ = self
+                .repo
+                .delete_period_table(id, decision.only_if_unbound, today);
+        }
+        self.period_edit = None;
+        self.close_subpage();
+        self.reload_data();
+    }
+
+    /// C09g 第 3 步 1/6: 保存按钮(PeriodTableEditScreen.kt:299-328)。校验
+    /// 失败只回填错误文案(apply_request_save 内部已处理); 通过则按
+    /// `preview_scope_course_ids` 在全库课程里按绑定表过滤(禁止只用当前
+    /// 选中表课程, 会漏掉其他绑定表), 再用 `preview_period_table_change`
+    /// 算变化, 存进 pending 槽等待确认弹窗。
+    fn period_edit_request_save(&mut self) {
+        let Some(state) = self.period_edit.as_mut() else {
+            return;
+        };
+        if state.saving {
+            return;
+        }
+        let Some(updated) = sleepy_app::render::period_edit::apply_request_save(state) else {
+            return;
+        };
+        let period_id = state.table.id;
+        let old_time_json = state.table.time_json.clone();
+        let new_time_json = updated.time_json.clone();
+        let tables = self.repo.get_all_tables();
+        let all_courses = self.repo.get_all_courses();
+        let scope_ids = sleepy_app::screens::manage::periods::preview_scope_course_ids(
+            period_id,
+            &tables,
+            &all_courses,
+        );
+        let scoped_courses: Vec<sleepy_core::model::Course> = all_courses
+            .into_iter()
+            .filter(|c| scope_ids.contains(&c.id))
+            .collect();
+        let preview = sleepy_core::time_table::preview_period_table_change(
+            &old_time_json,
+            &new_time_json,
+            &scoped_courses,
+        );
+        if let Some(state) = self.period_edit.as_mut() {
+            state.pending.table = Some(updated);
+            state.pending.preview = Some(preview);
+        }
+    }
+
+    /// C09g 第 3 步 2/6: 预览弹窗确认(:378-387)——取出待存行写库
+    /// (`repo.update_period_table_content`, 事务内含边缘课保身份迁移),
+    /// unsavedNew 解除、刷新数据、出栈回列表。取消(3/6)只清双槽, 零写库
+    /// 零撤销记录。
+    fn period_edit_confirm_save(&mut self) {
+        let Some(table) = self.period_edit.as_mut().and_then(|s| s.pending.confirm()) else {
+            return;
+        };
+        self.repo.update_period_table_content(&table);
+        self.period_edit = None;
+        self.reload_data();
+        self.close_subpage();
+    }
+
+    /// C09g 第 3 步 3/6: 预览弹窗取消/挡板/Esc(:436 onDismissRequest) ——
+    /// 双槽清空, 不写库不留撤销记录, 留在编辑页。
+    fn period_edit_cancel_save(&mut self) {
+        if let Some(state) = self.period_edit.as_mut() {
+            state.pending.cancel();
+        }
+    }
+
+    /// C09g 第 3 步 4/6: 删除按钮(:343 showDeleteConfirm=true); 绘制层已按
+    /// `!unsaved_new` 门控按钮可见性, 这里不重复判断。
+    fn period_edit_request_delete(&mut self) {
+        if let Some(state) = self.period_edit.as_mut() {
+            state.show_delete_confirm = true;
+        }
+    }
+
+    /// C09g 第 3 步 5/6: 删除确认(:438-450) —— 明确删除不带
+    /// onlyIfUnbound(与"放弃未保存新表"的 only_if_unbound=true 语义不同),
+    /// 仓库事务内把绑定课表的生效作息先冻结进各表, 课表本身保留原作息。
+    fn period_edit_confirm_delete(&mut self) {
+        let Some(id) = self.period_edit.as_ref().map(|s| s.table.id) else {
+            return;
+        };
+        let today = self.data_now().date();
+        let _ = self.repo.delete_period_table(id, false, today);
+        self.period_edit = None;
+        self.reload_data();
+        self.close_subpage();
+    }
+
+    /// C09g 第 3 步 6/6: 删除确认弹窗取消/挡板/Esc —— 只收起弹窗。
+    fn period_edit_cancel_delete(&mut self) {
+        if let Some(state) = self.period_edit.as_mut() {
+            state.show_delete_confirm = false;
+        }
+    }
+
+    /// C09g: 保存预览/删除确认两个 Modal 弹窗打开时, Esc 应只关弹窗
+    /// (egui::Modal 的 should_close 语义), 不能顺带触发
+    /// `handle_period_edit_back` 把整页一起退出 —— 本方法在全局 Esc
+    /// 处理链里排在 `handle_subpage_esc` 之前(与 `dismiss_jw_error_dialog_on_back`
+    /// 同一优先级), 命中即消费, 不再往下传。
+    fn dismiss_period_edit_dialog_on_back(&mut self) -> bool {
+        let Some(state) = self.period_edit.as_mut() else {
+            return false;
+        };
+        if state.pending.table.is_some() || state.pending.preview.is_some() {
+            state.pending.cancel();
+            return true;
+        }
+        if state.show_delete_confirm {
+            state.show_delete_confirm = false;
+            return true;
+        }
+        // C09g 第 4 步: 复制命名弹窗同一优先级, 开着时 Esc 也只关弹窗。
+        if state.show_copy_dialog {
+            state.show_copy_dialog = false;
+            return true;
+        }
+        // C09g 第 5 步: 分享面板同一优先级, 开着时 Esc/返回只关面板,
+        // 不退出整个编辑页(PeriodTableShareSheet 对位: 面板是页内弹出,
+        // 不是子页)。
+        if state.show_share_sheet {
+            state.show_share_sheet = false;
+            return true;
+        }
+        false
+    }
+
+    /// C09g 第 5 步: 分享图标点击(PeriodTableEditScreen.kt 顶栏
+    /// `handleShare`): 页内弹出面板(PeriodTableShareSheet 对位), 不再跳
+    /// `Subpage::Export` 整页。重新打开时清空上一轮的待导出态/路径/提示
+    /// (与安卓每次重新 remember 等价, 避免残留上一张表的导出结果)。
+    fn period_edit_request_share(&mut self) {
+        let Some(state) = self.period_edit.as_mut() else {
+            return;
+        };
+        state.show_share_sheet = true;
+        state.share_pending = None;
+        state.share_pending_path.clear();
+        state.share_pending_path_auto.clear();
+        state.share_status = None;
+    }
+
+    /// C09g 第 4 步 1/3: 复制图标按钮(PeriodTableEditScreen.kt 顶栏
+    /// handleCopy): 预填名用既有 `suggest_period_copy_name`(全局唯一顺延,
+    /// 源名参与), 取不到(源已不在库里, 异常兜底)就不开弹窗。
+    fn period_edit_request_copy(&mut self) {
+        let Some(state) = self.period_edit.as_mut() else {
+            return;
+        };
+        let tables = self.repo.get_all_tables();
+        let periods = self.repo.get_all_period_tables();
+        let Some(name) = sleepy_app::screens::manage::periods::suggest_period_copy_name(
+            &state.table,
+            &tables,
+            &periods,
+        ) else {
+            return;
+        };
+        let Some(state) = self.period_edit.as_mut() else {
+            return;
+        };
+        state.copy_name = name;
+        state.show_copy_dialog = true;
+    }
+
+    /// C09g 第 4 步 2/3: 复制确认(:604-613 `copyPeriodTableAs`)——复制的是
+    /// 库里 id 对应的内容, 不是本次未保存的编辑草稿(安卓同口径: 按 id 取源
+    /// 表, 不读当前编辑态)。成功(newId>0)才按 `period_copy_navigation` 收尾:
+    /// 未保存的新表复制后清掉源草稿(`delete_period_table` 带
+    /// `only_if_unbound=true`)再出栈; 已保存的旧表复制后直接出栈。失败
+    /// (落库前复查又撞名)留在弹窗内, 不崩溃不报错文案(与安卓同口径,
+    /// 静默留在原弹窗由用户改名重试)。
+    fn period_edit_confirm_copy(&mut self) {
+        let Some(state) = self.period_edit.as_ref() else {
+            return;
+        };
+        let source_id = state.table.id;
+        let unsaved_new = state.unsaved_new;
+        let name = state.copy_name.clone();
+        let result = sleepy_app::screens::manage::periods::confirm_period_copy(
+            &mut self.repo,
+            source_id,
+            &name,
+        );
+        let new_id = result.unwrap_or(None);
+        if !new_id.is_some_and(|id| id > 0) {
+            return;
+        }
+        for step in sleepy_app::screens::manage::periods::period_copy_navigation(unsaved_new) {
+            match step {
+                sleepy_app::screens::manage::periods::PeriodCopyStep::Copy => {}
+                sleepy_app::screens::manage::periods::PeriodCopyStep::DiscardSourceUnboundOnly => {
+                    let today = self.data_now().date();
+                    let _ = self.repo.delete_period_table(source_id, true, today);
+                }
+                sleepy_app::screens::manage::periods::PeriodCopyStep::Back => {
+                    self.period_edit = None;
+                    self.reload_data();
+                    self.close_subpage();
+                }
+            }
+        }
+    }
+
+    /// C09g 第 4 步 3/3: 复制取消/挡板/Esc —— 只收起弹窗, 不动库。
+    fn period_edit_cancel_copy(&mut self) {
+        if let Some(state) = self.period_edit.as_mut() {
+            state.show_copy_dialog = false;
+        }
+    }
+
+    /// C09g 第 4 步: 列表页复制图标(PeriodTablesScreen.kt:228-233)——预填名
+    /// 同上, 取不到源(并发删除等异常)就不开弹窗。
+    fn open_period_copy_dialog_from_list(&mut self, source_id: i64) {
+        let tables = self.repo.get_all_tables();
+        let periods = self.repo.get_all_period_tables();
+        self.period_copy_dialog = sleepy_app::screens::manage::periods::open_period_copy_dialog(
+            &tables, &periods, source_id,
+        );
+    }
+
+    /// C09g 第 4 步: 列表页复制确认(:240-250)——留在列表页, 成功后刷新。
+    fn confirm_period_copy_from_list(&mut self) {
+        let Some(dialog) = self.period_copy_dialog.clone() else {
+            return;
+        };
+        let result = sleepy_app::screens::manage::periods::confirm_period_copy(
+            &mut self.repo,
+            dialog.source_id,
+            &dialog.name,
+        );
+        let new_id = result.unwrap_or(None);
+        if new_id.is_some_and(|id| id > 0) {
+            self.period_copy_dialog = None;
+            self.reload_data();
+        }
+    }
+
+    /// C09g 第 4 步: 列表页复制取消/挡板/Esc —— 只收起弹窗。
+    fn cancel_period_copy_from_list(&mut self) {
+        self.period_copy_dialog = None;
+    }
+
+    /// C09g 第 4 步: 列表页复制弹窗同款 Esc 优先级守卫(与
+    /// `dismiss_period_edit_dialog_on_back` 同口径, 列表页没有独立的编辑
+    /// 会话态可挂, 单独一个方法)。
+    fn dismiss_period_copy_dialog_on_back(&mut self) -> bool {
+        if self.period_copy_dialog.is_some() {
+            self.period_copy_dialog = None;
+            true
+        } else {
+            false
         }
     }
 
@@ -3630,6 +4083,14 @@ impl eframe::App for ShellApp {
 
     // eframe 0.38 契约: App::ui(&mut egui::Ui, &mut Frame)(epi.rs:197)。
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // ScheduleScreen.kt:170-179/TodayScreen.kt:69-82 onResume 等价:
+        // 每帧开头比较上一帧与本帧的窗口前台状态, 从否变是才重算周显示
+        // (不加定时器, 不在拖浮卡时触碰 float_state)。
+        let is_foreground = ui.input(|i| i.focused && !i.viewport().minimized.unwrap_or(false));
+        if week_display_refresh_edge(self.window_was_foreground, is_foreground) {
+            self.refresh_week_display();
+        }
+        self.window_was_foreground = is_foreground;
         // fix/ui-locale: 每帧绘制最开头同步界面语言, 保证本帧内全部
         // resolve_string 调用(约 330 处)都跟随设置页当前语言, 而不是
         // 固定简体中文。语言未变时 set_ui_locale 内部不重复分配。
@@ -3668,6 +4129,9 @@ impl eframe::App for ShellApp {
         // 判定驱动同一 CourseFloatState; 落库回调 = course-edit 批 Dropped 分支。
         if !quick_add_consumed {
             self.feed_float_gestures(ui, now);
+            // 第 2 步: 冲突标记独立判型, 与浮起状态机互斥(on_mark 闸),
+            // 顺序对结果无影响, 紧跟浮起喂入保持两套手势入口相邻好读。
+            self.feed_conflict_mark_gestures(ui, now);
             self.feed_quick_add_gestures(ui, now);
         }
 
@@ -3678,6 +4142,8 @@ impl eframe::App for ShellApp {
         // pump 之前取走并消费——与安卓 onSchoolSelected 后立刻进
         // WebViewLogin 同一拍, 不跨帧滞留。
         self.consume_pending_login_open(frame);
+        self.close_jw_login_host_if_left_page();
+        self.consume_pending_toggle_ua(frame);
         // M-071 批次 3: 教务登录壳宿主每帧推进一次。
         if let Some(host) = self.jw_login_host.as_mut() {
             host.pump();
@@ -3753,11 +4219,27 @@ impl eframe::App for ShellApp {
                 self.quick_add_state.dismiss();
             } else if self.detail_sheet.is_some() {
                 self.detail_sheet = None;
+                self.detail_schedule_inputs = None;
             } else if self.dismiss_format_help_dialog_on_back() {
                 // u13-draft 续: 格式详情弹窗 onDismissRequest(:1385) 先于
                 // 教务错误弹窗与子页返回(两弹窗互斥, 格式详情只在入口页画)。
             } else if self.dismiss_jw_error_dialog_on_back() {
                 // P2-4 (a): 错误弹窗 onDismissRequest(:1490) 先于子页返回。
+            } else if self.dismiss_period_edit_dialog_on_back() {
+                // C09g: 作息表编辑页的保存预览/删除确认/复制命名弹窗同样
+                // 先于子页返回(弹窗开着时 Esc 只关弹窗, 不能连带
+                // handle_period_edit_back)。
+            } else if self.dismiss_period_copy_dialog_on_back() {
+                // C09g 第 4 步: 列表页复制命名弹窗同一优先级。
+            } else if self.dismiss_jw_login_open_error_on_back() {
+                // 审查条目 10: 登录页自己的弹窗同样先于子页返回/网页
+                // 历史, 与上面 ImportEntry 的弹窗各自独立判定。
+            } else if self.exit_jw_login_url_edit_on_back() {
+                // 审查条目 10: 退出网址编辑态, 不弹子页、不碰网页历史
+                // (对位安卓系统返回与工具条返回共用的同一行为)。
+            } else if self.go_back_in_jw_login_web_history_on_esc() {
+                // 审查条目 10: 系统返回优先网页历史(对位安卓 :508-511),
+                // 工具条返回没有这一步, 见 `JwLoginToolbarAction::Back`。
             } else if !self.handle_subpage_esc() {
                 // P1-2: 子页层已在 handle_subpage_esc 内消费(EditTable 走
                 // handle_edit_table_back 同链); 主页层交 back 状态机。
@@ -3822,6 +4304,15 @@ impl eframe::App for ShellApp {
                 }
             }
         }
+
+        // ScheduleScreen.kt:170-179/TodayScreen.kt:233-246 进页等价: 本帧
+        // 结束时主页面落在课表/今日且上一帧不是, 重算一次周显示。放在
+        // 点击切 tab 的绘制之后, 这样 select() 已在本帧生效。
+        let on_week_display_tab = tab_wants_week_display_refresh(self.host.session().selected());
+        if week_display_refresh_edge(self.was_on_week_display_tab, on_week_display_tab) {
+            self.refresh_week_display();
+        }
+        self.was_on_week_display_tab = on_week_display_tab;
 
         // P2-8: 浮卡覆盖层(基线 CourseTableView 浮起卡 overlay 语义),
         // 画在内容层之上; 位置真源 = 归位循环写回的 float_state。
@@ -3929,6 +4420,7 @@ impl eframe::App for ShellApp {
             }
         }
         self.paint_import_message(ui, scheme);
+        self.paint_about_toast(ui, scheme);
         // 帧末落盘(安卓 edit().apply() 对位): JsonFilePrefs 内部 dirty 哨兵
         // 挡在序列化之前, 本帧没有任何 set_xxx 时这里是零 IO 的空操作。
         self.persist_prefs_frame_end();
@@ -4058,9 +4550,27 @@ impl ShellApp {
                     } => {
                         let local = *pos - origin.to_vec2();
                         // 命中判定只在按下拍: 逐卡矩形与 lift 几何同本地域。
-                        let hit = if *pressed {
-                            snapshot.cards.iter().find(|(_, r)| r.contains(local)).map(
-                                |(course, r)| sleepy_app::host::float_gestures::GridCardHit {
+                        // 第 2 步(义务 13 命中序「标记优先于被盖住的卡」): 落在
+                        // 标记区的按下整条交给 feed_conflict_mark_gestures 专判
+                        // (标记非真卡, 无浮起几何), 本状态机不接管。
+                        // 第 3 步: 徽标命中优先级同标记(非真卡, 点击开选课
+                        // 弹窗, 无浮起几何), 一并排除出本状态机。
+                        let on_mark_or_badge = snapshot.conflict_hits.iter().any(|h| {
+                            matches!(
+                                h.kind,
+                                sleepy_app::render::conflict_paint::ConflictHitKind::Mark
+                                    | sleepy_app::render::conflict_paint::ConflictHitKind::Badge
+                            ) && h.rect.contains(local)
+                        });
+                        let hit = if *pressed && !on_mark_or_badge {
+                            sleepy_app::render::conflict_paint::rev_find_hit(
+                                &snapshot.cards,
+                                local,
+                                |(_, r)| *r,
+                                |_| true,
+                            )
+                            .map(|(course, r)| {
+                                sleepy_app::host::float_gestures::GridCardHit {
                                     course: course.clone(),
                                     lift: sleepy_app::screens::schedule::float_drag::FloatLift {
                                         day: course.day,
@@ -4073,8 +4583,8 @@ impl ShellApp {
                                         height: r.height(),
                                         is_grey: grey_days.contains(&course.day),
                                     },
-                                },
-                            )
+                                }
+                            })
                         } else {
                             None
                         };
@@ -4107,9 +4617,15 @@ impl ShellApp {
             for effect in effects {
                 match effect {
                     sleepy_app::host::float_gestures::GestureEffect::Tap => {
-                        // onTap = 课程详情弹层(基线 onCourseClick →
-                        // :553-560 全表聚簇/时间域/置顶偏好注入)。
-                        if let Some(hit) = self.last_tapped_course.take() {
+                        // 第 2 步(卡 :757-770 switchTap/onPickTop): 后层卡轻点
+                        // 不开详情, 改切换该簇(层数>=3 轮换一步, 否则该层置顶)。
+                        if let Some(target) = self.pending_conflict_tap.take() {
+                            self.last_tapped_course = None;
+                            self.apply_conflict_tap(&target);
+                            ui.ctx().request_repaint();
+                        } else if let Some(hit) = self.last_tapped_course.take() {
+                            // onTap = 课程详情弹层(基线 onCourseClick →
+                            // :553-560 全表聚簇/时间域/置顶偏好注入)。
                             self.open_course_detail(&hit);
                         }
                     }
@@ -4135,16 +4651,224 @@ impl ShellApp {
                 }
             }
         }
-        // 轻点课程暂存: 按下拍命中即记(松手拍无 hit)。
+        // 轻点课程暂存: 按下拍命中即记(松手拍无 hit)。第 2 步: 后层卡
+        // 命中额外记切换目标(义务 13 命中序取最后画的那个), 前层卡/普通
+        // 单卡清空切换目标, 保证 Tap 效果走详情路径(卡 :704-717 顶卡
+        // onClick=onCourseClick, 不经 switchTap)。
         if self.float_state.course.is_none() {
             if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
                 if ui.input(|i| i.pointer.primary_pressed()) {
                     let local = pos - origin.to_vec2();
-                    if let Some((course, _)) =
-                        snapshot.cards.iter().find(|(_, r)| r.contains(local))
+                    // 义务 13 命中序: 两张卡矩形大面积重叠时, 命中的是画在
+                    // 最上面那张(前层卡在后画, 覆盖区点击应打开详情, 不是
+                    // 切换); 只有命中区落在后层卡独有的露出部分才算切换。
+                    let topmost_card = sleepy_app::render::conflict_paint::rev_find_hit(
+                        &snapshot.conflict_hits,
+                        local,
+                        |h| h.rect,
+                        |h| {
+                            matches!(
+                                h.kind,
+                                sleepy_app::render::conflict_paint::ConflictHitKind::FrontCard
+                                    | sleepy_app::render::conflict_paint::ConflictHitKind::BackCard
+                            )
+                        },
+                    );
+                    if let Some(h) = topmost_card {
+                        match h.kind {
+                            sleepy_app::render::conflict_paint::ConflictHitKind::BackCard => {
+                                self.last_tapped_course = Some(h.course.clone());
+                                self.pending_conflict_tap =
+                                    Some(sleepy_app::screens::schedule::ConflictTapTarget {
+                                        cluster_key: h.cluster_key.clone(),
+                                        course_id: h.course_id,
+                                        course: h.course.clone(),
+                                        layer_count: h.layer_count,
+                                        layer_rep_id: h.layer_rep_id,
+                                    });
+                            }
+                            _ => {
+                                // FrontCard(顶卡): 轻点开详情, 不切换图层
+                                // (rev_find_hit 的 keep 已排除其余 kind)。
+                                self.last_tapped_course = Some(h.course.clone());
+                                self.pending_conflict_tap = None;
+                            }
+                        }
+                    } else if let Some((course, _)) =
+                        sleepy_app::render::conflict_paint::rev_find_hit(
+                            &snapshot.cards,
+                            local,
+                            |(_, r)| *r,
+                            |_| true,
+                        )
                     {
                         self.last_tapped_course = Some(course.clone());
+                        self.pending_conflict_tap = None;
                     }
+                }
+            }
+        }
+    }
+
+    /// 第 2 步切换出口(卡 :757-770 switchTap/onPickTop 直译): 层数>=3 轮换
+    /// 一步(步数在当前值上加 1), 否则该层整层置顶; 两者都只改会话态,
+    /// 不写偏好(持久化默认置顶另有 radio 入口, 本步不碰)。
+    fn apply_conflict_tap(&mut self, target: &sleepy_app::screens::schedule::ConflictTapTarget) {
+        if target.layer_count >= 3 {
+            let step = self
+                .schedule_override_session
+                .rotation_steps
+                .get(&target.cluster_key)
+                .copied()
+                .unwrap_or(0);
+            self.schedule_override_session
+                .on_rotation_step(&target.cluster_key, step + 1);
+        } else {
+            self.schedule_override_session
+                .set_top_override(&target.cluster_key, Some(target.layer_rep_id));
+        }
+    }
+
+    /// 第 2 步: 冲突标记独立判型(卡 noRippleCombinedClickable 同口径) —
+    /// 轻点=switchTap/onPickTop(与后层卡同规则), 长按=chooseOccurrence
+    /// (选中该课具体课次)。标记非真卡, 不进 CourseFloatState, 独立计时
+    /// 不占用浮起状态机(与 feed_float_gestures 命中互斥, 见 on_mark 闸)。
+    fn feed_conflict_mark_gestures(&mut self, ui: &egui::Ui, now: f64) {
+        if self.float_state.course.is_some() {
+            return;
+        }
+        let Some(snapshot) = self.schedule_snapshot.clone() else {
+            return;
+        };
+        let origin = snapshot.origin;
+        type MarkSample = (
+            egui::Pos2,
+            bool,
+            Option<sleepy_app::screens::schedule::ConflictTapTarget>,
+            Option<sleepy_app::render::conflict_paint::ConflictBadgeData>,
+        );
+        let samples: Vec<MarkSample> = ui.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        ..
+                    } => {
+                        let local = *pos - origin.to_vec2();
+                        // 第 3 步(义务 13 命中序): 徽标优先于标记, 徽标命中时
+                        // 整条按下不喂长按判型(点击=立即开弹窗, 无长按变体)。
+                        let badge = if *pressed {
+                            snapshot
+                                .conflict_hits
+                                .iter()
+                                .rev()
+                                .find(|h| {
+                                    matches!(
+                                        h.kind,
+                                        sleepy_app::render::conflict_paint::ConflictHitKind::Badge
+                                    ) && h.rect.contains(local)
+                                })
+                                .and_then(|h| h.badge.clone())
+                        } else {
+                            None
+                        };
+                        let target = if *pressed && badge.is_none() {
+                            snapshot
+                                .conflict_hits
+                                .iter()
+                                .rev()
+                                .find(|h| {
+                                    matches!(
+                                        h.kind,
+                                        sleepy_app::render::conflict_paint::ConflictHitKind::Mark
+                                    ) && h.rect.contains(local)
+                                })
+                                .map(|h| sleepy_app::screens::schedule::ConflictTapTarget {
+                                    cluster_key: h.cluster_key.clone(),
+                                    course_id: h.course_id,
+                                    course: h.course.clone(),
+                                    layer_count: h.layer_count,
+                                    layer_rep_id: h.layer_rep_id,
+                                })
+                        } else {
+                            None
+                        };
+                        Some((local, *pressed, target, badge))
+                    }
+                    egui::Event::PointerMoved(pos) => {
+                        Some((*pos - origin.to_vec2(), true, None, None))
+                    }
+                    _ => None,
+                })
+                .collect()
+        });
+        for (pos, pressed, target, badge) in samples {
+            if let Some(badge) = badge {
+                self.conflict_picker = Some(badge);
+                self.conflict_picker_for_occurrence = false;
+                ui.ctx().request_repaint();
+                continue;
+            }
+            if let Some((outcome, target)) =
+                self.conflict_mark_press
+                    .on_sample((pos.x, pos.y), now * 1000.0, pressed, target)
+            {
+                self.apply_conflict_mark_outcome(outcome, &target, ui);
+            }
+        }
+        // 长按等待期逐帧续喂(帧粒度计时, 与 quick_add_press 同口径):
+        // 静止不动也要推进超时判定。
+        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+            if ui.input(|i| i.pointer.primary_down()) {
+                let local = pos - origin.to_vec2();
+                if let Some((outcome, target)) =
+                    self.conflict_mark_press
+                        .on_sample((local.x, local.y), now * 1000.0, true, None)
+                {
+                    self.apply_conflict_mark_outcome(outcome, &target, ui);
+                }
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    /// 轻点 = switchTap/onPickTop(复用 apply_conflict_tap), 长按不再直接
+    /// resolve_long_press_occurrence — 改成先开同一个选课弹窗(带
+    /// conflict_picker_for_occurrence=true 标记「这次是选课次」), 用户在
+    /// 弹窗里选中某门课后才走 chooseOccurrence(resolve_long_press_occurrence
+    /// + 打开单次课编辑), 对象是选中那门课, 不切换图层; 取消就什么都不做。
+    fn apply_conflict_mark_outcome(
+        &mut self,
+        outcome: sleepy_app::screens::schedule::ConflictPressOutcome,
+        target: &sleepy_app::screens::schedule::ConflictTapTarget,
+        ui: &egui::Ui,
+    ) {
+        use sleepy_app::screens::schedule::ConflictPressOutcome;
+        match outcome {
+            ConflictPressOutcome::Tap => {
+                self.apply_conflict_tap(target);
+                ui.ctx().request_repaint();
+            }
+            ConflictPressOutcome::LongPress => {
+                // Mark 命中(标记/折角/长按入口)现在都带 badge(与徽标用同
+                // 一份选课弹窗数据), 从当前快照里按簇键+课程号反查出来。
+                let Some(snapshot) = self.schedule_snapshot.clone() else {
+                    return;
+                };
+                let badge = snapshot.conflict_hits.iter().find(|h| {
+                    matches!(
+                        h.kind,
+                        sleepy_app::render::conflict_paint::ConflictHitKind::Mark
+                    ) && h.cluster_key == target.cluster_key
+                        && h.course_id == target.course_id
+                });
+                if let Some(badge) = badge.and_then(|h| h.badge.clone()) {
+                    self.conflict_picker = Some(badge);
+                    self.conflict_picker_for_occurrence = true;
+                    ui.ctx().request_repaint();
                 }
             }
         }
@@ -4239,6 +4963,82 @@ impl ShellApp {
     /// onSelect → selectTable + 关弹(:325-328)。360dp 滚动域折算 ScrollArea。
     fn paint_schedule_table_switcher(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
         route_seam::schedule_page::paint_schedule_table_switcher(self, ui, scheme)
+    }
+
+    /// 第 3 步: 冲突徽标选课弹窗(卡 ConflictCoursePickerDialog :1197-1256)。
+    /// 选中: conflict_picker_for_occurrence 为真(长按标记/折角入口, 本次是
+    /// 「选课次」)时走 chooseOccurrence(resolve_long_press_occurrence + 打开
+    /// 单次课编辑), 不切图层; 为假(普通点徽标)时按老逻辑切图层 — 层数>=3
+    /// 走轮换(步数=该层在基准序中的位置, 0=还原基准, 卡 :1012-1014 同口径),
+    /// 否则置顶该层代表。两条路径选中后都关弹窗, 取消也关弹窗但什么都不做。
+    fn paint_conflict_picker(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(badge) = self.conflict_picker.clone() else {
+            return;
+        };
+        let use_alias = self.repo.prefs().is_grid_use_alias();
+        let locale = self.repo.prefs().get_language();
+        let action = sleepy_app::render::conflict_picker::show_conflict_course_picker(
+            ui.ctx(),
+            scheme,
+            &badge.courses,
+            &badge.layer_rep_of,
+            badge.top_rep_id,
+            use_alias,
+            &locale,
+        );
+        match action {
+            sleepy_app::render::conflict_picker::ConflictPickerAction::None => {}
+            sleepy_app::render::conflict_picker::ConflictPickerAction::Dismissed => {
+                self.conflict_picker = None;
+                self.conflict_picker_for_occurrence = false;
+            }
+            sleepy_app::render::conflict_picker::ConflictPickerAction::Picked(course_id) => {
+                if self.conflict_picker_for_occurrence {
+                    // 长按标记/折角打开的弹窗: 选中的就是具体课次, 走
+                    // chooseOccurrence, 不碰图层会话态。
+                    let Some(picked) = badge.courses.iter().find(|c| c.id == course_id).cloned()
+                    else {
+                        self.conflict_picker = None;
+                        self.conflict_picker_for_occurrence = false;
+                        return;
+                    };
+                    let week = self.schedule_week;
+                    if let Some(table) = self.pipeline.effective_current_table().cloned() {
+                        if let Some(occ) = route_seam::schedule_page::resolve_long_press_occurrence(
+                            self, week, &table, &picked,
+                        ) {
+                            self.occurrence_editor = Some(
+                                sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor::new(
+                                    occ, table, false,
+                                ),
+                            );
+                        }
+                    }
+                } else {
+                    let rep_id = badge
+                        .layer_rep_of
+                        .get(&course_id)
+                        .copied()
+                        .unwrap_or(course_id);
+                    if badge.layer_count >= 3 {
+                        let baseline =
+                            sleepy_app::screens::schedule::conflict::default_layer_id_order(
+                                &badge.courses,
+                            );
+                        if let Some(target) = baseline.iter().position(|&id| id == rep_id) {
+                            self.schedule_override_session
+                                .on_rotation_step(&badge.cluster_key, target as i32);
+                        }
+                    } else {
+                        self.schedule_override_session
+                            .set_top_override(&badge.cluster_key, Some(rep_id));
+                    }
+                }
+                self.conflict_picker = None;
+                self.conflict_picker_for_occurrence = false;
+                ui.ctx().request_repaint();
+            }
+        }
     }
 
     /// G8 捏合手势帧泵: 仅 settings_grid_pinch_zoom 开启且两指起点落在网格内时挂手势,
@@ -4342,46 +5142,76 @@ impl ShellApp {
             _ => egui::ScrollArea::vertical(),
         };
         scroll.show(ui, |ui| {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                // app-closeout 义务 8d: 子页返回键 contentDescription=back
-                // (SleepySubpageScaffold.kt:51 backLabel=R.string.back, :75/:83
-                // 两分支同标签; AllTablesScreen.kt:100/:103 同键)。视觉仍
-                // "←" 字符, 语义标签走 widget_info(week_nav desc 分支先例)。
-                let back = ui.button("←");
-                back.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))
-                });
-                if back.clicked() {
-                    // app-closeout 义务 8c: 编辑页返回 = handleBack
-                    // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
-                    if page == Subpage::EditTable {
-                        self.handle_edit_table_back();
-                    } else {
-                        self.close_subpage();
-                    }
-                }
-                styled_label(
-                    ui,
-                    &sleepy_app::render::strings::resolve_string_locale(
-                        if page == Subpage::ImportEntry {
-                            import_entry_subpage_title_key(self.import_adding_courses)
-                        } else {
-                            subpage_title(page)
-                        },
-                        &self.repo.prefs().get_language(),
-                    ),
-                    TypeToken::TitleLarge,
-                    scheme.on_background,
-                );
-                if page == Subpage::WidgetManagement {
-                    let action = sleepy_app::screens::widgets::ui::management_add_button(ui);
-                    route_seam::widget_management::dispatch(self, action);
-                }
-            });
-            if !matches!(page, Subpage::WidgetEdit(_)) {
+            // jw-login-toolbar-only 批: 登录网页宿主存在时登录页自己的
+            // 工具条已经顶在最上面(含返回键), 不再画通用返回键标题行,
+            // 纯函数判据见 `should_paint_generic_subpage_header`。
+            let paint_generic_header =
+                should_paint_generic_subpage_header(page, self.jw_login_host.is_some());
+            if paint_generic_header {
                 ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    // app-closeout 义务 8d: 子页返回键 contentDescription=back
+                    // (SleepySubpageScaffold.kt:51 backLabel=R.string.back, :75/:83
+                    // 两分支同标签; AllTablesScreen.kt:100/:103 同键)。视觉仍
+                    // "←" 字符, 语义标签走 widget_info(week_nav desc 分支先例)。
+                    let back = ui.button("←");
+                    back.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))
+                    });
+                    if back.clicked() {
+                        // C09g 第 4 步: 弹窗开着时点返回键同样只关弹窗
+                        // (与 Esc 同口径), 不连带退出整页。
+                        if self.dismiss_period_edit_dialog_on_back()
+                            || self.dismiss_period_copy_dialog_on_back()
+                        {
+                            // 已消费, 不再往下走子页返回逻辑。
+                        } else if page == Subpage::EditTable {
+                            // app-closeout 义务 8c: 编辑页返回 = handleBack
+                            // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
+                            self.handle_edit_table_back();
+                        } else if page == Subpage::PeriodEdit {
+                            self.handle_period_edit_back();
+                        } else {
+                            self.close_subpage();
+                        }
+                    }
+                    // C09g: 本页标题随 unsaved_new 二选一(PeriodTableEditScreen.kt
+                    // :167), 其余子页仍走静态 subpage_title。
+                    let title_key = if page == Subpage::ImportEntry {
+                        import_entry_subpage_title_key(self.import_adding_courses)
+                    } else if page == Subpage::PeriodEdit {
+                        match self.period_edit.as_ref() {
+                            Some(state) if state.unsaved_new => "period_tables_title",
+                            _ => "period_table_edit_title",
+                        }
+                    } else {
+                        subpage_title(page)
+                    };
+                    styled_label(
+                        ui,
+                        &sleepy_app::render::strings::resolve_string_locale(
+                            title_key,
+                            &self.repo.prefs().get_language(),
+                        ),
+                        TypeToken::TitleLarge,
+                        scheme.on_background,
+                    );
+                    if page == Subpage::WidgetManagement {
+                        let action = sleepy_app::screens::widgets::ui::management_add_button(ui);
+                        route_seam::widget_management::dispatch(self, action);
+                    }
+                    if page == Subpage::PeriodEdit && self.period_edit.is_some() {
+                        // C09g 第 4 步: 右上角复制/分享两个图标按钮, 与
+                        // WidgetManagement 的新增键同一拍画在标题行里(表找不到
+                        // 兜底文案时不画, 避免空壳页也带两个按钮)。
+                        route_seam::period_edit::paint_header_actions(self, ui, scheme);
+                    }
+                });
+                if !matches!(page, Subpage::WidgetEdit(_)) {
+                    ui.add_space(8.0);
+                }
             }
+            let ui_style = self.repo.prefs().get_ui_style();
             match page {
                 Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
                 Subpage::ImportEntry => self.paint_import_entry(ui, scheme),
@@ -4401,7 +5231,7 @@ impl ShellApp {
                 Subpage::CustomThemeEditor => {
                     route_seam::custom_theme_editor::paint(self, ui, scheme)
                 }
-                Subpage::PeriodEdit => route_seam::period_edit::paint(self, ui, scheme),
+                Subpage::PeriodEdit => route_seam::period_edit::paint(self, ui, scheme, ui_style),
                 Subpage::HeaderSettings => route_seam::header_settings::paint(self, ui, scheme),
                 Subpage::WidgetSettings => route_seam::widget_settings::paint(self, ui, scheme),
                 Subpage::TableHoliday(table_id) => {
@@ -4410,23 +5240,142 @@ impl ShellApp {
                 Subpage::CreatePeriodTable => {
                     route_seam::create_period_table::paint(self, ui, scheme)
                 }
-                // M-071 批次 3: 登录窗是 wry 子窗口, 不在 egui 里绘制内容;
-                // 本子页只给用户一个"登录窗已打开"的占位提示, 真实窗口
-                // 生命周期由 jw_login_host 字段持有, 每帧 pump 一次
-                // (见 eframe::App::ui 里的调用)。
+                // fix/jw-login-webview + jw-login-toolbar: 登录窗是 wry
+                // 子窗口, 不在 egui 里绘制内容; 本子页负责给它留出三段
+                // 布局——顶部 64 点高的工具条(jw-login-toolbar 批起接上
+                // 返回/编辑网址/切换入口/切换UA/刷新五个动作)、底部既有
+                // 的抓取条、中间剩下的全部区域原样换算成物理像素每帧下发
+                // 给 `LoginHost::set_web_area`, 窗口缩放或显示比例变化时
+                // 网页区域自然跟着变。真实窗口生命周期由 `jw_login_host`
+                // 字段持有, 每帧 pump 一次(见 `eframe::App::ui` 里的
+                // 调用)。
                 Subpage::JwWebViewLogin => {
-                    styled_label(
-                        ui,
-                        "登录网页窗口已打开，请在弹出的窗口里完成登录。",
-                        TypeToken::BodyMedium,
-                        scheme.on_surface,
+                    let full_rect = ui.available_rect_before_wrap();
+                    // feat/jw-login-glass-collapse: 普通主题工具条固定
+                    // 一行(64 点高), 几何不变; 玻璃主题现在是可折叠
+                    // 两行布局, 高度按 `jw_login_glass_toolbar::
+                    // toolbar_height` 随折叠/展开状态变化(折叠 64、
+                    // 展开 120), `web_rect` 由工具条底边推出, 自然跟着
+                    // 变, 这里只要算对高度即可, 不需要另外调整下面的
+                    // 布局代码。登录网页是原生子窗口, 永远盖在界面之上,
+                    // 工具条任何部分都不能画到 `toolbar_rect` 之外,
+                    // 因此这里仍然对 `full_rect.height()` 取 `min`。
+                    // feat/jw-login-glass-animation: 弹簧每帧只能推进
+                    // 一次(`advance` 会消耗 `dt`, 调用两次等于让这一帧
+                    // 走两倍时间), 这里统一算好 `glass_progress`(与
+                    // `effective_collapsed` 一起)供本帧稍后画工具条时
+                    // 直接复用, 不在 `paint_jw_login_toolbar` 里重新
+                    // 推进一次。帧间隔取 `stable_dt`(上一帧实际耗时),
+                    // 按要求限幅 0.05 秒, 避免切后台回来后一次性塞入
+                    // 一段很长的 `dt` 把弹簧甩出去。系统或测试把
+                    // `animation_time` 设为 0(既有惯例, 见
+                    // `render/date_time_pickers.rs`/
+                    // `sg_interaction_dialog.rs` 同款开关)时跳过弹簧
+                    // 积分, 直接定到终值, 不留动画。
+                    let effective_collapsed =
+                        sleepy_app::render::jw_glass_toolbar_motion::effective_collapsed(
+                            self.jw_login_toolbar_collapsed,
+                            self.jw_login_editing_url,
+                        );
+                    let glass_progress = if settings_style.liquid_glass {
+                        if ui.style().animation_time == 0.0 {
+                            self.jw_glass_toolbar_motion.jump_to(effective_collapsed);
+                        } else {
+                            let dt = (ui.input(|i| i.stable_dt) as f64).min(0.05);
+                            if self
+                                .jw_glass_toolbar_motion
+                                .advance(effective_collapsed, dt)
+                            {
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                        self.jw_glass_toolbar_motion.value()
+                    } else {
+                        0.0
+                    };
+                    let raw_toolbar_height = if settings_style.liquid_glass {
+                        sleepy_app::render::jw_login_glass_toolbar::toolbar_height(glass_progress)
+                    } else {
+                        64.0
+                    };
+                    let toolbar_height = raw_toolbar_height.min(full_rect.height());
+                    let toolbar_rect = egui::Rect::from_min_size(
+                        full_rect.min,
+                        egui::vec2(full_rect.width(), toolbar_height),
                     );
-                    ui.add_space(8.0);
+                    ui.allocate_rect(toolbar_rect, egui::Sense::hover());
+                    self.paint_jw_login_toolbar(
+                        ui,
+                        scheme,
+                        toolbar_rect,
+                        settings_style.liquid_glass,
+                        glass_progress,
+                        effective_collapsed,
+                    );
+                    let below_toolbar = egui::Rect::from_min_max(
+                        egui::pos2(full_rect.left(), toolbar_rect.bottom()),
+                        full_rect.max,
+                    );
                     // M-071 批次 0: 「导入此页」真实可点入口——对位安卓
                     // `CaptureBar`/`onCapturePage`, 画在主窗口(登录网页是
                     // 独立 wry 子窗口, 不在 egui 树里, 这一处布局与安卓
-                    // 不同, 在回复里单独记档)。
-                    self.paint_jw_import_capture_bar(ui, scheme, settings_style.liquid_glass);
+                    // 不同, 在回复里单独记档)。固定贴在底部, 用它实际
+                    // 占用的高度反推中间给网页的区域, 条本身高度变化时
+                    // (语言切换折行等)网页区域跟着重算, 不写死常量。
+                    let capture_bar_rect = ui
+                        .scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(below_toolbar)
+                                .layout(egui::Layout::bottom_up(egui::Align::Min)),
+                            |ui| {
+                                self.paint_jw_import_capture_bar(
+                                    ui,
+                                    scheme,
+                                    settings_style.liquid_glass,
+                                );
+                            },
+                        )
+                        .response
+                        .rect;
+                    let web_rect = egui::Rect::from_min_max(
+                        below_toolbar.min,
+                        egui::pos2(below_toolbar.right(), capture_bar_rect.top()),
+                    );
+                    let pixels_per_point = ui.ctx().pixels_per_point();
+                    let login_error_present = self.jw_login_open_error.is_some();
+                    if let Some(host) = self.jw_login_host.as_mut() {
+                        host.set_web_area(web_rect, pixels_per_point);
+                        host.sync_webview_visibility(login_error_present);
+                        // fix/jw-login-linux: webkitgtk 后端有自己的 GTK
+                        // 主循环, 不随 winit/egui 的事件循环自动推进, 不泵
+                        // 它网页就不刷新(甚至不显示)。登录页存在期间每帧
+                        // 非阻塞泵一轮(单帧设上限避免某一帧堆积事件把这一帧
+                        // 拖久), 并请求约 16ms 后重绘以持续驱动; 离开登录页
+                        // 后(本分支不再执行)不再请求, 自然停止泵循环。
+                        // 功能错误#1: 这段必须收在"宿主存在"分支里——
+                        // `jw_login_host` 只有在 `consume_pending_login_open`
+                        // 里 `gtk::init()` 成功之后才会被创建(见该函数),
+                        // 宿主存在因此等价于"GTK 已在当前主线程初始化成功"。
+                        // GTK 初始化失败或还没打开过登录窗时宿主是
+                        // `None`, 这里不应再调用任何 `gtk::*` 函数——否则
+                        // 未初始化的 GTK 会在 `gtk::events_pending()` 里
+                        // panic(gtk 0.19.0 auto/functions.rs:244-246、
+                        // rt.rs:20-27、132-145), 无宿主绘制测试
+                        // (`jw_login_page_without_host_keeps_generic_back_
+                        // button`)在未初始化的 Linux 线程上就会触发。
+                        #[cfg(target_os = "linux")]
+                        {
+                            const MAX_GTK_ITERATIONS_PER_FRAME: u32 = 64;
+                            for _ in 0..MAX_GTK_ITERATIONS_PER_FRAME {
+                                if !gtk::events_pending() {
+                                    break;
+                                }
+                                gtk::main_iteration_do(false);
+                            }
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_millis(16));
+                        }
+                    }
                 }
             }
             // C05a 续批: 打开失败(wry 建窗错误)的用户可见反馈, 复用教务
@@ -4496,6 +5445,8 @@ impl ShellApp {
     /// 按 prefs/default 自动解析。回退选表(fallback ?: default ?: first)只属
     /// pendingNew 丢弃路径 discardNewTableAndAwait(:707-717), 由 tables::
     /// fallback_table_after_discard 供该入口消费(入口归 app-closeout 批)。
+    /// 删除成功后末步(基线 EditTableScreen onDeleted 回首页): 切首页 tab
+    /// (今日优先开则今日, 否则课表), 只在删除成功走此分支, 保存/返回零改动。
     fn confirm_delete_table(&mut self, tid: i64) {
         self.repo.delete_table(tid);
         self.pipeline.reset_manual_selection();
@@ -4505,6 +5456,8 @@ impl ShellApp {
         self.edit_prev_default = None;
         self.reload_data();
         self.close_subpage();
+        let home = self.host.session().home();
+        self.host.session_mut().select(home);
     }
 
     fn paint_mine_route(
@@ -4547,9 +5500,13 @@ impl ShellApp {
     /// (AppPrefs.setUpdateNoticeDismissedVersion) + :434 关检查 → clearCache。
     fn handle_about_page_action(
         &mut self,
+        ctx: &egui::Context,
         action: Option<sleepy_app::render::settings::AboutPageAction>,
     ) {
         use sleepy_app::render::settings::AboutPageAction;
+        if let Some(action) = &action {
+            route_seam::mine_about::dispatch(self, ctx, action);
+        }
         match action {
             Some(AboutPageAction::DismissUpdate) => {
                 if let Some(version) = self.update_notice.dismiss() {
@@ -4566,7 +5523,8 @@ impl ShellApp {
             }
             Some(AboutPageAction::OpenUpdatePage) => {
                 // 基线 :307-311 浏览器开主站 releases tag 页(镜像只代理下载);
-                // 真实浏览器唤起平台面归 CI(与外链卡同口径记档)。
+                // 用系统打开链接已在上面 route_seam::mine_about::dispatch 消费
+                // (C06a), 这里不再重复处理。
             }
             Some(AboutPageAction::Card(_)) | None => {}
         }
@@ -4585,6 +5543,22 @@ impl ShellApp {
         let Some(pending) = self.pending_login_open.take() else {
             return;
         };
+        // fix/jw-login-linux: wry webkitgtk 后端(new_x11)建窗前依赖 GTK
+        // 已初始化(否则 gdk::Display::default() 判 X11DisplayNotFound);
+        // 正式程序此前没有任何 gtk::init 调用点, 只在登录窗真正要打开时
+        // 才调用一次, 不登录的用户不受影响。已经初始化过时 gtk::init
+        // 本身是幂等的(内部用 GTK_INITED 标记短路), 这里不额外去重。
+        // 失败(例如缺 X11 display)走既有的打开失败提示, 不 panic。
+        #[cfg(target_os = "linux")]
+        if let Err(err) = gtk::init() {
+            let wry_err: wry::Error = err.into();
+            self.jw_login_open_error =
+                Some(sleepy_app::jw_login::open_request::open_failure_message(
+                    &wry_err,
+                    &self.repo.prefs().get_language(),
+                ));
+            return;
+        }
         let context = wry::WebContext::new(None);
         let timer: std::sync::Arc<dyn sleepy_app::jw_login::runtime::ViewportTimer + Send + Sync> =
             std::sync::Arc::new(sleepy_app::jw_login::runtime::ThreadViewportTimer);
@@ -4608,12 +5582,62 @@ impl ShellApp {
             Ok(host) => {
                 self.jw_login_host = Some(host);
                 self.jw_login_open_error = None;
+                self.jw_login_editing_url = false;
+                self.jw_login_toolbar_collapsed = true;
+                self.jw_glass_toolbar_motion =
+                    sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion::new();
+                self.jw_login_url_draft.clear();
+                self.jw_login_pending_toggle_ua = false;
             }
             Err(err) => {
-                self.jw_login_open_error = Some(
-                    sleepy_app::jw_login::open_request::open_failure_message(&err),
-                );
+                self.jw_login_open_error =
+                    Some(sleepy_app::jw_login::open_request::open_failure_message(
+                        &err,
+                        &self.repo.prefs().get_language(),
+                    ));
             }
+        }
+    }
+
+    /// fix/jw-login-webview: 子页栈里不再有 `JwWebViewLogin`(用户点返回、
+    /// 切到别的底部页面等)时关闭并释放登录宿主——网页随 `webview` 句柄
+    /// drop 一并消失, 正在进行的抓取经 `LoginHost::close` 内部取消。
+    /// 这里只处理"离开已经发生"的收尾, 不在此触发任何额外导航: 已经
+    /// 拿到解析成功结果(`Parsed`)时仍要经 `consume_jw_login_result`
+    /// 走既有落库预览流程; 其余(`Closed` 等)只释放, 不再调用
+    /// `apply_jw_login_outcome_action` 的退回选校页动作, 避免对已经
+    /// 发生过的页面切换(`close_subpage`/`push_subpage`)再叠加一次、
+    /// 多弹一次页面(`consume_jw_login_result` 对 `Closed` 分支的既有
+    /// 处理是退回选校页, 本方法据此只对 `Parsed` 放行)。
+    /// 审查条目 9: 原先只判定"栈里完全不含登录页"才收口, 导致外部导入
+    /// (`begin_import_session` 把 `ImportEntry` 压在登录页上面, 不先
+    /// 弹出登录页, 对位 :1438)等流程把别的子页压在登录页上面时——登录
+    /// 页还留在栈里、只是不再是栈顶——这里误判成"登录页仍在使用"而不
+    /// 收口: 真实网页窗口(`host.webview`)原样悬在新页面上方
+    /// (`paint_subpage` 只画栈顶, 不会再调用 `sync_webview_visibility`
+    /// 把它藏起来), 旧抓取也继续经每帧的 `host.pump()` 推进, 一旦解析
+    /// 出 `Parsed` 就会被下面"终态收口"那段代码整体消费, 把新导入流程
+    /// 正在使用的 `import_preview`/`import_parsed` 等字段意外清空/覆盖
+    /// (`consume_jw_login_result`/`ingest_jw_login_parsed`)。改成按
+    /// "登录页是否正是当前栈顶"判断(对位安卓离开登录组合即释放视图,
+    /// JwWebViewLoginScreen.kt:977-982/JwImportActivity.kt:1109-1118),
+    /// 不是栈顶就该收口, 并把埋在栈里的残留登录页条目一并清掉——不留
+    /// 一个没有宿主、回退时只会退化成通用返回键页面的死条目。
+    fn close_jw_login_host_if_left_page(&mut self) {
+        if self.subpages.last() == Some(&Subpage::JwWebViewLogin) {
+            return;
+        }
+        self.subpages
+            .retain(|page| *page != Subpage::JwWebViewLogin);
+        let Some(mut host) = self.jw_login_host.take() else {
+            return;
+        };
+        host.close();
+        self.jw_login_editing_url = false;
+        self.jw_login_url_draft.clear();
+        let result = host.into_result();
+        if sleepy_app::jw_login::host_wiring::should_consume_result_on_leaving_page(&result) {
+            self.consume_jw_login_result(result);
         }
     }
 
@@ -4906,6 +5930,163 @@ impl ShellApp {
     /// (`show_import_message`)。窗口已随 `host.into_result()` 关闭
     /// (`jw_login_host` 为 `None`)时本方法是 no-op, 不会在选校页等其他
     /// 子页画出这个入口。
+    /// jw-login-toolbar 批新增: 登录页顶部工具条绘制 + 动作消费唯一入口
+    /// (对位安卓 `JwImportGlassToolbar`/非玻璃 `TopAppBar` 五个回调
+    /// `onBack`/`onEditOrSubmit`+`onSubmit`/`onChooseAdapter`/`onToggleUa`/
+    /// `onRefresh`)。窗口已关闭(`jw_login_host` 为 `None`)时是 no-op。
+    fn paint_jw_login_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        rect: egui::Rect,
+        glass: bool,
+        glass_progress: f32,
+        effective_collapsed: bool,
+    ) {
+        let locale = self.repo.prefs().get_language();
+        let Some(host) = self.jw_login_host.as_mut() else {
+            return;
+        };
+        let current_url = host.current_url().to_string();
+        let school_name = host.school_name().to_string();
+        let show_adapter = host.has_multiple_sg_adapters();
+        let desktop_ua = host.desktop_ua();
+        let mut state = sleepy_app::render::jw_login_toolbar::JwLoginToolbarState {
+            current_url: &current_url,
+            school_name: &school_name,
+            url_draft: &mut self.jw_login_url_draft,
+            editing_url: self.jw_login_editing_url,
+            show_adapter,
+            desktop_ua,
+        };
+        // feat/jw-login-glass-collapse: 玻璃主题改走新文件的可折叠
+        // 两行布局(`jw_login_glass_toolbar`), 普通主题沿用既有一行
+        // 布局(`jw_login_toolbar`)原样不动——两者返回同一个
+        // `JwLoginToolbarAction`, 下面的 `match` 统一消费。
+        let action = if glass {
+            // feat/jw-login-glass-animation: `glass_progress`/
+            // `effective_collapsed` 由调用方(`Subpage::JwWebViewLogin`
+            // 绘制点)算好传入, 本方法不再自己重新推进弹簧或重算——弹簧
+            // 每帧只能 `advance` 一次, 这里如果重算就等于用同一个
+            // `dt` 把弹簧又走了一遍。
+            sleepy_app::render::jw_login_glass_toolbar::paint_jw_login_glass_toolbar(
+                ui,
+                scheme,
+                &locale,
+                rect,
+                glass_progress,
+                effective_collapsed,
+                &mut state,
+            )
+        } else {
+            sleepy_app::render::jw_login_toolbar::paint_jw_login_toolbar(
+                ui, scheme, &locale, rect, glass, &mut state,
+            )
+        };
+        use sleepy_app::render::jw_login_toolbar::JwLoginToolbarAction;
+        match action {
+            JwLoginToolbarAction::None => {}
+            // 对位 :511/:455-458: 编辑态只退出编辑, 非编辑态才取消抓取
+            // 并关闭登录页(复用既有的"离开登录页"收口路径, 与用户点
+            // 子页返回键同一处理, 不在这里重复 `host.close()`)。
+            // 审查条目 10: 对位安卓 :1489-1497 弹窗 onDismissRequest
+            // (只关弹窗不退出页面)先于 :511 工具条返回键自身的两级
+            // (`editingUrl`/`onBack`)——桌面的登录错误弹窗
+            // (`jw_login_open_error`)画在普通 `egui::Area` 里, 不像
+            // 安卓原生 Dialog 那样自动吞掉背后工具条的点击, 必须显式
+            // 判一次, 否则会直接弹栈退出登录、把弹窗甩在半空(审查条目
+            // 10 原始缺陷)。
+            JwLoginToolbarAction::Back => {
+                if self.jw_login_open_error.is_some() {
+                    self.jw_login_open_error = None;
+                } else if self.jw_login_editing_url {
+                    self.jw_login_editing_url = false;
+                    host.set_editing_url(false);
+                } else {
+                    host.cancel_capture();
+                    self.close_subpage();
+                }
+            }
+            // 对位 :526-529: 草稿初值 = 当前网页地址, 置编辑态真。
+            JwLoginToolbarAction::StartEditingUrl => {
+                self.jw_login_url_draft = current_url;
+                self.jw_login_editing_url = true;
+                host.set_editing_url(true);
+            }
+            // 对位 :434-451 `submitUrl`: 校验走既有纯函数
+            // `config::normalize_submitted_url`, 失败按安卓同款提示
+            // (`jw_url_invalid`)留在编辑态里重试; 成功先退出编辑态再
+            // 导航(次序与安卓一致, :449-451)。
+            JwLoginToolbarAction::SubmitUrl => {
+                use sleepy_app::jw_login::config::{normalize_submitted_url, UrlSubmission};
+                match normalize_submitted_url(&self.jw_login_url_draft) {
+                    UrlSubmission::Empty => {}
+                    UrlSubmission::Invalid => {
+                        self.show_import_message(
+                            sleepy_app::render::strings::resolve_string_locale(
+                                "jw_url_invalid",
+                                &locale,
+                            ),
+                        );
+                    }
+                    UrlSubmission::Navigate(normalized) => {
+                        self.jw_login_editing_url = false;
+                        host.set_editing_url(false);
+                        host.submit_url(&normalized);
+                    }
+                }
+            }
+            JwLoginToolbarAction::ChooseAdapter => {
+                host.open_adapter_dialog();
+            }
+            // 需要窗口句柄(`frame`)才能重建, 这里只排队, 真正的重建在
+            // `consume_pending_toggle_ua`(下一帧 `ui()` 里有 `frame`
+            // 的地方)完成。
+            JwLoginToolbarAction::ToggleUa => {
+                self.jw_login_pending_toggle_ua = true;
+            }
+            JwLoginToolbarAction::Refresh => {
+                host.refresh();
+            }
+            // feat/jw-login-glass-collapse: 对位安卓 :558 `onClick = {
+            // collapsed = !effectiveCollapsed }`——只有玻璃主题会产出
+            // 这个动作(普通主题没有折叠按钮, `paint_jw_login_toolbar`
+            // 恒不返回它), 用同一个纯函数 `toggle_collapsed` 更新字段,
+            // 编辑网址时 `effective_collapsed` 恒为 `false`, 点击会把
+            // `jw_login_toolbar_collapsed` 设为 `true`(对位同一注释的
+            // "并非对 collapsed 自身取反"行为)。
+            JwLoginToolbarAction::ToggleCollapsed => {
+                self.jw_login_toolbar_collapsed =
+                    sleepy_app::render::jw_glass_toolbar_motion::toggle_collapsed(
+                        self.jw_login_toolbar_collapsed,
+                        self.jw_login_editing_url,
+                    );
+            }
+        }
+    }
+
+    /// `JwLoginToolbarAction::ToggleUa` 排队请求的消费点——与
+    /// `consume_pending_login_open` 同一惯例, 在 `ui()` 里紧随其后调用,
+    /// 此处才有 `frame`(窗口句柄)可用。失败(重建期间 wry 报错)落既有
+    /// `jw_login_open_error` 提示槽位, 不 panic, 登录页原地保留(网页
+    /// 可能暂时缺失, 用户可以再次点返回/重试)。
+    fn consume_pending_toggle_ua(&mut self, frame: &mut eframe::Frame) {
+        if !self.jw_login_pending_toggle_ua {
+            return;
+        }
+        self.jw_login_pending_toggle_ua = false;
+        let Some(host) = self.jw_login_host.as_mut() else {
+            return;
+        };
+        if let Err(err) = host.toggle_desktop_ua(&*frame) {
+            self.jw_login_open_error =
+                Some(sleepy_app::jw_login::open_request::open_failure_message(
+                    &err,
+                    &self.repo.prefs().get_language(),
+                ));
+        }
+    }
+
     fn paint_jw_import_capture_bar(
         &mut self,
         ui: &mut egui::Ui,
@@ -5045,6 +6226,58 @@ impl ShellApp {
         }
         self.import_format_detail = None;
         true
+    }
+
+    /// 审查条目 10: 登录页自己的 `jw_login_open_error` 弹窗 Esc 优先级
+    /// (对位安卓 :1489-1497 同款 onDismissRequest 语义, 但服务另一个
+    /// 弹窗——教务 Activity 内还有一条独立的 ImportEntry 入口错误弹窗,
+    /// 由上面的 `dismiss_jw_error_dialog_on_back` 另行处理, 两条弹窗
+    /// 互不干扰)。登录错误在场时只清空消息, 不弹子页; 返回 `false`
+    /// 交下一优先级(退出网址编辑)。
+    fn dismiss_jw_login_open_error_on_back(&mut self) -> bool {
+        if self.subpages.last() != Some(&Subpage::JwWebViewLogin)
+            || self.jw_login_open_error.is_none()
+        {
+            return false;
+        }
+        self.jw_login_open_error = None;
+        true
+    }
+
+    /// 审查条目 10: 登录页"退出网址编辑"的 Esc 优先级(对位安卓系统
+    /// 返回 BackHandler :454-457 与工具条返回键 :511 共用的同一行为:
+    /// `editingUrl = false` 后立即停住, 不再往下走取消抓取/网页历史/
+    /// 退出登录任何一步)。在场时只退出编辑态, 不弹子页; 返回 `false`
+    /// 交下一优先级。
+    fn exit_jw_login_url_edit_on_back(&mut self) -> bool {
+        if self.subpages.last() != Some(&Subpage::JwWebViewLogin) || !self.jw_login_editing_url {
+            return false;
+        }
+        self.jw_login_editing_url = false;
+        if let Some(host) = self.jw_login_host.as_mut() {
+            host.set_editing_url(false);
+        }
+        true
+    }
+
+    /// 审查条目 10: 登录页系统返回键专属的网页历史回退一级(对位安卓
+    /// :504-513 `BackHandler` 在不编辑、没有弹窗时的分支: `cancelCapture()`
+    /// 之后 `webViewRef?.let { wv -> if (wv.canGoBack()) wv.goBack() else
+    /// onBack() } ?: onBack()`)。工具条返回键没有这一级(对位 :511 一行
+    /// 只有 `editingUrl`/`onBack` 两级, 见 `JwLoginToolbarAction::Back`
+    /// 的处理, 不调用本方法), 因此只在 Esc 优先级链里调用。退回成功
+    /// (页面仍停在登录页)返回 `true`; 没有历史可退或宿主不存在时返回
+    /// `false`, 交最后一级(`handle_subpage_esc` 弹栈退出登录回选校页,
+    /// `cancelCapture()` 已经在本方法里做过, 不会漏掉)。
+    fn go_back_in_jw_login_web_history_on_esc(&mut self) -> bool {
+        if self.subpages.last() != Some(&Subpage::JwWebViewLogin) {
+            return false;
+        }
+        let Some(host) = self.jw_login_host.as_mut() else {
+            return false;
+        };
+        host.cancel_capture();
+        host.go_back_in_web_history()
     }
 
     /// u11r 弹窗分发(:598-764): 纯作息命名框 → 新建确认框 → 加课冲突框;
@@ -6964,6 +8197,30 @@ impl ShellApp {
         sleepy_app::render::import::show_import_message(ui.ctx(), scheme, message);
     }
 
+    /// C06b: 反馈邮件无邮箱 / QQ 拉起成功失败的短提示, 绘制复用
+    /// `show_import_message`(与 import_toast 同款 4 秒超时口径), 独立槽
+    /// 避免与导入提示互相覆盖。
+    fn show_about_toast(&mut self, message: String) {
+        self.about_toast = Some(message);
+        self.about_toast_until = None;
+    }
+
+    fn paint_about_toast(&mut self, ui: &egui::Ui, scheme: &WakeUpColorScheme) {
+        let Some(message) = self.about_toast.as_deref() else {
+            return;
+        };
+        let now = ui.input(|input| input.time);
+        let until = *self.about_toast_until.get_or_insert(now + 4.0);
+        if now >= until {
+            self.about_toast = None;
+            self.about_toast_until = None;
+            return;
+        }
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(until - now));
+        sleepy_app::render::import::show_import_message(ui.ctx(), scheme, message);
+    }
+
     /// D5: 悬浮小窗逐帧绘制 — 每实例 show_viewport_immediate(独立原生子视口),
     /// 帧内按 family 分发 widgets_paint 五形态生产消费。本机禁开窗口:
     /// egui Context 默认 embed_viewports=true 时走内嵌(纯 CPU 探针可跑),
@@ -7354,6 +8611,19 @@ impl ShellApp {
     }
 }
 
+/// 边沿检测(由「否」变「是」才算一次): 窗口从失焦/最小化回到前台、以及
+/// 主页面切到课表/今日这两处触发条件同一判定形状
+/// (ScheduleScreen.kt:170-179/TodayScreen.kt:69-82,233-246), 共用这一纯
+/// 函数; 持续为真不重复触发, 从未为真(由真变真)也不触发。
+fn week_display_refresh_edge(was_active: bool, is_active: bool) -> bool {
+    !was_active && is_active
+}
+
+/// 主页面是否课表或今日(进页需要重算周显示的目标页)。
+fn tab_wants_week_display_refresh(tab: Tab) -> bool {
+    matches!(tab, Tab::Schedule | Tab::Today)
+}
+
 /// 课卡中性底色单点 (host-runtime 义务 17)。基线 CourseTableView.kt:1733
 /// (CourseOverlayCard)/:2471(周视图卡)、TodayScreen.kt:571、ConflictCard.kt
 /// :556/:1077 全部 neutralColor = colors.secondaryContainer;
@@ -7400,12 +8670,63 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::TableReminder => "作息表提醒",
         Subpage::Holiday => "节假日与调休",
         Subpage::CustomThemeEditor => "自定义主题",
-        Subpage::PeriodEdit => "作息表编辑",
+        Subpage::PeriodEdit => "period_table_edit_title",
         Subpage::HeaderSettings => "节次表头设置",
         Subpage::WidgetSettings => "小组件设置",
         Subpage::TableHoliday(_) => "节假日与调休",
         Subpage::CreatePeriodTable => "作息表",
-        Subpage::JwWebViewLogin => "教务登录",
+        // 审查条目 14: 原先直接写死中文字面量, 调用处(约第 4290 行)把
+        // `subpage_title` 的返回值当 key 传给 `resolve_string_locale`,
+        // 但字面量本身不是任何表里的真实 key, 任意语言下都落回
+        // `zh_table` 的未知键原样返回分支, 永远显示中文。换成真实资源
+        // 键 `jw_login_title`(五语已补齐, 见 strings_locales.rs), 对位
+        // `WidgetManagement`/`WidgetEdit` 两个已经这样做的既有条目,
+        // 不是本函数里唯一的特例写法。
+        Subpage::JwWebViewLogin => "jw_login_title",
+    }
+}
+
+/// 教务登录页工具条批: 通用子页返回键+标题行是否要画。登录网页宿主
+/// (`LoginHost`) 存在时, 登录页自己的工具条(含返回键)已经顶在页面
+/// 最上面, 对位安卓 `JwWebViewLoginScreen` 只有一条工具条, 这时不再
+/// 画通用返回键标题行(及其前后留白), 避免两个"返回"入口。宿主还不
+/// 存在时(打开中或打开失败, 没有工具条)仍画通用返回键, 否则会退不
+/// 出去。其他子页不受影响, 恒为真。
+fn should_paint_generic_subpage_header(page: Subpage, has_login_host: bool) -> bool {
+    !(page == Subpage::JwWebViewLogin && has_login_host)
+}
+
+#[cfg(test)]
+mod generic_subpage_header_gating {
+    //! jw-login-toolbar-only 批: 三种情况各自的判据锁。
+    use super::*;
+
+    #[test]
+    fn jw_login_page_with_host_skips_generic_header() {
+        assert!(!should_paint_generic_subpage_header(
+            Subpage::JwWebViewLogin,
+            true
+        ));
+    }
+
+    #[test]
+    fn jw_login_page_without_host_keeps_generic_header() {
+        assert!(should_paint_generic_subpage_header(
+            Subpage::JwWebViewLogin,
+            false
+        ));
+    }
+
+    #[test]
+    fn other_subpage_keeps_generic_header_regardless_of_host() {
+        assert!(should_paint_generic_subpage_header(
+            Subpage::EditTable,
+            true
+        ));
+        assert!(should_paint_generic_subpage_header(
+            Subpage::EditTable,
+            false
+        ));
     }
 }
 
@@ -8570,6 +9891,7 @@ mod host_data_wiring {
         // UpdateNotifier.dismiss(version)(AppPrefs.setUpdateNoticeDismissedVersion)
         // + :434 关检查 → clearCache。桌面宿主 match AboutPageAction 消费。
         let mut app = wired_app();
+        let ctx = app_ctx();
         let info = sleepy_app::screens::mine::update::UpdateInfo {
             version: "9.9.9".into(),
             changelog: String::new(),
@@ -8579,9 +9901,10 @@ mod host_data_wiring {
         app.update_notice.apply_result(info);
         assert!(app.update_notice.visible());
         // 真实生产路径: 渲染发 DismissUpdate → 宿主 handler 消费。
-        app.handle_about_page_action(Some(
-            sleepy_app::render::settings::AboutPageAction::DismissUpdate,
-        ));
+        app.handle_about_page_action(
+            &ctx,
+            Some(sleepy_app::render::settings::AboutPageAction::DismissUpdate),
+        );
         assert_eq!(
             app.repo.prefs().get_update_notice_dismissed_version(),
             "9.9.9",
@@ -8600,11 +9923,371 @@ mod host_data_wiring {
             });
         assert!(app.update_notice.visible());
         // 真实生产路径: 渲染发 UpdateCheckChanged(false) → 宿主 handler 消费。
-        app.handle_about_page_action(Some(
-            sleepy_app::render::settings::AboutPageAction::UpdateCheckChanged(false),
-        ));
+        app.handle_about_page_action(
+            &ctx,
+            Some(sleepy_app::render::settings::AboutPageAction::UpdateCheckChanged(false)),
+        );
         assert!(!app.update_notice.visible(), "关检查立即消失");
         assert!(!app.repo.prefs().is_update_check_enabled());
+    }
+
+    #[test]
+    fn about_open_update_page_opens_releases_tag_url_for_available_version() {
+        // 基线 AboutScreen.kt:307-311: banner 主体点击浏览器开主站
+        // releases tag 页, 地址用 "v${updateAvailable.version}"。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.update_notice
+            .apply_result(sleepy_app::screens::mine::update::UpdateInfo {
+                version: "9.9.9".into(),
+                changelog: String::new(),
+                download_url: String::new(),
+                is_update_available: true,
+            });
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        app.handle_about_page_action(
+            &ctx,
+            Some(sleepy_app::render::settings::AboutPageAction::OpenUpdatePage),
+        );
+        assert_eq!(
+            opened.borrow().as_slice(),
+            ["https://github.com/lingion/sleepy/releases/tag/v9.9.9"]
+        );
+    }
+
+    #[test]
+    fn about_open_update_page_is_noop_without_available_update() {
+        // 没有可用更新时, 横幅本不会画出, 点击动作也不应打开任何链接。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        app.handle_about_page_action(
+            &ctx,
+            Some(sleepy_app::render::settings::AboutPageAction::OpenUpdatePage),
+        );
+        assert!(opened.borrow().is_empty());
+    }
+
+    #[test]
+    fn about_card_actions_open_matching_external_destinations() {
+        // 作者卡(:589 固定字面量)与三条外链(:670-712 source/privacy/license,
+        // 与 `about_external_links` 同名 key 的 destination 对齐)。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        use sleepy_app::render::settings::AboutPageAction;
+        for key in [
+            "about_author_link",
+            "about_source",
+            "about_privacy",
+            "about_license_title",
+        ] {
+            app.handle_about_page_action(&ctx, Some(AboutPageAction::Card(key)));
+        }
+        assert_eq!(
+            opened.borrow().as_slice(),
+            [
+                sleepy_app::screens::mine::about::ABOUT_AUTHOR_GITHUB_URL,
+                sleepy_app::screens::mine::about::ABOUT_SOURCE_URL,
+                sleepy_app::screens::mine::about::ABOUT_PRIVACY_URL,
+                sleepy_app::screens::mine::about::ABOUT_LICENSE_URL,
+            ]
+        );
+    }
+
+    #[test]
+    fn about_card_actions_with_unknown_key_open_nothing() {
+        // 版本卡/反馈卡/QQ 卡等非外链 Card(key) 不应触发任何打开调用
+        // (纯本地状态动作, 不在 route_seam::mine_about::open_action_target 命中)。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        use sleepy_app::render::settings::AboutPageAction;
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_version_detail")));
+        assert!(opened.borrow().is_empty());
+    }
+
+    #[test]
+    fn about_feedback_github_card_opens_issue_url_with_desktop_diagnostics() {
+        // AboutScreen.kt:134-152, diagnostic() 桌面口径(desktop_diagnostic)。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut warm = ctx.run_ui(input, |_ui| {});
+        warm.textures_delta.clear();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        use sleepy_app::render::settings::AboutPageAction;
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_feedback_github")));
+        let diag = sleepy_app::screens::mine::about::Diagnostic {
+            version_name: sleepy_app::screens::mine::about::VERSION_NAME.to_owned(),
+            version_code: sleepy_app::screens::mine::about::VERSION_CODE,
+            android_version: std::env::consts::OS.to_owned(),
+            brand: std::env::consts::OS.to_owned(),
+            model: std::env::consts::ARCH.to_owned(),
+            resolution: "900x1400".to_owned(),
+            locale: sleepy_app::render::strings::current_ui_locale(),
+            is_debug: cfg!(debug_assertions),
+        };
+        let expected = sleepy_app::screens::mine::about::github_issue_url(
+            "[Sleepy] ",
+            "请描述你遇到的问题或建议：",
+            &diag,
+            Some("bug_report.yml"),
+        );
+        assert_eq!(opened.borrow().as_slice(), [expected]);
+    }
+
+    #[test]
+    fn about_feedback_email_card_opens_mailto_and_toasts_when_no_mail_app() {
+        // AboutScreen.kt:154-165: resolveActivity 失败(桌面无默认邮件程序关联
+        // mailto) → snackbar `about_feedback_no_mail_app`。
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Err("no mailto handler".to_owned())
+        });
+        use sleepy_app::render::settings::AboutPageAction;
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_feedback_email")));
+        assert!(
+            opened.borrow()[0].starts_with("mailto:lingion@hrbeu.edu.cn?subject="),
+            "应打开 mailto URI: {:?}",
+            opened.borrow()
+        );
+        assert_eq!(
+            app.about_toast,
+            Some(sleepy_app::render::strings::resolve_string(
+                "about_feedback_no_mail_app"
+            ))
+        );
+    }
+
+    #[test]
+    fn about_qq_cards_copy_group_number_and_toast_on_success_and_failure() {
+        // AboutScreen.kt:167-201: joinQqGroup 先复制群号再拉起降级链,
+        // 桌面降级链末端 = qq_web_fallback_uri; 成功提示 about_qq_copied,
+        // 失败提示 about_qq_no_qq。Card("about_qq_group")/Card("about_qq_copy")
+        // 动作相同。
+        use sleepy_app::render::settings::AboutPageAction;
+        let group_number = sleepy_app::render::strings::resolve_string("about_qq_group_number");
+        let expected_target = sleepy_app::screens::mine::about::qq_web_fallback_uri(&group_number);
+
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let recorded = opened.clone();
+        app.external_opener = Box::new(move |target| {
+            recorded.borrow_mut().push(target.to_owned());
+            Ok(())
+        });
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_qq_group")));
+        assert_eq!(
+            opened.borrow().as_slice(),
+            std::slice::from_ref(&expected_target)
+        );
+        assert_eq!(
+            app.about_toast,
+            Some(sleepy_app::render::strings::resolve_string(
+                "about_qq_copied"
+            ))
+        );
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |_ui| {});
+        output.textures_delta.clear();
+        assert!(
+            output.platform_output.commands.iter().any(
+                |cmd| matches!(cmd, egui::OutputCommand::CopyText(text) if *text == group_number)
+            ),
+            "点 QQ 卡后 platform_output 应有复制群号命令"
+        );
+
+        app.about_toast = None;
+        app.external_opener = Box::new(|_target| Err("qq open failed".to_owned()));
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_qq_copy")));
+        assert_eq!(
+            app.about_toast,
+            Some(sleepy_app::render::strings::resolve_string(
+                "about_qq_no_qq"
+            ))
+        );
+    }
+
+    /// G10-004 测试共用: 轮询 drain 直至后台拉取线程落结果或超时, 不真的
+    /// 联网(fetcher 由调用方注入 fixture 闭包, 线程体只跑 fixture)。
+    fn wait_for_about_update_drain(app: &mut ShellApp) {
+        for _ in 0..200 {
+            crate::route_seam::mine_about::drain_about_update_check(app);
+            if app.about_update_rx.is_none() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("about_update_rx 迟迟未落结果, 测试 fixture 未在预期时间内完成");
+    }
+
+    #[test]
+    fn about_update_button_checking_guard_blocks_reentrant_click() {
+        // AboutScreen.kt:207-209 checkUpdate() 重入直接 return。
+        use sleepy_app::render::settings::AboutPageAction;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_state = sleepy_app::screens::mine::about::UpdateUiState::Checking;
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        assert!(
+            app.about_update_rx.is_none(),
+            "Checking 态重复点击不应新起后台线程"
+        );
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Checking
+        );
+    }
+
+    #[test]
+    fn about_update_button_click_fetches_new_version_and_sets_update_available() {
+        use sleepy_app::render::settings::AboutPageAction;
+        use sleepy_app::screens::mine::update::UpdateInfo;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_fetcher = std::sync::Arc::new(|_current| {
+            Some(UpdateInfo {
+                version: "9.9.9".into(),
+                changelog: "新版说明".into(),
+                download_url: "https://example.invalid/app.apk".into(),
+                is_update_available: true,
+            })
+        });
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Checking
+        );
+        wait_for_about_update_drain(&mut app);
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::UpdateAvailable {
+                version: "9.9.9".into(),
+                changelog: "新版说明".into(),
+                url: "https://example.invalid/app.apk".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn about_update_button_click_no_update_toasts_latest_and_returns_to_idle() {
+        // AboutScreen.kt:256-262: 已是最新 → 弹 about_update_latest(填版本号)
+        // 后立即回到 Idle。
+        use sleepy_app::render::settings::AboutPageAction;
+        use sleepy_app::screens::mine::update::UpdateInfo;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_fetcher = std::sync::Arc::new(|_current| {
+            Some(UpdateInfo {
+                version: "1.1.0".into(),
+                changelog: String::new(),
+                download_url: String::new(),
+                is_update_available: false,
+            })
+        });
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        wait_for_about_update_drain(&mut app);
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Idle
+        );
+        assert_eq!(
+            app.about_toast,
+            Some(
+                sleepy_app::render::strings::resolve_string("about_update_latest")
+                    .replacen("%1$s", "1.1.0", 1)
+            )
+        );
+    }
+
+    #[test]
+    fn about_update_button_click_fetch_failure_sets_failed_check_state() {
+        use sleepy_app::render::settings::AboutPageAction;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_fetcher = std::sync::Arc::new(|_current| None);
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        wait_for_about_update_drain(&mut app);
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Failed {
+                message: sleepy_app::render::strings::resolve_string("error_unknown"),
+                version: String::new(),
+                changelog: String::new(),
+                url: String::new(),
+                is_check_failure: true,
+            }
+        );
+    }
+
+    #[test]
+    fn about_update_button_fetcher_panic_disconnect_sets_failed_check_state() {
+        // 线程断开(fixture panic 导致 tx 未发送即析构)也按失败处理,
+        // 同 fetch 返回 None 的提示口径。
+        use sleepy_app::render::settings::AboutPageAction;
+        let mut app = wired_app();
+        let ctx = app_ctx();
+        app.about_update_fetcher = std::sync::Arc::new(|_current| {
+            panic!("fixture: 模拟后台线程异常断开, 不联网");
+        });
+        let prev_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        app.handle_about_page_action(&ctx, Some(AboutPageAction::Card("about_update")));
+        wait_for_about_update_drain(&mut app);
+        std::panic::set_hook(prev_hook);
+        assert_eq!(
+            app.about_update_state,
+            sleepy_app::screens::mine::about::UpdateUiState::Failed {
+                message: sleepy_app::render::strings::resolve_string("error_unknown"),
+                version: String::new(),
+                changelog: String::new(),
+                url: String::new(),
+                is_check_failure: true,
+            }
+        );
     }
 
     #[test]
@@ -8685,7 +10368,7 @@ mod host_tables_wiring {
     use super::*;
     use chrono::{NaiveDate, NaiveDateTime};
     use sleepy_core::migration::database::{CourseDao, SqliteDaos};
-    use sleepy_core::model::{Course, TimeTable};
+    use sleepy_core::model::{Course, PeriodTable, TimeTable};
 
     fn now() -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 9, 21)
@@ -9490,6 +11173,453 @@ mod host_tables_wiring {
         assert_eq!(app.edit_form.max_week_text, "20");
         assert!(!app.edit_form.rows.is_empty(), "作息行从 timeJson 播种");
         assert_eq!(app.subpages.last().copied(), Some(Subpage::EditTable));
+    }
+
+    /// C09g: PeriodsPageAction::Edit(id) → open_period_edit 读出正确的表
+    /// (同等入口: paint_subpage 的 PeriodEdit 分支与列表按钮最终都调这个
+    /// 方法, 直接调用等价于点编辑按钮)。
+    #[test]
+    fn period_edit_open_loads_correct_table() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "乙作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+
+        app.open_period_edit(period_id);
+
+        let state = app.period_edit.as_ref().expect("应进入编辑态");
+        assert_eq!(state.table.id, period_id);
+        assert_eq!(state.form.name, "乙作息");
+        assert!(!state.unsaved_new);
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::PeriodEdit));
+    }
+
+    /// C09g: 表不存在时 open_period_edit 不崩溃、不入栈(PeriodTableEditScreen
+    /// .kt:87-112 同口径, 桌面在管理页按钮侧已保证只对存在行可点, 这里兜底)。
+    #[test]
+    fn period_edit_open_missing_table_does_not_push_subpage() {
+        let (mut app, _a, _b) = two_table_app();
+        let missing_id = 999_999;
+        assert!(app.repo.get_period(missing_id).is_none());
+
+        app.open_period_edit(missing_id);
+
+        assert!(app.period_edit.is_none());
+        assert!(app.subpages.is_empty());
+    }
+
+    /// C09g: CreateNew 落一行(repo 真实新增), 未保存返回(按钮路径)后该行消失。
+    #[test]
+    fn period_edit_create_new_inserts_row_and_back_removes_it() {
+        let (mut app, _a, _b) = two_table_app();
+        let before = app.repo.get_all_period_tables().len();
+
+        app.create_period_table_and_edit();
+        let state = app.period_edit.as_ref().expect("新建应直接进编辑页");
+        assert!(state.unsaved_new);
+        let new_id = state.table.id;
+        assert_eq!(app.repo.get_all_period_tables().len(), before + 1);
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::PeriodEdit));
+
+        app.handle_period_edit_back();
+
+        assert!(app.period_edit.is_none());
+        assert!(
+            app.repo.get_period(new_id).is_none(),
+            "未保存新表返回应被丢弃"
+        );
+        assert_eq!(app.repo.get_all_period_tables().len(), before);
+        assert!(app.subpages.is_empty());
+    }
+
+    /// C09g: 编辑既有表返回(未改动)不应触发删除。
+    #[test]
+    fn period_edit_back_on_existing_table_does_not_delete() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "丙作息".to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+
+        app.handle_period_edit_back();
+
+        assert!(app.period_edit.is_none());
+        assert!(
+            app.repo.get_period(period_id).is_some(),
+            "已保存表返回不应被删"
+        );
+        assert!(app.subpages.is_empty());
+    }
+
+    /// C09g: Esc(handle_subpage_esc)与返回按钮(handle_period_edit_back)走同一
+    /// 决策函数, 对未保存新表的处理结果应一致 —— 都丢弃该行并出栈。
+    #[test]
+    fn period_edit_esc_matches_back_button_result() {
+        let (mut app, _a, _b) = two_table_app();
+        let before = app.repo.get_all_period_tables().len();
+        app.create_period_table_and_edit();
+        let new_id = app.period_edit.as_ref().unwrap().table.id;
+
+        let consumed = app.handle_subpage_esc();
+
+        assert!(consumed, "PeriodEdit 子页应由 handle_subpage_esc 消费");
+        assert!(app.period_edit.is_none());
+        assert!(app.repo.get_period(new_id).is_none());
+        assert_eq!(app.repo.get_all_period_tables().len(), before);
+        assert!(app.subpages.is_empty());
+    }
+
+    /// C09g 第 3 步: 改一节时间后保存并确认, 库里 time_json 真的变了。
+    #[test]
+    fn period_edit_save_confirm_changes_time_json_in_repo() {
+        let (mut app, a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "丁作息".to_owned(),
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(a, Some(period_id));
+        let old_time_json = app.repo.get_period(period_id).unwrap().time_json;
+
+        app.open_period_edit(period_id);
+        {
+            let state = app.period_edit.as_mut().unwrap();
+            state.form.rows[0].end = "08:46".to_owned();
+        }
+
+        app.period_edit_request_save();
+        assert!(
+            app.period_edit.as_ref().unwrap().pending.preview.is_some(),
+            "校验通过应产出预览"
+        );
+
+        app.period_edit_confirm_save();
+
+        assert!(app.period_edit.is_none());
+        assert!(app.subpages.is_empty());
+        let saved = app.repo.get_period(period_id).expect("表应仍存在");
+        assert_ne!(
+            saved.time_json, old_time_json,
+            "确认保存后 time_json 应已变化"
+        );
+        assert!(saved.time_json.contains("08:46"));
+    }
+
+    /// C09g 第 3 步: 取消预览弹窗不写库、不留撤销记录, 停留在编辑页。
+    #[test]
+    fn period_edit_save_cancel_leaves_repo_unchanged() {
+        let (mut app, a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "戊作息".to_owned(),
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(a, Some(period_id));
+        let old_time_json = app.repo.get_period(period_id).unwrap().time_json;
+
+        app.open_period_edit(period_id);
+        {
+            let state = app.period_edit.as_mut().unwrap();
+            state.form.rows[0].end = "08:46".to_owned();
+        }
+        app.period_edit_request_save();
+        assert!(app.period_edit.as_ref().unwrap().pending.preview.is_some());
+
+        app.period_edit_cancel_save();
+
+        assert!(app.period_edit.is_some(), "取消应停留在编辑页");
+        assert!(app.period_edit.as_ref().unwrap().pending.preview.is_none());
+        assert!(app.period_edit.as_ref().unwrap().pending.table.is_none());
+        let unchanged = app.repo.get_period(period_id).expect("表应仍存在");
+        assert_eq!(unchanged.time_json, old_time_json, "取消不应写库");
+    }
+
+    /// C09g 第 3 步: 非法时间(空行)显示错误且不弹预览。
+    #[test]
+    fn period_edit_save_with_invalid_rows_shows_error_without_preview() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "己作息".to_owned(),
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        {
+            let state = app.period_edit.as_mut().unwrap();
+            state.form.rows.clear();
+        }
+
+        app.period_edit_request_save();
+
+        let state = app.period_edit.as_ref().unwrap();
+        assert!(state.error.is_some(), "非法行应显示错误");
+        assert!(state.pending.preview.is_none(), "非法行不应弹预览");
+        assert!(state.pending.table.is_none());
+    }
+
+    /// C09g 第 3 步: 删除已绑定的表后, 课表仍保留原作息(冻结生效内容,
+    /// 不是回退到课表自身旧兼容列)。
+    #[test]
+    fn period_edit_delete_bound_table_preserves_effective_schedule_on_table() {
+        let (mut app, a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "庚作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.repo.bind_period_table(a, Some(period_id));
+        let period_time_json = app.repo.get_period(period_id).unwrap().time_json;
+
+        app.open_period_edit(period_id);
+        app.period_edit_request_delete();
+        assert!(app.period_edit.as_ref().unwrap().show_delete_confirm);
+
+        app.period_edit_confirm_delete();
+
+        assert!(app.period_edit.is_none());
+        assert!(app.subpages.is_empty());
+        assert!(app.repo.get_period(period_id).is_none(), "表应已删除");
+        let table = app.repo.get_table(a).expect("课表仍应存在");
+        assert_eq!(table.period_table_id, None, "绑定应清除");
+        assert_eq!(
+            table.time_json, period_time_json,
+            "课表应保留删除前生效的作息内容"
+        );
+        assert_eq!(table.nodes_per_day, 8);
+    }
+
+    /// C09g 第 3 步: 弹窗打开时 Esc(dismiss_period_edit_dialog_on_back,
+    /// 真实 Esc 处理链上同一优先级)只关弹窗, 不退出编辑页。
+    #[test]
+    fn period_edit_esc_with_open_dialog_only_closes_dialog() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "辛作息".to_owned(),
+            nodes_per_day: 12,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        {
+            let state = app.period_edit.as_mut().unwrap();
+            state.form.rows[0].end = "08:46".to_owned();
+        }
+        app.period_edit_request_save();
+        assert!(app.period_edit.as_ref().unwrap().pending.preview.is_some());
+
+        let consumed = app.dismiss_period_edit_dialog_on_back();
+
+        assert!(consumed, "弹窗打开时应被消费");
+        assert!(app.period_edit.is_some(), "整页不应退出");
+        assert!(app.period_edit.as_ref().unwrap().pending.preview.is_none());
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::PeriodEdit));
+    }
+
+    /// C09g 第 5 步: 分享图标点击只开页内面板, 不跳 `Subpage::Export`
+    /// 整页, 子页栈不变(PeriodTableShareSheet 对位)。
+    #[test]
+    fn period_edit_request_share_opens_sheet_without_leaving_page() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "子作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        let subpages_before = app.subpages.clone();
+
+        app.period_edit_request_share();
+
+        assert!(app.period_edit.as_ref().unwrap().show_share_sheet);
+        assert!(app.period_edit.as_ref().unwrap().share_pending.is_none());
+        assert_eq!(app.subpages, subpages_before, "不应跳到导出整页");
+    }
+
+    /// C09g 第 5 步: 面板开着时 Esc 只关面板(与保存预览/删除确认/复制命名
+    /// 同一优先级), 不退出编辑页。
+    #[test]
+    fn period_edit_esc_with_open_share_sheet_only_closes_sheet() {
+        let (mut app, _a, _b) = two_table_app();
+        let period_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "丑作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        app.open_period_edit(period_id);
+        app.period_edit_request_share();
+
+        let consumed = app.dismiss_period_edit_dialog_on_back();
+
+        assert!(consumed, "面板打开时应被消费");
+        assert!(app.period_edit.is_some(), "整页不应退出");
+        assert!(!app.period_edit.as_ref().unwrap().show_share_sheet);
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::PeriodEdit));
+    }
+
+    /// C09g 第 4 步: 列表入口复制成功——留在列表页, 新行落库且内容与源表
+    /// 一致(名字换新)。
+    #[test]
+    fn period_copy_from_list_succeeds_and_stays_on_list() {
+        let (mut app, _a, _b) = two_table_app();
+        let source_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "壬作息".to_owned(),
+            nodes_per_day: 10,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        let before = app.repo.get_all_period_tables().len();
+
+        app.open_period_copy_dialog_from_list(source_id);
+        let dialog = app.period_copy_dialog.as_ref().expect("应开弹窗");
+        assert_ne!(dialog.name, "壬作息", "预填名应已顺延避让源名");
+
+        app.confirm_period_copy_from_list();
+
+        assert!(app.period_copy_dialog.is_none(), "确认后应收起弹窗");
+        let periods = app.repo.get_all_period_tables();
+        assert_eq!(periods.len(), before + 1, "应新增一行副本");
+        let source = app.repo.get_period(source_id).expect("源表应仍在");
+        let copy = periods
+            .iter()
+            .find(|p| p.id != source_id)
+            .expect("应能找到新副本");
+        assert_eq!(copy.nodes_per_day, source.nodes_per_day);
+        assert_eq!(copy.time_json, source.time_json);
+        assert_ne!(copy.name, source.name);
+    }
+
+    /// C09g 第 4 步: 编辑页入口复制成功(已保存的旧表)——复制后直接返回
+    /// 列表, 源表不受影响。
+    #[test]
+    fn period_copy_from_edit_page_on_existing_table_succeeds_and_goes_back() {
+        let (mut app, _a, _b) = two_table_app();
+        let source_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "癸作息".to_owned(),
+            nodes_per_day: 10,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        });
+        let before = app.repo.get_all_period_tables().len();
+
+        app.open_period_edit(source_id);
+        app.period_edit_request_copy();
+        assert!(app.period_edit.as_ref().unwrap().show_copy_dialog);
+
+        app.period_edit_confirm_copy();
+
+        assert!(app.period_edit.is_none(), "已保存表复制后应直接返回列表");
+        assert!(app.subpages.is_empty());
+        let periods = app.repo.get_all_period_tables();
+        assert_eq!(periods.len(), before + 1);
+        assert!(app.repo.get_period(source_id).is_some(), "源表应原样保留");
+    }
+
+    /// C09g 第 4 步: 名字撞名时两处入口确认按钮都不可点——用纯函数直接验证
+    /// 门槛判定(绘制层按钮的 enabled 就是这个值), 不额外需要像素级点击。
+    #[test]
+    fn period_copy_name_taken_disables_confirm() {
+        let (mut app, _a, _b) = two_table_app();
+        let existing_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "子作息".to_owned(),
+            ..PeriodTable::default()
+        });
+        let _other_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "撞名作息".to_owned(),
+            ..PeriodTable::default()
+        });
+        let tables = app.repo.get_all_tables();
+        let periods = app.repo.get_all_period_tables();
+        let source = app.repo.get_period(existing_id).unwrap();
+
+        let taken = matches!(
+            sleepy_app::screens::manage::periods::check_period_copy_name(
+                "撞名作息",
+                &tables,
+                &periods,
+                &source,
+            ),
+            sleepy_app::screens::manage::periods::PeriodCopyCheck::NameTaken
+        );
+        assert!(taken, "撞名应判定不可点");
+
+        // 落库前再查一次撞名: confirm_period_copy 对撞名候选返回 Ok(None),
+        // 不新增行。
+        let before = app.repo.get_all_period_tables().len();
+        let result = sleepy_app::screens::manage::periods::confirm_period_copy(
+            &mut app.repo,
+            existing_id,
+            "撞名作息",
+        );
+        assert_eq!(result.unwrap(), None, "撞名候选落库应返回 None");
+        assert_eq!(app.repo.get_all_period_tables().len(), before, "不应新增行");
+    }
+
+    /// C09g 第 4 步: 空白名(去首尾空白后为空)两处入口确认按钮都不可点——
+    /// 本页门槛比安卓更严格(用户拍板), 不止撞名。
+    #[test]
+    fn period_copy_blank_name_is_disabled() {
+        let (mut app, _a, _b) = two_table_app();
+        let source_id = app.repo.insert_period_table_stamped(PeriodTable {
+            name: "丑作息".to_owned(),
+            ..PeriodTable::default()
+        });
+        let tables = app.repo.get_all_tables();
+        let periods = app.repo.get_all_period_tables();
+        let source = app.repo.get_period(source_id).unwrap();
+
+        let candidate = sleepy_core::format::kotlin_trim("   ").to_string();
+        let blank = sleepy_core::format::kotlin_is_blank(&candidate);
+        assert!(blank, "全空白去首尾后应判定为空");
+        // 空白候选在 check_period_copy_name 里会被 Ready(源名) 接住
+        // (基线回退语义), 门槛判定额外看 blank 本身, 不能只看这一步。
+        let ready = matches!(
+            sleepy_app::screens::manage::periods::check_period_copy_name(
+                "   ", &tables, &periods, &source,
+            ),
+            sleepy_app::screens::manage::periods::PeriodCopyCheck::Ready(_)
+        );
+        assert!(ready, "空白候选本身不会被判定撞名");
+        // 绘制层确认按钮门槛 = !blank && !taken, 空白候选应禁用。
+        let confirm_enabled = !blank;
+        assert!(!confirm_enabled, "全空白名应不可点确认");
+    }
+
+    /// C09g 第 4 步: 未保存新表复制后源草稿消失(delete_period_table 带
+    /// only_if_unbound=true), 副本仍在。
+    #[test]
+    fn period_copy_from_unsaved_new_table_discards_source_draft() {
+        let (mut app, _a, _b) = two_table_app();
+        let before = app.repo.get_all_period_tables().len();
+
+        app.create_period_table_and_edit();
+        let draft_id = app.period_edit.as_ref().unwrap().table.id;
+        assert!(app.repo.get_period(draft_id).is_some(), "草稿应已落库");
+
+        app.period_edit_request_copy();
+        app.period_edit_confirm_copy();
+
+        assert!(app.period_edit.is_none());
+        assert!(app.subpages.is_empty());
+        assert!(
+            app.repo.get_period(draft_id).is_none(),
+            "未保存新表的源草稿应在复制后被丢弃"
+        );
+        let periods = app.repo.get_all_period_tables();
+        assert_eq!(periods.len(), before + 1, "副本应保留(净增一行)");
+        assert!(
+            periods.iter().any(|p| p.id != draft_id),
+            "副本应是一个不同于源草稿 id 的新行"
+        );
     }
 }
 
@@ -11316,6 +13446,81 @@ mod host_detail_wiring {
             .all(|c| c.alias == "高数别名"));
     }
 
+    /// 冷启动 start_view 决定首页 tab(ShellHostState::new, 与生产同构):
+    /// 只用于本组"保存课程回首页标签"测试, 不涉及冲突审批。
+    fn new_course_app(start_view: &str) -> ShellApp {
+        let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        prefs.set_start_view(start_view);
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(
+                sleepy_core::db::open_memory().unwrap(),
+                prefs,
+                || 1_700_000_000_000,
+            ),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        app
+    }
+
+    // SleepyNavHost.kt:286-298 onSaved 续: 今日优先开时首页 tab 是今日页,
+    // 保存课程成功后应切回它(不是停在打开编辑页之前的那个 tab)。
+    #[test]
+    fn saving_course_switches_to_today_tab_when_today_first() {
+        let mut app = new_course_app("today");
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Today,
+            "今日优先冷启动即今日页"
+        );
+        app.host.session_mut().select(Tab::Manage);
+        app.open_course_edit(None, None);
+        app.course_editor.as_mut().unwrap().course_name = "物理".to_owned();
+        app.handle_course_edit_action(sleepy_app::render::edit_paint::CourseEditAction::Save);
+        assert!(app.course_editor.is_none(), "新建课无冲突应直接收会话");
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Today,
+            "保存成功应切回首页 tab(今日优先 → 今日页)"
+        );
+    }
+
+    // 同上, 今日优先关时首页 tab 是课表页。
+    #[test]
+    fn saving_course_switches_to_schedule_tab_when_not_today_first() {
+        let mut app = new_course_app("cards");
+        assert_eq!(app.host.session().selected(), Tab::Schedule);
+        app.host.session_mut().select(Tab::Mine);
+        app.open_course_edit(None, None);
+        app.course_editor.as_mut().unwrap().course_name = "化学".to_owned();
+        app.handle_course_edit_action(sleepy_app::render::edit_paint::CourseEditAction::Save);
+        assert!(app.course_editor.is_none());
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Schedule,
+            "保存成功应切回首页 tab(非今日优先 → 课表页)"
+        );
+    }
+
+    // onBack 不触发 setCurrentTab(homeTab); 只有 onSaved(saved=true)才切。
+    #[test]
+    fn pressing_back_in_course_editor_does_not_switch_tab() {
+        let mut app = new_course_app("today");
+        app.host.session_mut().select(Tab::Manage);
+        app.open_course_edit(None, None);
+        app.handle_course_edit_action(sleepy_app::render::edit_paint::CourseEditAction::Back);
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Manage,
+            "按返回不应切标签"
+        );
+    }
+
     #[test]
     fn two_new_courses_get_distinct_groups_and_deleting_one_keeps_the_other() {
         // 修复轮 1 P1: 每次保存新组 UUID(基线 :525), 常量 "new-group" 会让
@@ -11781,6 +13986,56 @@ mod host_detail_wiring {
         );
         assert_eq!(app.repo.get_default_table().map(|t| t.id), default_before);
         let _ = current;
+    }
+
+    /// 删除课表末步(基线 EditTableScreen onDeleted finish 回首页): 今日
+    /// 优先关 → 回课表 tab; 删除前先切到其他 tab, 验证确为删除动作所致。
+    #[test]
+    fn delete_table_switches_to_schedule_tab_when_today_first_off() {
+        let (mut app, a, _b) = detail_app();
+        let tid = a.table_id;
+        assert_eq!(
+            app.host.session().home(),
+            Tab::Schedule,
+            "出厂默认今日优先关"
+        );
+        app.host.session_mut().select(Tab::Mine);
+        app.confirm_delete_table(tid);
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Schedule,
+            "今日优先关 → 删除成功后回课表 tab"
+        );
+    }
+
+    /// 同上, 今日优先开 → 回今日 tab。
+    #[test]
+    fn delete_table_switches_to_today_tab_when_today_first_on() {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        prefs.set_start_view("today");
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        let tid = app
+            .repo
+            .insert_table(TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..TimeTable::default()
+            })
+            .unwrap();
+        app.reload_data();
+        assert_eq!(app.host.session().home(), Tab::Today, "今日优先开");
+        app.host.session_mut().select(Tab::Mine);
+        app.confirm_delete_table(tid);
+        assert_eq!(
+            app.host.session().selected(),
+            Tab::Today,
+            "今日优先开 → 删除成功后回今日 tab"
+        );
     }
 
     #[test]
@@ -13926,12 +16181,21 @@ mod host_undo_topbar_wiring {
         install_fonts(&ctx);
         let scheme = sleepy_app::theme::palette::light_scheme();
         let neutral = course_neutral_argb(&scheme);
-        let input = || egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(900.0, 1400.0),
-            )),
-            ..Default::default()
+        // 历史胶囊新增 0.22s AnimatedVisibility 淡入淡出(render/pages.rs
+        // animate_bool_with_time), 固定时钟每帧递增 0.05s, 让动画按确定
+        // 时间推进, 而不是单帧(t 未知)就断言目标态颜色/尺寸。
+        let clock = std::cell::Cell::new(0.0_f64);
+        let input = || {
+            let t = clock.get();
+            clock.set(t + 0.05);
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(900.0, 1400.0),
+                )),
+                time: Some(t),
+                ..Default::default()
+            }
         };
         let frame = |app: &mut ShellApp| -> egui::FullOutput {
             let mut out = ctx.run_ui(input(), |ui| {
@@ -13978,7 +16242,24 @@ mod host_undo_topbar_wiring {
             "无快照历史区不挂载"
         );
         rename_via_checked_update(&mut app, id, "乙");
-        let with_undo = frame(&mut app);
+        // 改名后立即画的头几帧仍在 0.22s 淡入途中, 图标还不应以完全不
+        // 透明 α1.0、20 尺寸出现, 用来证明淡入确实在发生而不是瞬间挂载。
+        let mut with_undo = frame(&mut app);
+        let fading_in = frame(&mut app);
+        assert!(
+            host_topbar_icon_wiring::find_icon_center(
+                &fading_in,
+                &sleepy_app::render::icons::UNDO_OUTLINED,
+                20.0,
+                enabled
+            )
+            .is_none(),
+            "淡入动画进行中(0.22s 未走完)不应已呈现目标态完全不透明的撤回图标"
+        );
+        // 固定画满 10 帧(10*0.05s=0.5s > 0.22s 动画时长), 动画走完后再取最后一帧断言。
+        for _ in 0..8 {
+            with_undo = frame(&mut app);
+        }
         assert!(
             host_topbar_icon_wiring::find_icon_center(
                 &with_undo,
@@ -14838,6 +17119,67 @@ mod app_closeout_delete_entry {
         );
         assert!(app.repo.get_table(id).is_some(), "确认前零写库");
     }
+
+    /// 编辑页打开后课表被别处删除(非本页确认链): 只画「课表数据未找到」,
+    /// 不再画表单(EditTableScreen.kt :102-116 table==null 分支, 保存按钮
+    /// 必须缺席)。
+    #[test]
+    fn android_edit_page_shows_not_found_placeholder_when_table_vanishes() {
+        let (mut app, id) = delete_entry_app();
+        app.open_edit_table(id);
+        // 模拟别处删除: 直接写库, 不经本页确认链(close_subpage 不触发)。
+        app.repo.delete_table(id);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        let out = paint_edit(&c, &mut app);
+        let not_found = resolve_string("edit_table_not_found");
+        assert!(
+            out.shapes.iter().any(
+                |cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == not_found)
+            ),
+            "课表已不存在必须画占位文字",
+        );
+        let save_text = resolve_string("edit_table_save");
+        assert!(
+            !out.shapes.iter().any(
+                |cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == save_text)
+            ),
+            "占位态不得再画保存按钮",
+        );
+    }
+
+    /// 占位文字必须按可见高度居中(外层是竖向滚动区, available_height 无穷大
+    /// 会把 add_space 撑飞); 画两帧, 断言文字矩形落在视口裁剪矩形内。
+    #[test]
+    fn android_edit_page_not_found_placeholder_stays_within_viewport() {
+        let (mut app, id) = delete_entry_app();
+        app.open_edit_table(id);
+        app.repo.delete_table(id);
+        let c = egui::Context::default();
+        install_fonts(&c);
+        paint_edit(&c, &mut app);
+        let out = paint_edit(&c, &mut app);
+        let not_found = resolve_string("edit_table_not_found");
+        let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(600.0, 2600.0));
+        let rect = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == not_found => {
+                    Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .expect("占位文字应上屏");
+        assert!(
+            rect.min.x.is_finite() && rect.min.y.is_finite(),
+            "占位文字坐标必须有限, 实得 {rect:?}",
+        );
+        assert!(
+            screen.contains_rect(rect),
+            "占位文字必须落在视口内, 实得 {rect:?}, 视口 {screen:?}",
+        );
+    }
 }
 
 #[cfg(test)]
@@ -14908,6 +17250,9 @@ mod app_closeout_edit_toast {
         app.open_edit_table(id);
         app.edit_editor_state.mode =
             sleepy_app::screens::manage::edit_table::TimeSlotEditorMode::Auto;
+        // 节次卡默认收起, 本例要点字段必须先展开才能上屏(EditTableScreen.kt
+        // 节次卡 timeSlotsExpanded, 与折叠态无关的拒收 Toast 行为本身)。
+        app.edit_editor_state.slots_expanded = true;
         let c = egui::Context::default();
         install_fonts(&c);
         paint_edit(&c, &mut app, Vec::new());
@@ -15898,6 +18243,210 @@ mod app_closeout_a11y {
         assert!(
             !labels.iter().any(|l| l == "←"),
             "语义标签必须是 back 文案而非箭头字符(视觉字形不承载读屏)",
+        );
+    }
+
+    /// jw-login-toolbar-only 批: 登录网页宿主还不存在时(打开中或打开
+    /// 失败, `paint_jw_login_toolbar` 对 `jw_login_host` 为 `None` 是
+    /// no-op, 不画工具条)通用返回键必须保留, 否则用户退不出去。
+    #[test]
+    fn jw_login_page_without_host_keeps_generic_back_button() {
+        let mut app = a11y_app();
+        app.push_subpage(Subpage::JwWebViewLogin);
+        assert!(app.jw_login_host.is_none());
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c.enable_accesskit();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let mut out = c.run_ui(a11y_input(), |ui| {
+            app.paint_subpage(ui, Subpage::JwWebViewLogin, &scheme, style);
+        });
+        clear_textures(&mut out);
+        let labels = node_labels(&out);
+        assert!(
+            labels.iter().any(|l| *l == resolve_string("back")),
+            "宿主不存在时登录页仍须有通用返回键, 实际: {labels:?}",
+        );
+    }
+
+    /// 功能错误#1: `jw_login_host` 为 `None` 时(GTK 从未初始化成功,
+    /// 或登录窗已关闭)绝不能再调用任何 `gtk::*` 函数——未初始化的 GTK
+    /// 会在 `gtk::events_pending()` 里 panic(gtk 0.19.0
+    /// auto/functions.rs:244-246、rt.rs:20-27、132-145)。本测试与上一条
+    /// 一样在无宿主、未初始化 GTK 的线程上绘制登录子页, 多画几帧
+    /// (`sync_webview_visibility` 等调用点都会反复触发), 只要不 panic
+    /// 就说明 GTK 推进/定时重绘已经正确收在"宿主存在"分支里。
+    #[test]
+    fn jw_login_page_without_host_never_touches_gtk() {
+        let mut app = a11y_app();
+        app.push_subpage(Subpage::JwWebViewLogin);
+        assert!(app.jw_login_host.is_none());
+        let c = egui::Context::default();
+        install_fonts(&c);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        for _ in 0..3 {
+            let mut out = c.run_ui(a11y_input(), |ui| {
+                app.paint_subpage(ui, Subpage::JwWebViewLogin, &scheme, style);
+            });
+            clear_textures(&mut out);
+        }
+    }
+
+    /// 审查条目 10 测试夹具: 登录子页顶 + 无窗口宿主(复用既有
+    /// `LoginHost::new_without_window`), 供下面三条返回优先级测试共用,
+    /// 不需要真实网页窗口。
+    fn jw_login_app_with_host() -> ShellApp {
+        let mut app = a11y_app();
+        app.push_subpage(Subpage::JwWebViewLogin);
+        let school = sleepy_jw::catalog::School {
+            url: "https://jw.example.edu.cn/".to_string(),
+            ty: Some("neu".to_string()),
+            ..sleepy_jw::catalog::School::default()
+        };
+        let host = sleepy_app::jw_login::host_wiring::LoginHost::new_without_window(
+            school,
+            sleepy_app::jw_login::host_wiring::system_now_millis as fn() -> i64,
+        );
+        app.jw_login_host = Some(host);
+        app
+    }
+
+    /// 审查条目 9: 外部导入(或任何会把别的子页压在登录页上面而不先
+    /// 弹出登录页的流程, 对位 `begin_import_session` 原样 `self.
+    /// subpages.push(Subpage::ImportEntry)`, 不先 `close_subpage()`)
+    /// 覆盖登录页后, 下一次 `close_jw_login_host_if_left_page` 必须
+    /// 把旧宿主收口、把埋在栈里的登录页条目一并清掉, 不能因为"栈里还
+    /// 含登录页"就当成仍在使用——否则真实网页窗口悬在新页面上方,
+    /// 旧抓取继续推进, 解析出 `Parsed` 还会把新流程的字段冲掉。
+    #[test]
+    fn login_host_closes_when_another_subpage_covers_it() {
+        let mut app = jw_login_app_with_host();
+        assert!(app.jw_login_host.is_some());
+        // 对位 begin_import_session(main.rs:1438)的原始手法: 不先弹出
+        // 登录页, 直接把新子页压在它上面。
+        app.subpages.push(Subpage::ImportEntry);
+
+        app.close_jw_login_host_if_left_page();
+
+        assert!(
+            app.jw_login_host.is_none(),
+            "登录页被别的子页压在下面时, 旧宿主必须收口, 不能继续悬着"
+        );
+        assert!(
+            !app.subpages.contains(&Subpage::JwWebViewLogin),
+            "埋在栈里的登录页条目必须一并清掉, 不留死条目"
+        );
+        assert_eq!(
+            app.subpages.last(),
+            Some(&Subpage::ImportEntry),
+            "新子页本身不应受影响, 仍留在栈顶"
+        );
+    }
+
+    /// 审查条目 9 回归锁: 登录页仍是当前栈顶(正常使用中)时,
+    /// `close_jw_login_host_if_left_page` 不应该收口——这是修复前就有
+    /// 的既有行为, 改判据后必须继续成立。
+    #[test]
+    fn login_host_stays_open_while_it_is_the_top_subpage() {
+        let mut app = jw_login_app_with_host();
+        assert_eq!(app.subpages.last(), Some(&Subpage::JwWebViewLogin));
+
+        app.close_jw_login_host_if_left_page();
+
+        assert!(
+            app.jw_login_host.is_some(),
+            "登录页仍是栈顶时不应该收口宿主"
+        );
+        assert_eq!(app.subpages.last(), Some(&Subpage::JwWebViewLogin));
+    }
+
+    /// 审查条目 14: `subpage_title` 的返回值在唯一调用点(main.rs 里的
+    /// 子页标题行)被当成 `resolve_string_locale` 的 key 用——必须真的
+    /// 是一个资源键, 不能是写死的中文字面量(未知键会在任意语言下
+    /// 落回中文, 显示恒为"教务登录")。
+    #[test]
+    fn jw_login_subpage_title_resolves_through_locale_not_fixed_chinese() {
+        use sleepy_app::render::strings::resolve_string_locale;
+        let key = crate::subpage_title(Subpage::JwWebViewLogin);
+        let zh = resolve_string_locale(key, "zh-CN");
+        let en = resolve_string_locale(key, "en");
+        assert_eq!(zh, "教务登录");
+        assert_ne!(
+            zh, en,
+            "登录页标题必须随语言切换, 不能在英文等语言下仍显示中文"
+        );
+    }
+
+    /// 审查条目 10: 登录页自己的弹窗(`jw_login_open_error`)在场时,
+    /// Esc 优先级应先关弹窗、不弹子页, 不影响另一条 ImportEntry 弹窗的
+    /// 判定(对位安卓 :1489-1497 同款 onDismissRequest, 两条弹窗各自
+    /// 独立)。
+    #[test]
+    fn jw_login_open_error_takes_priority_on_back() {
+        let mut app = jw_login_app_with_host();
+        app.jw_login_open_error = Some("打开失败".to_string());
+        assert!(
+            app.dismiss_jw_login_open_error_on_back(),
+            "登录错误弹窗在场时 Esc 应先关弹窗"
+        );
+        assert_eq!(app.jw_login_open_error, None);
+        assert_eq!(
+            app.subpages.last(),
+            Some(&Subpage::JwWebViewLogin),
+            "关弹窗不应弹子页, 登录页仍保留"
+        );
+        assert!(
+            !app.dismiss_jw_login_open_error_on_back(),
+            "没有弹窗时应交下一优先级, 不重复消费"
+        );
+    }
+
+    /// 审查条目 10: 正在编辑网址草稿时, Esc 优先级应先退出编辑态,
+    /// 不往下走取消抓取/网页历史/退出登录任何一步(对位安卓系统返回
+    /// BackHandler :454-457 与工具条返回键 :511 共用的同一行为)。
+    #[test]
+    fn jw_login_editing_url_exits_edit_on_back_without_leaving_page() {
+        let mut app = jw_login_app_with_host();
+        app.jw_login_editing_url = true;
+        assert!(
+            app.exit_jw_login_url_edit_on_back(),
+            "编辑态在场时 Esc 应先退出编辑"
+        );
+        assert!(!app.jw_login_editing_url);
+        assert_eq!(
+            app.subpages.last(),
+            Some(&Subpage::JwWebViewLogin),
+            "退出编辑不应弹子页, 登录页仍保留"
+        );
+        assert!(
+            !app.exit_jw_login_url_edit_on_back(),
+            "已经退出编辑后应交下一优先级, 不重复消费"
+        );
+    }
+
+    /// 审查条目 10: 不在编辑态、没有弹窗时, Esc 应先 `cancelCapture()`
+    /// 再尝试网页历史回退(对位安卓 :508-511)——无真实窗口场景下
+    /// `go_back_in_web_history` 恒为 `false`(没有历史可退), 本方法因此
+    /// 返回 `false` 交最后一级(弹栈退出登录), 但取消抓取这一步必须已经
+    /// 发生, 不能被这条"没有历史可退"的分支漏掉。
+    #[test]
+    fn jw_login_web_history_back_cancels_capture_even_when_no_history() {
+        let mut app = jw_login_app_with_host();
+        app.jw_login_host
+            .as_mut()
+            .unwrap()
+            .request_capture("cap-1", "zh-CN")
+            .expect("no real webview involved");
+        assert!(app.jw_login_host.as_ref().unwrap().is_capturing());
+        assert!(
+            !app.go_back_in_jw_login_web_history_on_esc(),
+            "无真实窗口场景没有网页历史可退, 应交最后一级"
+        );
+        assert!(
+            !app.jw_login_host.as_ref().unwrap().is_capturing(),
+            "即使没有网页历史可退, cancelCapture 也必须已经执行"
         );
     }
 
@@ -18202,5 +20751,244 @@ mod holiday_route_wiring {
             !dropdown_texts.iter().any(|t| t.starts_with("1/4")),
             "下拉候选不得混入真实联网才会拉到的 1/4 等日期(说明测试构建仍在联网); 实得 {dropdown_texts:?}"
         );
+    }
+
+    /// 页面内落一次调休(国庆节 10/1 → 10/11): 展开卡 → 开下拉 → 选候选,
+    /// 与 `table_holiday_edit_writes_only_into_its_own_table` 同一三帧
+    /// 点击写法, 但走 `Subpage::Holiday`(initial_table_id=None), 命中
+    /// `active_table_id` = 全局选中课表, 落到 `refresh_week_display`
+    /// 真正读取的那张表上。
+    fn save_transfer_via_holiday_page(ctx: &egui::Context, app: &mut ShellApp) {
+        let page = Subpage::Holiday;
+        click_subpage_text(ctx, app, page, "国庆节", 0);
+        click_subpage_text(ctx, app, page, "—", 0);
+        let target = chrono::NaiveDate::from_ymd_opt(2026, 10, 11).unwrap();
+        let option_label =
+            sleepy_app::screens::mine::settings::holiday::dropdown_candidates(&[target])[0]
+                .label
+                .clone();
+        click_subpage_text(ctx, app, page, &option_label, 0);
+    }
+
+    // ScheduleViewModel.refreshTransfer 改完调休后重算本周与显示周: 保存
+    // 调休这一帧之前时间已跨到下一周, 未手动选周时显示周应跟着变到今天
+    // 真实所在的周, 不停在打开页面那一刻的旧周。
+    #[test]
+    fn saving_transfer_refreshes_week_display_to_current_time() {
+        let (mut app, a, _b) = two_tables_app();
+        assert_eq!(app.pipeline.selected_table_id(), Some(a));
+        assert_eq!(app.schedule_week, 3, "2026-09-21 是第 3 周");
+        assert!(!app.pipeline.week_selection_manual());
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        // 保存调休前, 时间已跨到第 5 周(2026-10-05)。
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 10, 5)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        save_transfer_via_holiday_page(&ctx, &mut app);
+        assert_eq!(
+            app.pipeline.current_week(),
+            5,
+            "真实周应跟上保存那一刻的当前时间"
+        );
+        assert_eq!(
+            app.schedule_week, 5,
+            "未手动选周时, 保存调休后显示周应随之更新到第 5 周"
+        );
+    }
+
+    // 手动选过周时, 保存调休不应把 selected_week 改回当前真实周。
+    #[test]
+    fn saving_transfer_keeps_manually_selected_week() {
+        let (mut app, a, _b) = two_tables_app();
+        assert_eq!(app.pipeline.selected_table_id(), Some(a));
+        assert!(app.pipeline.change_week(2), "手动切到第 2 周应被接受");
+        assert!(app.pipeline.week_selection_manual());
+        app.schedule_week = app.pipeline.selected_week();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 10, 5)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        save_transfer_via_holiday_page(&ctx, &mut app);
+        assert_eq!(app.pipeline.current_week(), 5, "真实周仍应跟真实时间走");
+        assert_eq!(
+            app.schedule_week, 2,
+            "手动选过周时, 保存调休不应把 selected_week 改回当前真实周"
+        );
+    }
+
+    fn app_with_high_refresh(initial: bool) -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        prefs.set_high_refresh(initial);
+        ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        )
+    }
+
+    /// GeneralSettingsScreen.kt:95 `remember { AppPrefs.isHighRefresh(context) }`:
+    /// 初值须读已落盘偏好, 不是硬编码常量(改前 `general_high_refresh` 恒 false)。
+    #[test]
+    fn general_high_refresh_initial_value_is_read_from_prefs() {
+        let app_off = app_with_high_refresh(false);
+        assert!(!app_off.general_high_refresh);
+        let app_on = app_with_high_refresh(true);
+        assert!(app_on.general_high_refresh);
+    }
+
+    /// GeneralSettingsScreen.kt:101-103 SettingToggleRow.onCheckedChange 双写
+    /// (AppPrefs.setHighRefresh; 桌面无 Activity 刷新率接口, 只落盘偏好)。
+    #[test]
+    fn toggling_high_refresh_switch_persists_to_prefs() {
+        let mut app = app_with_high_refresh(true);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let base_input = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let paint = |app: &mut ShellApp, input: egui::RawInput| {
+            let mut out = ctx.run_ui(input, |ui| {
+                app.paint_mine_route(ui, MineRoute::General, &scheme, style);
+            });
+            out.textures_delta.clear();
+            out
+        };
+        // 两帧占位: egui 的命中测试与开关动画吃上一帧的部件位置。
+        paint(&mut app, base_input());
+        let settled = paint(&mut app, base_input());
+        let track = settled
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.primary
+                        && (r.rect.width() - sleepy_app::render::settings::SWITCH_TRACK_W_DP)
+                            .abs()
+                            < 2.0 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .expect("高刷新开关轨道(选中态 primary 底色)");
+        let pos = track.center();
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..base_input()
+        };
+        paint(&mut app, press);
+        let release = egui::RawInput {
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..base_input()
+        };
+        paint(&mut app, release);
+        assert!(!app.general_high_refresh, "点击后内存态应翻转为关闭");
+        assert!(!app.repo.prefs().is_high_refresh(), "点击后须写穿偏好");
+    }
+}
+
+#[cfg(test)]
+mod week_display_refresh_edge_tests {
+    //! ScheduleScreen.kt:170-179/TodayScreen.kt:69-82,233-246 进页+回前台
+    //! 重算周显示边沿判定, 以及 ShellApp::refresh_week_display 接线。
+
+    use super::*;
+
+    // 从「否」变「是」才算一次; 持续为「是」不重复触发; 从未为真(含真变假)
+    // 也不触发, 留给下一次真正的回前台边沿。
+    #[test]
+    fn week_display_refresh_edge_only_fires_on_false_to_true_transition() {
+        assert!(
+            week_display_refresh_edge(false, true),
+            "失焦/切走→获焦/切入应触发一次"
+        );
+        assert!(
+            !week_display_refresh_edge(true, true),
+            "持续在前台/目标页不应再触发"
+        );
+        assert!(
+            !week_display_refresh_edge(false, false),
+            "持续不在前台/非目标页不应触发"
+        );
+        assert!(
+            !week_display_refresh_edge(true, false),
+            "获焦→失焦本身不触发, 等下一次由否变是的边沿"
+        );
+    }
+
+    #[test]
+    fn tab_wants_week_display_refresh_only_matches_schedule_and_today() {
+        assert!(tab_wants_week_display_refresh(Tab::Schedule));
+        assert!(tab_wants_week_display_refresh(Tab::Today));
+        assert!(!tab_wants_week_display_refresh(Tab::Manage));
+        assert!(!tab_wants_week_display_refresh(Tab::Mine));
+    }
+
+    fn week_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.repo
+            .insert_table(sleepy_core::model::TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                ..sleepy_core::model::TimeTable::default()
+            })
+            .unwrap();
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        app.reload_data();
+        app
+    }
+
+    // ShellApp::refresh_week_display 接线: 用 data_now() 重算后像
+    // reload_data 一样同步 schedule_week/schedule_max_week。
+    #[test]
+    fn shell_refresh_week_display_syncs_schedule_week_field() {
+        let mut app = week_app();
+        assert_eq!(app.schedule_week, 3, "2026-09-21 是 2026-09-07 的第 3 周");
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 28)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        app.refresh_week_display();
+        assert_eq!(app.schedule_week, 4, "跨到下一周未手动选周时应跟着变");
     }
 }

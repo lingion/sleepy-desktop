@@ -841,15 +841,47 @@ pub fn float_scroll_decision(
 
 // ---- dragDimmed(:1314-1317) ----
 
+/// 置灰目标身份(:1314-1317 等价量, 从 CourseFloatState 摘出的值拷贝):
+/// 供渲染侧(SchedulePageEnv)按课程身份比对, 不必透传整份拖拽会话态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DragDimTarget {
+    pub course_id: i64,
+    pub day: i32,
+    pub start_node: i32,
+    pub end_node: i32,
+}
+
+impl DragDimTarget {
+    /// 拖拽中 + 当前周等于起拖周才有置灰目标; 其余(未拖/其它周)None。
+    pub fn from_float_state(state: &CourseFloatState, current_week: i32) -> Option<Self> {
+        if !state.dragging || current_week != state.origin_week {
+            return None;
+        }
+        let course = state.course.as_ref()?;
+        Some(Self {
+            course_id: course.id,
+            day: state.day,
+            start_node: state.origin_start_node,
+            end_node: state.origin_end_node,
+        })
+    }
+
+    /// 同 id/同日/同起止节次才算命中原占位格(:1763 graphicsLayer alpha 的
+    /// 身份判等); 跨周后目标页的周复真实课卡绝不命中。
+    pub fn matches(&self, course: &Course) -> bool {
+        self.course_id == course.id
+            && course.day == self.day
+            && course.start_node == self.start_node
+            && course.start_node + course.step.max(1) - 1 == self.end_node
+    }
+}
+
 /// 置灰只认原占位格: 拖拽中 + 原起拖周 + 同 id/同日/同起止节次。
 /// 跨周后目标页的周复真实课卡绝不置灰。
 pub fn drag_dimmed(state: &CourseFloatState, current_week: i32, course: &Course) -> bool {
-    state.dragging
-        && current_week == state.origin_week
-        && state.course.as_ref().map(|c| c.id) == Some(course.id)
-        && course.day == state.day
-        && course.start_node == state.origin_start_node
-        && course.start_node + course.step.max(1) - 1 == state.origin_end_node
+    DragDimTarget::from_float_state(state, current_week)
+        .map(|target| target.matches(course))
+        .unwrap_or(false)
 }
 
 // ---- 末列浮框(:1492 menuStackedEdge) ----

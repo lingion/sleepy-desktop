@@ -35,7 +35,8 @@ use crate::jw_login::bridge_script::{
     parse_bridge_ipc_message, BridgeIpcMessage, SLEEPY_BRIDGE_INIT_JS,
 };
 use crate::jw_login::config::{
-    should_inject_viewport, DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS, VIEWPORT_REINJECT_DELAY_MS,
+    should_inject_viewport, DESKTOP_USER_AGENT, DESKTOP_VIEWPORT_JS, MOBILE_USER_AGENT,
+    VIEWPORT_REINJECT_DELAY_MS,
 };
 use crate::jw_login::diag_network::DIAG_NETWORK_INSTALL_JS;
 use crate::jw_login::runtime::{
@@ -59,13 +60,22 @@ pub struct LoginShellConfig {
 }
 
 /// WebViewBuilder 的纯装配决策: UA 选择 (基线 :1006-1011: 桌面模式换
-/// Chrome 桌面 UA, 否则平台默认移动语义 UA — wry 默认 UA 由各平台内核决定,
-/// 桌面批不强行伪造 Android UA, 差异进报告)。
+/// Chrome 桌面 UA)。
+///
+/// 审查条目 12: 非桌面模式原先返回 `None`(不覆盖, 交给平台内核默认
+/// UA), 但三端桌面内核(WebView2/WebKitGTK/WKWebView)的默认 UA 都是
+/// 各自平台的桌面浏览器标识, 不会自然长成手机版——按 UA 分流的门户
+/// 因此在"手机版"下仍被当桌面版对待, 即使工具条图标/文案已经切到了
+/// 手机版(`render/jw_login_toolbar.rs` 的显示与这里的实际取值脱节)。
+/// 现在非桌面模式显式返回 `MOBILE_USER_AGENT`, 与安卓"手机版 = 真的
+/// 看起来像手机"同一语义; 默认模式(多数学校 `desktop_ua` 初值为
+/// `false`, 判据见 `config.rs` 模块头 :165 引用)因此也跟着自然获得
+/// 这条手机 UA, 不需要额外改默认值选择逻辑本身。
 pub fn user_agent_for(desktop_ua: bool) -> Option<&'static str> {
     if desktop_ua {
         Some(DESKTOP_USER_AGENT)
     } else {
-        None
+        Some(MOBILE_USER_AGENT)
     }
 }
 
@@ -340,6 +350,20 @@ pub enum LoginShellEvent {
     SgInteractionAcknowledged(String),
 }
 
+/// clippy 参数数量上限收口: `open_login_webview`/`rebuild_login_webview`
+/// 原来各自把"这个 context 是否已挂过 sleepy-sep 协议"
+/// (`&mut bool`)与"协议处理器现读的当前标识"(`Arc<Mutex<Option<String>>>`)
+/// 当成两个独立形参, `rebuild_login_webview` 因此累计到 14 个参数,
+/// 超出仓库 `clippy.toml` 的 `too-many-arguments-threshold = 13`。这两
+/// 个字段本就是同一件事(sleepy-sep 协议的注册态)的两面, 合并成一个
+/// 小结构体按值传递, 调用方原样构造、被调方原样解构字段, 不改变任何
+/// 判定逻辑或字段本身的语义(字段文档见 `host_wiring.rs` 的
+/// `LoginHost::sep_protocol_registered`/`sep_current_identifier`)。
+pub struct SepProtocolState<'a> {
+    pub registered: &'a mut bool,
+    pub current_identifier: Arc<Mutex<Option<String>>>,
+}
+
 /// wry 登录窗装配 + 创建。**唯一窗口创建点; 测试禁调用** (本机固件 panic,
 /// CI desktop-2 矩阵冒烟)。WebContext 由调用方持有并跨重建复用 —
 /// CookieManager 全局共享语义的对位 (基线 :553,971-972)。
@@ -358,6 +382,7 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     sep_jar: Arc<Mutex<dyn crate::jw_login::cookies::CookieJar + Send>>,
     navigation: Arc<Mutex<NavigationUrlState>>,
     generation: Arc<AtomicU32>,
+    sep_protocol: SepProtocolState<'_>,
 ) -> wry::Result<WebView> {
     // SEP XRW 装配门 (基线 JwWebViewClientBuilder.kt:82,90):
     // school.url.contains("ucas.ac.cn") 才挂剥离处理器; 初始 SEP URL 改写
@@ -477,11 +502,56 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     if let Some(ua) = user_agent_for(config.desktop_ua) {
         builder = builder.with_user_agent(ua);
     }
-    if let Some(transport) = sep_transport {
+    if sep_enabled {
+        // 功能错误#4: 当前标识(UA)不论这次要不要重新挂协议都要更新,
+        // 否则已经注册好的处理器会一直用上一次捕获的旧 UA——UA 会随
+        // `toggle_desktop_ua` 变化。这一步两个平台都要做: Linux 协议
+        // 跟着 `context` 存续、不一定每次重建都重新挂, 更依赖这个共享
+        // 单元格带来最新值; Windows 每次重建都重新挂, 但挂的时间点在
+        // `builder.build()` 之前, 这里先写好共享单元格同样能保证新
+        // 处理器拿到最新 UA, 两个平台写法统一, 不必分支。
         let ua = user_agent_for(config.desktop_ua).map(str::to_string);
-        builder = attach_sep_protocol(builder, sep_jar, Arc::new(transport), ua);
+        if let Ok(mut slot) = sep_protocol.current_identifier.lock() {
+            *slot = ua;
+        }
+        // Linux WebKitGTK 的自定义协议注册在 `WebContext` 上, 同一个
+        // `context` 第二次调用会返回 `DuplicateCustomProtocol`(wry
+        // 0.58.2 webkitgtk/web_context.rs:130-134、lib.rs:1152-1157)。
+        // 这个 context 已经注册过就跳过, 不重复调用; 第一次(或者换了
+        // 一个全新 context)才真的挂。
+        //
+        // 这条"同一注册只挂一次"的约束只在 Linux 成立: WebKitGTK 把
+        // 自定义协议注册在 `WebContext` 上(wry 0.58.2 webkitgtk/mod.rs:
+        // 384-385、web_context.rs:130), `toggle_desktop_ua` 重建复用同一个
+        // `context` 时, 第二次挂同一个协议名会报
+        // `DuplicateCustomProtocol`。Windows 的 WebView2 后端把协议表挂在
+        // 每次 `WebViewBuilder::build` 产出的网页窗口自身上, 不经过
+        // `WebContext`(webview2/mod.rs:531-536、1055、1082, 协议表取自
+        // 本次 builder 的 attributes), 重建出的新窗口是一个全新的注册面,
+        // 跳过注册就会让新窗口完全没有 `sleepy-sep` 处理器。`cfg!(target_os
+        // = "linux")` 传给 `protocol_shared_with_context` 把这条平台差异
+        // 显式标出来, 不再靠函数名暗示"只注册一次"这个只在 Linux 成立的
+        // 前提。
+        if should_register_sep_protocol(
+            sep_enabled,
+            *sep_protocol.registered,
+            cfg!(target_os = "linux"),
+        ) {
+            if let Some(transport) = sep_transport {
+                builder = attach_sep_protocol(
+                    builder,
+                    sep_jar,
+                    Arc::new(transport),
+                    sep_protocol.current_identifier,
+                );
+                *sep_protocol.registered = true;
+            }
+        }
     }
-    builder.build_as_child(parent)
+    // fix/jw-login-webview: 建窗先隐藏, `LoginHost` 第一次下发真实区域
+    // (`set_bounds`)并确认后才显示, 避免 wry 默认 200x200 边界先在左上角
+    // 闪现一下。
+    builder.with_visible(false).build_as_child(parent)
 }
 
 /// UA 切换生产入口 (测试禁调用 — 重建闭包创建真实 WebView):
@@ -504,6 +574,7 @@ pub fn rebuild_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
     navigation: Arc<Mutex<NavigationUrlState>>,
     generation: Arc<AtomicU32>,
     old_webview: &WebView,
+    sep_protocol: SepProtocolState<'_>,
 ) -> wry::Result<UaRebuild<WebView>> {
     // I3: 先消费 lastUrl 再转移 (闭包经 config.url 传给 with_url)。
     if let Ok(nav) = navigation.lock() {
@@ -523,6 +594,10 @@ pub fn rebuild_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
             sep_jar.clone(),
             navigation.clone(),
             generation.clone(),
+            SepProtocolState {
+                registered: sep_protocol.registered,
+                current_identifier: sep_protocol.current_identifier.clone(),
+            },
         )
     });
     Ok(UaRebuild {
@@ -565,4 +640,78 @@ pub fn cookie_header_from_webview(webview: &WebView, url: &str) -> wry::Result<O
             .collect::<Vec<_>>()
             .join("; "),
     ))
+}
+
+/// 功能错误#4 抽出的纯决策, 供 `open_login_webview` 消费。"已注册过就
+/// 跳过"这条约束本身是平台相关的, 不是两个平台共有的规则:
+///
+/// - Linux WebKitGTK 把自定义协议注册在 `WebContext` 上(wry 0.58.2
+///   webkitgtk/mod.rs:384-385、web_context.rs:130), 同一个 `context` 第二次
+///   调用 `with_asynchronous_custom_protocol` 会返回
+///   `DuplicateCustomProtocol`(web_context.rs:130-134、lib.rs:1152-1157)。
+///   `toggle_desktop_ua` 重建复用同一个 `context`, 所以这个 context 已经
+///   注册过就必须跳过, 不能重复调用。
+/// - Windows WebView2 把协议表挂在每次 `WebViewBuilder::build` 产出的
+///   网页窗口自身上, 不经过 `WebContext`(webview2/mod.rs:531-536、1055、
+///   1082, 协议表取自本次 builder 的 attributes)。重建出的新窗口是一个
+///   全新的注册面, 跳过注册会让新窗口完全没有 `sleepy-sep` 处理器, 必须
+///   每次重建都重新调用 `attach_sep_protocol`。
+///
+/// `protocol_shared_with_context` 由调用方传入(生产面传
+/// `cfg!(target_os = "linux")`), 显式标出"这次注册是否跟着 context 走,
+/// 还是跟着单个网页窗口走"——只有共享 context 且已经注册过才跳过;
+/// 不共享时, 不论是否注册过都该再注册一次。抽成纯函数、取值直接传参
+/// 是为了不建真实窗口、不依赖运行平台也能把"启用/未启用 ×
+/// 共享/不共享 × 已注册/未注册"八种组合穷举测到。
+fn should_register_sep_protocol(
+    sep_enabled: bool,
+    already_registered: bool,
+    protocol_shared_with_context: bool,
+) -> bool {
+    sep_enabled && !(protocol_shared_with_context && already_registered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 功能错误#4: 第一次遇到需要 SEP 协议的页面(这个 context 还没
+    /// 挂过)应该真的注册——不论协议是否随 context 共享, 还没注册过
+    /// 就该注册。
+    #[test]
+    fn should_register_sep_protocol_registers_first_time() {
+        assert!(should_register_sep_protocol(true, false, true));
+        assert!(should_register_sep_protocol(true, false, false));
+    }
+
+    /// 功能错误#4(Linux): 协议随 context 共享(WebKitGTK, 传
+    /// `protocol_shared_with_context = true`)且这个 context 已经挂过
+    /// 一次之后, 即使后续重建(切换标识/UA)仍然命中 SEP 门, 也不能
+    /// 再调用一次 `attach_sep_protocol`——否则就是修复前的
+    /// `DuplicateCustomProtocol`。
+    #[test]
+    fn should_register_sep_protocol_skips_when_shared_and_already_registered() {
+        assert!(!should_register_sep_protocol(true, true, true));
+    }
+
+    /// Windows 重建修复: 协议不随 context 共享(WebView2, 传
+    /// `protocol_shared_with_context = false`)时, 即使上一个网页窗口
+    /// 已经注册过, 重建出的新窗口是全新的注册面, 仍然必须再注册一次
+    /// ——否则新窗口里的 `sleepy-sep` 请求没有处理器, 对应修复前
+    /// Windows 切换标识后白屏/请求落空的缺陷。
+    #[test]
+    fn should_register_sep_protocol_registers_again_when_not_shared() {
+        assert!(should_register_sep_protocol(true, true, false));
+    }
+
+    /// 不是 SEP 学校时无论是否注册过、是否共享 context, 都不该触发
+    /// (本来就不会构造 `transport`, 这里只确认守卫本身不会被绕过去
+    /// 误触发)。
+    #[test]
+    fn should_register_sep_protocol_never_fires_when_not_sep_enabled() {
+        assert!(!should_register_sep_protocol(false, false, false));
+        assert!(!should_register_sep_protocol(false, false, true));
+        assert!(!should_register_sep_protocol(false, true, false));
+        assert!(!should_register_sep_protocol(false, true, true));
+    }
 }

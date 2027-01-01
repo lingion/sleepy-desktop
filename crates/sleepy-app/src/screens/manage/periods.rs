@@ -12,6 +12,7 @@ use sleepy_core::time_table::{
     TimeSlotRow, DEFAULT_TIME_JSON,
 };
 use sleepy_jw::pipeline::import_policy::{is_table_name_taken, suggest_unique_name};
+use sleepy_jw::pipeline::preview::ScheduleImportStore;
 use sleepy_jw::pipeline::smart_config::SmartPeriodConfig;
 
 use crate::screens::manage::edit_table::encode_matching_smart_period_config;
@@ -85,6 +86,59 @@ pub fn confirmed_period_copy_name(raw: &str, source: &PeriodTable) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// 复制命名弹窗会话态(PeriodTablesScreen.kt:228-250 `copyTarget`/`copyName`
+/// 对位; 编辑页同款弹窗复用 `PeriodEditState.show_copy_dialog`/`copy_name`
+/// 字段, 不需要本结构体)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeriodCopyDialog {
+    pub source_id: i64,
+    pub name: String,
+}
+
+/// 列表页点复制图标开弹窗(:228-233): 预填名用既有
+/// `suggest_period_copy_name`(源名参与全局唯一顺延); 源不存在时不开弹窗。
+pub fn open_period_copy_dialog(
+    tables: &[TimeTable],
+    periods: &[PeriodTable],
+    source_id: i64,
+) -> Option<PeriodCopyDialog> {
+    let source = periods.iter().find(|p| p.id == source_id)?;
+    let name = suggest_period_copy_name(source, tables, periods)?;
+    Some(PeriodCopyDialog { source_id, name })
+}
+
+/// copyPeriodTableAs(ScheduleViewModel:604-613) 对位。落库前用仓库当下
+/// 最新列表再查一次撞名(kt 原注: "the repository rechecks names if lists
+/// changed while the form was open"), 不信任弹窗打开时的旧快照。内容与源表
+/// 相同(nodes_per_day/time_json/smart_config_json/combo_schedule_json 原样
+/// 带过去), 只有 name/id/created_at/updated_at 换新。
+/// Ok(None) = 源不存在或撞名(安卓 -1/-2 失败码)。
+pub fn confirm_period_copy<S: ScheduleImportStore>(
+    store: &mut S,
+    source_id: i64,
+    raw_name: &str,
+) -> Result<Option<i64>, String> {
+    let Some(source) = store.get_period(source_id) else {
+        return Ok(None);
+    };
+    let tables = store.get_all_tables();
+    let periods = store.get_all_period_tables();
+    let final_name = match check_period_copy_name(raw_name, &tables, &periods, &source) {
+        PeriodCopyCheck::NameTaken => return Ok(None),
+        PeriodCopyCheck::Ready(name) => name,
+    };
+    let now = store.now_millis();
+    let copied = PeriodTable {
+        id: 0,
+        name: final_name,
+        created_at: now,
+        updated_at: now,
+        ..source
+    };
+    let new_id = store.insert_period_table(copied)?;
+    Ok(Some(new_id))
 }
 
 /// 保存预览范围(PeriodTableEditScreen:319-326): 全库课程按绑定表过滤,

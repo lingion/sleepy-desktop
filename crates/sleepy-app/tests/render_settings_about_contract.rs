@@ -28,6 +28,7 @@ fn frame_w(ctx: &Context, update: Option<&str>, pane_w: f32) -> Vec<ClippedShape
     let mut ui_state = AboutUpdateUi {
         update_version: update.map(str::to_string),
         update_check_enabled: true,
+        checking: false,
     };
     let scheme = light_scheme();
     let mut output = ctx.run_ui(input, |ui| {

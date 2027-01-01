@@ -11,6 +11,12 @@ use sleepy_app::theme::palette::light_scheme;
 use sleepy_core::model::Course;
 use sleepy_core::prefs::store::UiStyle;
 
+/// 批次固定"今天", 仅影响开始日期弹窗的"今天"描边, 与
+/// render/date_time_pickers.rs 模块文档所述金像夹具基准同值。
+fn edit_table_today() -> chrono::NaiveDate {
+    chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap()
+}
+
 #[test]
 fn group_title_falls_back_to_detail_title_only_when_blank() {
     // CourseListScreen.kt:105 group.name.ifBlank { course_detail_title }。
@@ -96,7 +102,9 @@ fn edit_form_node_column_paints_readonly_baseline_label_not_dead_textedit() {
     // 基线 TimeSlotEditor.kt:455 courseNodeLabel = course_node_format(index+1)
     // 是只读 Text; 死绑定 TextEdit(row.node.to_string() 临时值) 删除。
     use egui::{Context, RawInput, Shape};
-    use sleepy_app::screens::manage::edit_table::{EditTableForm, SchedulePolicy};
+    use sleepy_app::screens::manage::edit_table::{
+        EditTableForm, SchedulePolicy, TimeSlotEditorUiState,
+    };
     use sleepy_app::theme::fonts::install_fonts;
     use sleepy_app::theme::palette::light_scheme;
     let ctx = Context::default();
@@ -127,12 +135,22 @@ fn edit_form_node_column_paints_readonly_baseline_label_not_dead_textedit() {
                     baseline_time_json: String::new(),
                     baseline_config_json: String::new(),
                 };
-                sleepy_app::render::manage::show_edit_table_form(
+                let mut editor = TimeSlotEditorUiState {
+                    slots_expanded: true,
+                    ..Default::default()
+                };
+                sleepy_app::render::manage::show_edit_table_form_with_editor(
                     ui,
                     &scheme,
                     &mut form,
                     SchedulePolicy::None,
                     false,
+                    false,
+                    None,
+                    &mut editor,
+                    &[],
+                    None,
+                    edit_table_today(),
                 );
             });
     });
@@ -148,5 +166,570 @@ fn edit_form_node_column_paints_readonly_baseline_label_not_dead_textedit() {
     assert!(
         texts.iter().any(|t| t == "第1节"),
         "节次列应画基线只读标签: {texts:?}"
+    );
+}
+
+/// 节次卡默认收起(进页重建): 看不到节次只读标签; 点表头后展开, 能看到。
+#[test]
+fn edit_table_slots_card_collapsed_by_default_then_expands_on_header_click() {
+    use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+    use sleepy_app::screens::manage::edit_table::{
+        EditTableForm, SchedulePolicy, TimeSlotEditorUiState,
+    };
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+
+    fn base_input() -> RawInput {
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn frame(
+        c: &Context,
+        input: RawInput,
+        form: &mut EditTableForm,
+        editor: &mut TimeSlotEditorUiState,
+    ) -> egui::FullOutput {
+        let scheme = light_scheme();
+        let mut out = c.run_ui(input, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    sleepy_app::render::manage::show_edit_table_form_with_editor(
+                        ui,
+                        &scheme,
+                        form,
+                        SchedulePolicy::None,
+                        false,
+                        false,
+                        None,
+                        editor,
+                        &[],
+                        None,
+                        edit_table_today(),
+                    );
+                });
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn has_text(out: &egui::FullOutput, text: &str) -> bool {
+        out.shapes
+            .iter()
+            .any(|cl| matches!(&cl.shape, Shape::Text(t) if t.galley.job.text == text))
+    }
+
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let mut form = EditTableForm {
+        name: "大三上".to_owned(),
+        start_date: "2026-09-07".to_owned(),
+        max_week_text: "20".to_owned(),
+        rows: vec![sleepy_core::time_table::TimeSlotRow {
+            node: 1,
+            start: "08:00".to_owned(),
+            end: "08:45".to_owned(),
+            edge_class: None,
+        }],
+        stored_config: None,
+        baseline_time_json: String::new(),
+        baseline_config_json: String::new(),
+    };
+    let mut editor = TimeSlotEditorUiState::default();
+    let base = base_input();
+    frame(&ctx, base.clone(), &mut form, &mut editor);
+    let collapsed = frame(&ctx, base.clone(), &mut form, &mut editor);
+    assert!(
+        !has_text(&collapsed, "第1节"),
+        "默认收起不应看到节次只读标签"
+    );
+    let title_pos = collapsed
+        .shapes
+        .iter()
+        .find_map(|cl| match &cl.shape {
+            Shape::Text(t) if t.galley.job.text == "作息表" => {
+                Some(t.pos + t.galley.size() / 2.0)
+            }
+            _ => None,
+        })
+        .expect("节次卡表头应画标题「作息表」");
+    let press = RawInput {
+        events: vec![
+            Event::PointerMoved(title_pos),
+            Event::PointerButton {
+                pos: title_pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ],
+        ..base.clone()
+    };
+    frame(&ctx, press, &mut form, &mut editor);
+    let release = RawInput {
+        events: vec![Event::PointerButton {
+            pos: title_pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
+        ..base
+    };
+    frame(&ctx, release, &mut form, &mut editor);
+    assert!(editor.slots_expanded, "点表头应切到展开态");
+    let expanded = frame(&ctx, base_input(), &mut form, &mut editor);
+    assert!(has_text(&expanded, "第1节"), "展开后应看到节次只读标签");
+}
+
+/// 保存按钮在删除按钮上方(EditTableScreen.kt :506-535 顺序), 且文案是
+/// 「保存课表设置」。
+#[test]
+fn edit_table_save_button_above_delete_button_with_correct_label() {
+    use egui::{Context, RawInput, Shape};
+    use sleepy_app::screens::manage::edit_table::{EditTableForm, SchedulePolicy};
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let input = RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(600.0, 1400.0),
+        )),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| {
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let mut form = EditTableForm {
+                    name: "大三上".to_owned(),
+                    start_date: "2026-09-07".to_owned(),
+                    max_week_text: "20".to_owned(),
+                    rows: Vec::new(),
+                    stored_config: None,
+                    baseline_time_json: String::new(),
+                    baseline_config_json: String::new(),
+                };
+                sleepy_app::render::manage::show_edit_table_form(
+                    ui,
+                    &scheme,
+                    &mut form,
+                    SchedulePolicy::None,
+                    true,
+                );
+            });
+    });
+    output.textures_delta.clear();
+    let save_text = sleepy_app::render::strings::resolve_string("edit_table_save");
+    assert_eq!(
+        "保存课表设置", save_text,
+        "保存按钮文案应是「保存课表设置」"
+    );
+    let save_y = output
+        .shapes
+        .iter()
+        .find_map(|cl| match &cl.shape {
+            Shape::Text(t) if t.galley.job.text == save_text => Some(t.pos.y),
+            _ => None,
+        })
+        .expect("保存按钮应上屏");
+    let delete_y = output
+        .shapes
+        .iter()
+        .find_map(|cl| match &cl.shape {
+            Shape::Text(t) if t.galley.job.text == "删除课表" => Some(t.pos.y),
+            _ => None,
+        })
+        .expect("删除按钮应上屏");
+    assert!(save_y < delete_y, "保存按钮应排在删除按钮上方");
+}
+
+/// 待执行提示条窄宽度(360): 按钮文字完整落在卡片内, 不与说明文字重叠;
+/// 点按钮得到 ModifyPolicy(点击前先空画两帧)。
+#[test]
+fn pending_policy_banner_modify_button_fits_card_at_narrow_width() {
+    use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+    use sleepy_app::render::manage::EditTableAction;
+    use sleepy_app::screens::manage::edit_table::{
+        EditTableForm, SchedulePolicy, TimeSlotEditorUiState,
+    };
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+
+    const SCREEN_W: f32 = 360.0;
+    // 页面外边距16 + 提示条卡内边距16, 两侧各一次 = 卡内容右边界。
+    const CARD_RIGHT_EDGE: f32 = SCREEN_W - 16.0 - 16.0;
+
+    fn base_input() -> RawInput {
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(SCREEN_W, 900.0),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn frame(
+        c: &Context,
+        input: RawInput,
+        form: &mut EditTableForm,
+        editor: &mut TimeSlotEditorUiState,
+    ) -> (egui::FullOutput, Option<EditTableAction>) {
+        let scheme = light_scheme();
+        let mut action = None;
+        let mut out = c.run_ui(input, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    action = sleepy_app::render::manage::show_edit_table_form_with_editor(
+                        ui,
+                        &scheme,
+                        form,
+                        SchedulePolicy::DetachCopy,
+                        true,
+                        false,
+                        None,
+                        editor,
+                        &[],
+                        None,
+                        edit_table_today(),
+                    );
+                });
+        });
+        out.textures_delta.clear();
+        (out, action)
+    }
+
+    fn find_text_rect(out: &egui::FullOutput, text: &str) -> egui::Rect {
+        out.shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                Shape::Text(t) if t.galley.job.text == text => {
+                    Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("应画出文本 {text}"))
+    }
+
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let mut form = EditTableForm {
+        name: "大三上".to_owned(),
+        start_date: "2026-09-07".to_owned(),
+        max_week_text: "20".to_owned(),
+        rows: Vec::new(),
+        stored_config: None,
+        baseline_time_json: String::new(),
+        baseline_config_json: String::new(),
+    };
+    let mut editor = TimeSlotEditorUiState::default();
+    let base = base_input();
+    // 点击前先空画两帧。
+    frame(&ctx, base.clone(), &mut form, &mut editor);
+    let (laid_out, _) = frame(&ctx, base.clone(), &mut form, &mut editor);
+
+    let button_rect = find_text_rect(&laid_out, "修改");
+    let banner_text = "待执行：只改本课表作息 · 再次保存后生效";
+    let text_rect = find_text_rect(&laid_out, banner_text);
+    assert!(
+        button_rect.max.x <= CARD_RIGHT_EDGE + 0.5,
+        "按钮文字必须完整落在卡片右边界之内, 实得 {button_rect:?}, 卡右边界 {CARD_RIGHT_EDGE}",
+    );
+    assert!(
+        !button_rect.intersects(text_rect),
+        "按钮矩形不得与说明文字矩形重叠: 按钮 {button_rect:?}, 文字 {text_rect:?}",
+    );
+
+    let pos = button_rect.center();
+    let press = RawInput {
+        events: vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ],
+        ..base.clone()
+    };
+    frame(&ctx, press, &mut form, &mut editor);
+    let release = RawInput {
+        events: vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
+        ..base
+    };
+    let (_, action) = frame(&ctx, release, &mut form, &mut editor);
+    assert_eq!(Some(EditTableAction::ModifyPolicy), action);
+}
+
+/// 开始日期行: 点日历图标弹日期弹窗(整宽遮罩), 选一天点确定写回
+/// `form.start_date`; 点取消不改值(DateTimePickers.kt `DatePickerField`
+/// 对照)。弹窗第一帧只量尺寸, 点击前先空画至少两帧。
+#[test]
+fn start_date_calendar_dialog_confirms_selected_day() {
+    use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+    use sleepy_app::screens::manage::edit_table::{
+        EditTableForm, SchedulePolicy, TimeSlotEditorUiState,
+    };
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+
+    fn base_input() -> RawInput {
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn frame(
+        c: &Context,
+        input: RawInput,
+        form: &mut EditTableForm,
+        editor: &mut TimeSlotEditorUiState,
+    ) -> egui::FullOutput {
+        let scheme = light_scheme();
+        let mut out = c.run_ui(input, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    sleepy_app::render::manage::show_edit_table_form_with_editor(
+                        ui,
+                        &scheme,
+                        form,
+                        SchedulePolicy::None,
+                        false,
+                        false,
+                        None,
+                        editor,
+                        &[],
+                        None,
+                        edit_table_today(),
+                    );
+                });
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn find_text_rect(out: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
+        out.shapes.iter().find_map(|cl| match &cl.shape {
+            Shape::Text(t) if t.galley.job.text == text => {
+                Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+            }
+            _ => None,
+        })
+    }
+
+    fn click_release(
+        c: &Context,
+        form: &mut EditTableForm,
+        editor: &mut TimeSlotEditorUiState,
+        pos: egui::Pos2,
+    ) -> egui::FullOutput {
+        let base = base_input();
+        let press = RawInput {
+            events: vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::default(),
+                },
+            ],
+            ..base.clone()
+        };
+        frame(c, press, form, editor);
+        let release = RawInput {
+            events: vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            }],
+            ..base
+        };
+        frame(c, release, form, editor)
+    }
+
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let mut form = EditTableForm {
+        name: "大三上".to_owned(),
+        start_date: "2026-09-07".to_owned(),
+        max_week_text: "20".to_owned(),
+        rows: Vec::new(),
+        stored_config: None,
+        baseline_time_json: String::new(),
+        baseline_config_json: String::new(),
+    };
+    let mut editor = TimeSlotEditorUiState::default();
+    let base = base_input();
+    // 点击前先空画两帧。
+    frame(&ctx, base.clone(), &mut form, &mut editor);
+    let laid_out = frame(&ctx, base.clone(), &mut form, &mut editor);
+
+    // 开始日期标签浮到框内上部(值非空恒浮动), 图标按钮紧随框右侧(4dp 间距
+    // + 48dp 触控目标), 框右边界 = 页右边界(卡内边距 16 已在框宽折算里扣除)。
+    let label_rect = find_text_rect(&laid_out, "学期开始日期").expect("开始日期标签应上屏");
+    let icon_center = egui::pos2(600.0 - 16.0 - 16.0 - 24.0, label_rect.top() + 20.0);
+
+    let opened = click_release(&ctx, &mut form, &mut editor, icon_center);
+    // 弹窗首帧只量尺寸, 再空画两帧让布局稳定。
+    frame(&ctx, base.clone(), &mut form, &mut editor);
+    let settled = frame(&ctx, base.clone(), &mut form, &mut editor);
+    let _ = opened;
+    // 用 21 号格: 表单 max_week_text 也是 "20", 避免 find_text_rect 命中
+    // 弹窗后面的总周数输入框导致点击落在遮罩上把弹窗关掉。
+    let day_rect = find_text_rect(&settled, "21").expect("日历弹窗应画出 21 号格");
+    click_release(&ctx, &mut form, &mut editor, day_rect.center());
+
+    let ok_label = sleepy_app::render::strings::resolve_string("ok");
+    let after_pick = frame(&ctx, base.clone(), &mut form, &mut editor);
+    let confirm_rect = find_text_rect(&after_pick, &ok_label).expect("弹窗应画出确定按钮");
+    click_release(&ctx, &mut form, &mut editor, confirm_rect.center());
+
+    assert_eq!(
+        "2026-09-21", form.start_date,
+        "确认后应写回选中的 2026-09-21"
+    );
+
+    // 取消: 重开弹窗, 点取消不改值。
+    frame(&ctx, base.clone(), &mut form, &mut editor);
+    let reopened_label = find_text_rect(
+        &frame(&ctx, base.clone(), &mut form, &mut editor),
+        "学期开始日期",
+    )
+    .expect("开始日期标签应上屏");
+    let icon_center2 = egui::pos2(600.0 - 16.0 - 16.0 - 24.0, reopened_label.top() + 20.0);
+    click_release(&ctx, &mut form, &mut editor, icon_center2);
+    frame(&ctx, base.clone(), &mut form, &mut editor);
+    let settled2 = frame(&ctx, base.clone(), &mut form, &mut editor);
+    let _ = settled2;
+    let cancel_label = sleepy_app::render::strings::resolve_string("cancel");
+    let after_open2 = frame(&ctx, base.clone(), &mut form, &mut editor);
+    let cancel_rect = find_text_rect(&after_open2, &cancel_label).expect("弹窗应画出取消按钮");
+    click_release(&ctx, &mut form, &mut editor, cancel_rect.center());
+    assert_eq!("2026-09-21", form.start_date, "取消不应改动已确认的值");
+}
+
+/// 错误态分流(EditTableScreen.kt 保存校验分支): 周数错误只高亮周数框,
+/// 其余任意错误只高亮日期框, 课表名框恒不出错——用 filled_text_field
+/// 出错色(scheme.error)上屏与否间接验证(出错态标签/supporting 文案走
+/// error 色, 本测试借标签文字颜色断言)。
+#[test]
+fn edit_table_error_highlights_only_matching_field() {
+    use egui::{Context, RawInput, Shape};
+    use sleepy_app::screens::manage::edit_table::{
+        EditTableForm, SchedulePolicy, TimeSlotEditorUiState,
+    };
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+
+    fn label_color(out: &egui::FullOutput, text: &str) -> Option<egui::Color32> {
+        out.shapes.iter().find_map(|cl| match &cl.shape {
+            Shape::Text(t) if t.galley.job.text == text => t
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color),
+            _ => None,
+        })
+    }
+
+    fn paint(error: Option<&str>) -> egui::FullOutput {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let scheme = light_scheme();
+        let mut form = EditTableForm {
+            name: "大三上".to_owned(),
+            start_date: "2026-09-07".to_owned(),
+            max_week_text: "20".to_owned(),
+            rows: Vec::new(),
+            stored_config: None,
+            baseline_time_json: String::new(),
+            baseline_config_json: String::new(),
+        };
+        let mut editor = TimeSlotEditorUiState::default();
+        let input = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    sleepy_app::render::manage::show_edit_table_form_with_editor(
+                        ui,
+                        &scheme,
+                        &mut form,
+                        SchedulePolicy::None,
+                        false,
+                        false,
+                        error,
+                        &mut editor,
+                        &[],
+                        None,
+                        edit_table_today(),
+                    );
+                });
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    let scheme = light_scheme();
+    let week_count_error = sleepy_app::render::strings::resolve_string("edit_table_max_week_error");
+    let other_error = sleepy_app::render::strings::resolve_string("edit_table_validation_error");
+
+    let week_err_out = paint(Some(&week_count_error));
+    assert_eq!(
+        Some(scheme.error),
+        label_color(&week_err_out, "总周数"),
+        "周数错误应高亮周数框标签"
+    );
+    assert_ne!(
+        Some(scheme.error),
+        label_color(&week_err_out, "学期开始日期"),
+        "周数错误不应高亮日期框标签"
+    );
+
+    let other_err_out = paint(Some(&other_error));
+    assert_eq!(
+        Some(scheme.error),
+        label_color(&other_err_out, "学期开始日期"),
+        "其余错误应高亮日期框标签"
+    );
+    assert_ne!(
+        Some(scheme.error),
+        label_color(&other_err_out, "总周数"),
+        "其余错误不应高亮周数框标签"
+    );
+    assert_ne!(
+        Some(scheme.error),
+        label_color(&other_err_out, "课表名称"),
+        "课表名框恒不出错"
     );
 }

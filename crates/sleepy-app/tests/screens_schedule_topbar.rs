@@ -10,12 +10,14 @@
 //! - core-6 UndoManager 未落地: 本层只定义只读 ScheduleUndoSource 接缝
 //!   (has_undo/has_redo 快照), 严禁第二份撤销栈实现。
 
+use sleepy_app::render::strings::{resolve_string, set_ui_locale};
 use sleepy_app::screens::schedule::topbar::{
     action_size_dp, beyond_viewport_page_count, change_week, clamp_selected_week,
-    decide_toolbar_layout, float_week_effect_decision, grouped_label_width, history_present,
-    side_width_dp, toolbar_action_x, toolbar_available_width, toolbar_center_x, toolbar_fit_scale,
-    toolbar_required_width, toolbar_width_budget, week_description, week_full_label,
-    week_label_click, week_number_label, week_target_page, week_visible_label,
+    decide_toolbar_layout, float_week_effect_decision, grouped_label_width,
+    history_capsule_interactive, history_present, side_width_dp, toolbar_action_x,
+    toolbar_available_width, toolbar_center_x, toolbar_fit_scale, toolbar_required_width,
+    toolbar_width_budget, week_description, week_full_label, week_label_click,
+    week_label_max_width, week_number_label, week_target_page, week_visible_label,
     FloatWeekEffectDecision, FloatWeekEffectInput, ScheduleUndoSource, SemesterStatus,
     ToolbarLayoutInput, ToolbarSideDensity, ToolbarSideWidths, ToolbarWidthBudget, ViewMode,
     WeekControlDensity, WeekLabelClick, TOOLBAR_MARGIN_LADDER, TOOLBAR_SCALE_LADDER,
@@ -329,6 +331,75 @@ fn full_and_grouped_week_labels() {
     assert_eq!("2", week_visible_label(WeekControlDensity::Grouped, 2));
 }
 
+/// ScheduleScreen.kt:678-679: weekLabel 走 stringResource(schedule_current_week),
+/// 随界面语言切换; 覆盖安卓五语言资源目录(zh/en/es/ja/zh-TW)。切换后必须复位
+/// 默认 zh-CN, 不污染其它用例(线程本地, 但同线程内顺序执行的用例仍需手动复位)。
+#[test]
+fn week_full_label_follows_ui_locale_across_five_languages() {
+    let cases: &[(&str, &str)] = &[
+        ("zh-CN", "第 3 周"),
+        ("en", "Week 3"),
+        ("es", "Semana 3"),
+        ("ja", "第 3 週"),
+        ("zh-TW", "第 3 週"),
+    ];
+    for (locale, expected) in cases {
+        set_ui_locale(locale);
+        assert_eq!(
+            *expected,
+            week_full_label(3),
+            "locale {locale} 下 week_full_label 文案不匹配"
+        );
+        assert_eq!(
+            *expected,
+            week_visible_label(WeekControlDensity::Full, 3),
+            "locale {locale} 下 week_visible_label(Full) 文案不匹配"
+        );
+        assert_eq!(
+            *expected,
+            week_description(SemesterStatus::InRange, 3, None),
+            "locale {locale} 下 week_description 文案不匹配"
+        );
+        // 与 resolve_string 单点一致, 避免两处各翻一份文案。
+        assert_eq!(
+            resolve_string("schedule_current_week").replace("%1$d", "3"),
+            week_full_label(3)
+        );
+    }
+    set_ui_locale("zh-CN");
+}
+
+// ===== 周文案最大宽截断(:755-766) =====
+
+#[test]
+fn week_label_max_width_matches_android_formula() {
+    // ScheduleScreen.kt:756: labelMaxWidth = (maxWidth - actionSize*2 - gap*2).coerceAtLeast(0)。
+    near(
+        200.0 - 2.0 * 36.0 - 2.0 * 8.0,
+        week_label_max_width(200.0, 36.0, 8.0),
+    );
+    // 钳 0: 可用宽度小于两按钮+两间距时不得为负。
+    near(0.0, week_label_max_width(50.0, 36.0, 8.0));
+    near(0.0, week_label_max_width(0.0, 36.0, 8.0));
+}
+
+#[test]
+fn narrow_width_keeps_next_week_arrow_within_available_space() {
+    // 窄窗口: 中心槽 120dp, actionSize=36, gap=8; 周文案天然宽远超上限时按上限截断,
+    // 保证 两按钮+两间距+截断后的文案宽度 不超过中心槽宽度, 右箭头不被挤出。
+    let center_slot_w = 120.0_f32;
+    let action = 36.0_f32;
+    let gap = 8.0_f32;
+    let natural_label_w = 500.0_f32; // 超长周文案(如长学期状态拼接)实测宽。
+    let label_max_w = week_label_max_width(center_slot_w, action, gap);
+    let label_w = natural_label_w.min(label_max_w);
+    let consumed = 2.0 * action + 2.0 * gap + label_w;
+    assert!(
+        consumed <= center_slot_w + 0.01,
+        "consumed={consumed} 超出中心槽宽度 {center_slot_w}, 右箭头会被挤出"
+    );
+}
+
 #[test]
 fn week_description_prepends_semester_status_when_present() {
     assert_eq!(
@@ -343,6 +414,26 @@ fn week_description_prepends_semester_status_when_present() {
         "学期已结束 · 第 20 周",
         week_description(SemesterStatus::AfterEnd, 20, Some("学期已结束"))
     );
+}
+
+// ===== 历史胶囊(撤销/重做)退场途中点击失效(ScheduleScreen.kt:724-735) =====
+
+#[test]
+fn history_capsule_is_interactive_only_while_target_present() {
+    // 目标态可见(含正在进场): 立即可点。
+    assert!(history_capsule_interactive(true));
+    // 目标态已变为不可见(正在退场淡出途中): 不响应点击, 即使动画还没播完。
+    assert!(!history_capsule_interactive(false));
+}
+
+#[test]
+fn center_full_budget_rounds_measured_text_width_before_summing() {
+    // ScheduleScreen.kt:704-709: fullTextWidth 在相加前先 roundToPx() 取整,
+    // 常量项(action/8dp/14dp)本身是整数取整不变, 只有实测文字宽会被取整。
+    let budget = toolbar_width_budget(36.0, 60.4, 8.0, false, false);
+    near(2.0 * 36.0 + 16.0 + 28.0 + 60.0, budget.center_full);
+    let budget = toolbar_width_budget(36.0, 60.6, 8.0, false, false);
+    near(2.0 * 36.0 + 16.0 + 28.0 + 61.0, budget.center_full);
 }
 
 #[test]

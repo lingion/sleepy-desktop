@@ -103,6 +103,40 @@ pub fn resolve_string_locale(key: &str, locale: &str) -> String {
         }
         .to_owned();
     }
+    // C09g 第 6 步: 导出页/分享面板"待写文件"卡片没有安卓资源键对位
+    // (安卓直接走系统分享, 没有这个中间态卡片), 按桌面新增键口径补齐。
+    if key == "desktop_export_generated_file" {
+        return match ui_locale_tag(locale) {
+            "en" => "Generated file: %1$s (%2$d bytes)",
+            "es" => "Archivo generado: %1$s (%2$d bytes)",
+            "ja" => "生成したファイル：%1$s（%2$d バイト）",
+            "zh-TW" => "已生成檔案：%1$s（%2$d 位元組）",
+            _ => "已生成文件：%1$s（%2$d 字节）",
+        }
+        .to_owned();
+    }
+    if key == "desktop_export_write_file" {
+        return match ui_locale_tag(locale) {
+            "en" => "Write file",
+            "es" => "Escribir archivo",
+            "ja" => "ファイルに書き込む",
+            "zh-TW" => "寫入檔案",
+            _ => "写入文件",
+        }
+        .to_owned();
+    }
+    // 桌面落盘用完整路径(用户可改), 与安卓 export_saved_to 的 %1$s=文件名
+    // 语义不同, 另开一个桌面键。
+    if key == "desktop_export_saved_to" {
+        return match ui_locale_tag(locale) {
+            "en" => "Saved to %1$s",
+            "es" => "Guardado en %1$s",
+            "ja" => "%1$s に保存しました",
+            "zh-TW" => "已儲存到 %1$s",
+            _ => "已保存到 %1$s",
+        }
+        .to_owned();
+    }
     let key = canonical(key);
     let found = if locale.starts_with("en") {
         super::strings_locales::en_table(key)

@@ -103,3 +103,11 @@ pub fn with_alpha(color: Color32, alpha: f32) -> Color32 {
         (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
     )
 }
+
+/// 整卡置灰(CourseTableView.kt:1763 graphicsLayer alpha 等价): 在现有
+/// alpha 基础上再乘一档, 而非直接覆盖(灰日已降过 alpha 的颜色还要再乘
+/// 拖拽置灰系数, 与 Compose 合成层叠乘语义一致)。
+pub fn multiply_alpha(color: Color32, factor: f32) -> Color32 {
+    let factor = factor.clamp(0.0, 1.0);
+    color.gamma_multiply(factor)
+}

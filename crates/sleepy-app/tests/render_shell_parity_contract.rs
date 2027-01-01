@@ -2190,6 +2190,7 @@ mod mine_page {
                 &mut AboutUpdateUi {
                     update_version: None,
                     update_check_enabled: true,
+                    checking: false,
                 },
             );
             content_right = ui.min_rect().max.x;

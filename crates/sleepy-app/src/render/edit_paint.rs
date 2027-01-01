@@ -8,7 +8,9 @@ use egui::Ui;
 use crate::render::strings::resolve_string;
 use crate::screens::edit::course_editor::CourseEditor;
 use crate::screens::edit::save_dialogs::Question;
+use crate::theme::metrics::REGULAR_BUTTON_HEIGHT_DP;
 use crate::theme::palette::WakeUpColorScheme;
+use crate::theme::shape::{corner_radius, ShapeToken};
 
 /// 课程编辑页帧动作(消费方 = main.rs 接线)。
 #[derive(Debug, Clone, PartialEq)]
@@ -123,13 +125,30 @@ pub enum DeleteTableAnswer {
     None,
 }
 
+/// DialogActionButtons 色块按钮(本文件内复用, block_button.kt 对照):
+/// 固定高 regularHeight(48)、圆角 Large, 文字色随 content 传入。
+fn dialog_action_button(
+    ui: &mut Ui,
+    label: &str,
+    container: egui::Color32,
+    content: egui::Color32,
+) -> bool {
+    ui.add(
+        egui::Button::new(egui::RichText::new(label).color(content))
+            .fill(container)
+            .corner_radius(corner_radius(ShapeToken::Large))
+            .min_size(egui::vec2(0.0, REGULAR_BUTTON_HEIGHT_DP)),
+    )
+    .clicked()
+}
+
 pub fn show_delete_table_confirm(
     ui: &mut Ui,
     scheme: &WakeUpColorScheme,
     message: &str,
 ) -> DeleteTableAnswer {
     let mut answer = DeleteTableAnswer::None;
-    egui::Window::new(resolve_string("confirm_delete"))
+    egui::Window::new(resolve_string("edit_table_delete_confirm"))
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
@@ -137,14 +156,23 @@ pub fn show_delete_table_confirm(
             ui.colored_label(scheme.on_surface_variant, message);
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                if ui
-                    .add(egui::Button::new(resolve_string("delete")).fill(scheme.error))
-                    .clicked()
-                {
-                    answer = DeleteTableAnswer::Confirm;
-                }
-                if ui.button(resolve_string("cancel")).clicked() {
+                // DialogActionButtons 横排顺序: dismiss(取消)在前, confirm 在后;
+                // destructive=true → confirm 键 errorContainer/on_error_container。
+                if dialog_action_button(
+                    ui,
+                    &resolve_string("cancel"),
+                    scheme.secondary_container,
+                    scheme.on_secondary_container,
+                ) {
                     answer = DeleteTableAnswer::Cancel;
+                }
+                if dialog_action_button(
+                    ui,
+                    &resolve_string("delete"),
+                    scheme.error_container,
+                    scheme.on_error_container,
+                ) {
+                    answer = DeleteTableAnswer::Confirm;
                 }
             });
         });

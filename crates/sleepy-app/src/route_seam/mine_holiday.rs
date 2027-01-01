@@ -358,6 +358,9 @@ pub(crate) fn paint(
                 &segment_id,
             );
             app.pipeline.refresh_transfers(app.repo.prefs_mut());
+            // ScheduleViewModel.refreshTransfer 改完调休后重算本周与显示周
+            // (手动选过周时保留, refresh_week_display 内部已有此规则)。
+            app.refresh_week_display();
         }
     }
 
@@ -445,6 +448,9 @@ pub(crate) fn paint(
                 .prefs_mut()
                 .update_holiday_transfer(table_id, source_date, None, "orphan");
             app.pipeline.refresh_transfers(app.repo.prefs_mut());
+            // ScheduleViewModel.refreshTransfer 改完调休后重算本周与显示周
+            // (手动选过周时保留, refresh_week_display 内部已有此规则)。
+            app.refresh_week_display();
         }
         if let Some(range) = actions.restore {
             let next = restore_range(&overrides, &range);

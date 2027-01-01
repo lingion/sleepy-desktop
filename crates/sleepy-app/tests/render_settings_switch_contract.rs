@@ -8,6 +8,7 @@ use egui::epaint::ClippedShape;
 use egui::{pos2, vec2, Context, RawInput, Rect, Shape};
 use sleepy_app::render::choice_menu::ChoiceSession;
 use sleepy_app::render::settings::{show_general_page, show_widget_page};
+use sleepy_app::screens::mine::settings::general::UndoState;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
@@ -62,7 +63,7 @@ fn thumb_radius_and_fill(shapes: &[ClippedShape], track: Rect) -> Option<(f32, e
 
 fn general_page_shapes(scheme: &WakeUpColorScheme, high_refresh: bool) -> Vec<ClippedShape> {
     let mut value = high_refresh;
-    let mut undo = String::from("10");
+    let mut undo = UndoState::initial(10);
     let mut language_menu = ChoiceSession::idle();
     run_in_pane(|ui| {
         let _ = show_general_page(

@@ -233,6 +233,11 @@ jobs:
         run: rm -f .cargo/config.toml
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: build smoke (linux xvfb+llvmpipe)
+        if: matrix.container != ''
+        timeout-minutes: 30
+        shell: bash
+        run: cargo test -p sleepy-app --test smoke --no-run
       - name: smoke (linux xvfb+llvmpipe)
         if: matrix.container != ''
         timeout-minutes: 5
@@ -259,6 +264,25 @@ jobs:
           WEBKIT_DISABLE_COMPOSITING_MODE: "1"
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
         run: bash packaging/smoke/smoke_gtk_coexist.sh
+      - name: smoke jw login webview bounds (linux xvfb, GTK)
+        if: matrix.container != ''
+        timeout-minutes: 5
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
+          WGPU_BACKEND: gl
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" \
+            dbus-run-session -- \
+            cargo test -p sleepy-app --test smoke smoke_jw_login_webview_linux_bounds -- --ignored --nocapture --test-threads=1
+      - name: build smoke (windows)
+        if: matrix.os == 'windows-latest'
+        timeout-minutes: 30
+        shell: pwsh
+        run: cargo test -p sleepy-app --test smoke --no-run
       - name: smoke (windows)
         if: matrix.os == 'windows-latest'
         timeout-minutes: 5

@@ -89,9 +89,20 @@ pub fn login_shell_config_for(school: &School) -> LoginShellConfig {
 /// 打开失败分支的用户可见文案落位 (对位 `host_wiring::LoginHost::open`
 /// 返回 `wry::Error` 之后的宿主侧反馈——安卓同一入口不会失败, 这是桌面
 /// `wry` 建窗可能失败的平台特有分支, 不是安卓行为的对位点, 只保证不
-/// panic、有反馈)。
-pub fn open_failure_message(err: &wry::Error) -> String {
-    format!("登录网页窗口打开失败: {err}")
+/// panic、有反馈)。调用方也用它给 `toggle_desktop_ua` 重建失败落同一
+/// 槽位(`main.rs` 三处调用点均传同一 `err`/`locale` 两个参数, 不分
+/// 打开/重建两套文案——两者在用户眼里都是"登录网页窗口用不了",
+/// 现状本就不区分, 本批不额外拆分)。
+///
+/// 审查条目 14: 原先直接拼中文字面量, 不随语言设置切换(main.rs 三个
+/// 调用点原样把拼好的中文串塞进 `jw_login_open_error`, 任何语言下都是
+/// 中文)。现在走 `jw_login_open_failed` 字符串资源(五语皆有), 按
+/// `locale` 解析模板后用 `%1$s` 占位符拼回 `err` 的真实文本——底层
+/// 错误详情(`wry::Error` 的 `Display`)原样保留, 不翻译、不丢弃, 只有
+/// 外层那句提示语跟着语言切换。
+pub fn open_failure_message(err: &wry::Error, locale: &str) -> String {
+    crate::render::strings::resolve_string_locale("jw_login_open_failed", locale)
+        .replace("%1$s", &err.to_string())
 }
 
 #[cfg(test)]
@@ -250,5 +261,28 @@ mod tests {
         let config = login_shell_config_for(&school);
         assert_eq!(config.declared_type, Some("jw_home".to_string()));
         assert_eq!(config.desktop_ua, initial_desktop_ua(&school));
+    }
+
+    /// 审查条目 14: 打开失败提示必须随 `locale` 切换外层文案, 但底层
+    /// 错误详情(`wry::Error` 的 `Display`)必须原样保留、不被翻译或
+    /// 丢弃——构造一个无需真实窗口的 `wry::Error::Io` 变体即可驱动,
+    /// 不依赖任何平台 WebView API。
+    #[test]
+    fn open_failure_message_localizes_template_but_keeps_raw_error_detail() {
+        let err: wry::Error = std::io::Error::other("boom-detail").into();
+        let detail = err.to_string();
+
+        let zh = open_failure_message(&err, "zh-CN");
+        let en = open_failure_message(&err, "en");
+
+        assert_ne!(zh, en, "两种语言的提示文案必须不同, 不能恒为同一份中文");
+        assert!(
+            zh.contains(&detail),
+            "中文提示必须保留底层错误详情, 实际: {zh}"
+        );
+        assert!(
+            en.contains(&detail),
+            "英文提示同样必须保留底层错误详情, 实际: {en}"
+        );
     }
 }

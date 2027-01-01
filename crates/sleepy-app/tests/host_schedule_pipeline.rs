@@ -402,3 +402,77 @@ fn schedule_card_style_reads_prefs_single_point() {
     assert_eq!(style.sub_info, "teacher");
     assert_eq!(style.holiday_style, "strikethrough");
 }
+
+// ===== refresh_week_display(ScheduleViewModel.kt:726-767
+// recalculateWeekDisplay 等价): 进课表/今日页、回前台时按当前时间重算
+// 周显示, 不重查课程、不发小组件刷新。 =====
+
+fn next_week_now() -> NaiveDateTime {
+    // 2026-09-28 是 2026-09-21(第 3 周)后一周, 第 4 周周一。
+    NaiveDate::from_ymd_opt(2026, 9, 28)
+        .unwrap()
+        .and_hms_opt(10, 0, 0)
+        .unwrap()
+}
+
+#[test]
+fn refresh_week_display_follows_new_week_when_not_manual() {
+    let mut r = repo();
+    r.insert_table(table("甲", "2026-09-07", 20, 100)).unwrap();
+    let mut p = SchedulePipeline::new();
+    p.load_tables(&mut r);
+    p.load_courses(&mut r, now());
+    assert_eq!(p.selected_week(), 3);
+    assert!(!p.week_selection_manual());
+    p.refresh_week_display(&r, next_week_now());
+    assert_eq!(p.current_week(), 4, "真实周应跟真实时间走");
+    assert_eq!(p.selected_week(), 4, "未手动选周时 selected_week 应跟着变");
+}
+
+#[test]
+fn refresh_week_display_keeps_manual_selected_week() {
+    let mut r = repo();
+    r.insert_table(table("甲", "2026-09-07", 20, 100)).unwrap();
+    let mut p = SchedulePipeline::new();
+    p.load_tables(&mut r);
+    p.load_courses(&mut r, now());
+    assert!(p.change_week(2), "手动切到第 2 周应接受(在 1..=20 范围内)");
+    assert!(p.week_selection_manual());
+    p.refresh_week_display(&r, next_week_now());
+    assert_eq!(p.current_week(), 4, "真实周仍跟真实时间走");
+    assert_eq!(p.selected_week(), 2, "手动选过周时 selected_week 应保留");
+}
+
+#[test]
+fn refresh_week_display_does_not_request_widgets_refresh() {
+    let mut r = repo();
+    r.insert_table(table("甲", "2026-09-07", 20, 100)).unwrap();
+    let mut p = SchedulePipeline::new();
+    p.load_tables(&mut r);
+    p.load_courses(&mut r, now());
+    let before = p.refresh_widgets_requests();
+    p.refresh_week_display(&r, next_week_now());
+    assert_eq!(
+        p.refresh_widgets_requests(),
+        before,
+        "重算周显示不应触发小组件刷新请求"
+    );
+}
+
+#[test]
+fn refresh_week_display_without_current_table_is_a_noop() {
+    let mut r = repo();
+    let mut p = SchedulePipeline::new();
+    p.load_tables(&mut r);
+    p.load_courses(&mut r, now());
+    assert!(p.effective_current_table().is_none(), "无表场景前提");
+    let before_week = p.selected_week();
+    let before_requests = p.refresh_widgets_requests();
+    p.refresh_week_display(&r, next_week_now());
+    assert_eq!(
+        p.selected_week(),
+        before_week,
+        "没有课表时直接返回, 不崩溃不改周"
+    );
+    assert_eq!(p.refresh_widgets_requests(), before_requests);
+}

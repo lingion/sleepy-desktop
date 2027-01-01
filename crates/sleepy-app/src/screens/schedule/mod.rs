@@ -11,6 +11,8 @@ pub mod week;
 
 use std::collections::HashMap;
 
+use sleepy_core::model::Course;
+
 /// 会话级置顶/轮换态(app-closeout 义务 3): ScheduleScreen.kt:134-140 两
 /// remember map 的宿主等价。簇键 → courseId(topOverrides)与簇键 → 步数
 /// (rotationSteps)同级持有 — HorizontalPager 翻页/周切换不丢; 纯会话级
@@ -237,6 +239,89 @@ impl QuickAddPressTracker {
                     down: pos,
                     down_ms: time_ms,
                     cell,
+                });
+            }
+        }
+        None
+    }
+}
+
+/// 冲突标记长按判型(第 2 步, 卡 noRippleCombinedClickable 同口径):
+/// 命中标记起等待; 越 slop(8dp) = 本次手势放弃; 静止按满 400ms = 长按
+/// (选中该课具体课次); 早松 = 轻点(层数>=3 轮换一步, 否则该层置顶)。
+/// 与 QuickAddPressTracker 同结构, 常量各自本地定义(screens 层不依赖
+/// host::float_gestures, 避免反向依赖)。
+#[derive(Debug, Clone, Default)]
+pub struct ConflictMarkPressTracker {
+    waiting: Option<ConflictMarkPressWait>,
+    stolen: bool,
+}
+
+#[derive(Debug, Clone)]
+struct ConflictMarkPressWait {
+    down: (f32, f32),
+    down_ms: f64,
+    target: ConflictTapTarget,
+}
+
+/// 标记/后层卡点击目标(义务 13 接缝: ConflictHit 落的层信息直传, 不在
+/// 手势层重算聚簇)。course = 该命中对应的课程(Mark=被隐藏的课, BackCard=
+/// 自身), 长按选具体课次(chooseOccurrence)直接消费, 不必反查课表全量课程。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConflictTapTarget {
+    pub cluster_key: String,
+    pub course_id: i64,
+    pub course: Course,
+    pub layer_count: i32,
+    pub layer_rep_id: i64,
+}
+
+/// 按下判型产物: 轻点(切换)或长按(选具体课次)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictPressOutcome {
+    Tap,
+    LongPress,
+}
+
+impl ConflictMarkPressTracker {
+    /// 喂一拍指针样本。target 仅在按下拍供给命中的标记目标(None = 空档,
+    /// 不起等待)。返回本拍应执行的判型产物。
+    pub fn on_sample(
+        &mut self,
+        pos: (f32, f32),
+        time_ms: f64,
+        pressed: bool,
+        target: Option<ConflictTapTarget>,
+    ) -> Option<(ConflictPressOutcome, ConflictTapTarget)> {
+        const LONG_PRESS_TIMEOUT_MS: f64 = 400.0;
+        const TOUCH_SLOP_DP: f32 = 8.0;
+        if !pressed {
+            self.stolen = false;
+            return self
+                .waiting
+                .take()
+                .map(|w| (ConflictPressOutcome::Tap, w.target));
+        }
+        if let Some(wait) = self.waiting.clone() {
+            let dist = ((pos.0 - wait.down.0).powi(2) + (pos.1 - wait.down.1).powi(2)).sqrt();
+            if dist > TOUCH_SLOP_DP {
+                self.waiting = None;
+                self.stolen = true;
+                return None;
+            }
+            if time_ms - wait.down_ms >= LONG_PRESS_TIMEOUT_MS {
+                self.waiting = None;
+                self.stolen = true;
+                return Some((ConflictPressOutcome::LongPress, wait.target));
+            }
+            return None;
+        }
+        if !self.stolen {
+            if let Some(target) = target {
+                self.waiting = Some(ConflictMarkPressWait {
+                    down: pos,
+                    down_ms: time_ms,
+                    target,
                 });
             }
         }

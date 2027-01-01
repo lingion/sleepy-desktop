@@ -29,7 +29,7 @@ use crate::render::icons::{material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGH
 use crate::screens::mine::model::{MineIcon, MineRoute, MineStat, MineViewModel};
 use crate::screens::mine::settings::layout::{
     disabled_alpha, group_corner_dp, preference_row_height, preference_row_vertical_padding,
-    section_top_pad, SettingsStyle, SECTION_GAP_DP,
+    section_top_pad, SettingsStyle, CARD_GAP_DP, SECTION_GAP_DP,
 };
 use crate::screens::mine::settings::reminder::{
     DailyReminderChoices, DateRuleChoices, ReliabilitySnapshot, ReminderGatesSnapshot,
@@ -992,6 +992,127 @@ fn settings_dropdown(
     picked
 }
 
+/// `show_general_page` 的回传: 语言切换(:73-84)与撤回深度待持久化值(:51-55
+/// `setUndoDepth` 双写, 本层只产出决策, 双写由接缝消费方 `mine_general.rs` 执行)。
+pub struct GeneralPageOutcome {
+    pub selected_language: Option<&'static str>,
+    pub undo_persist_depth: Option<i32>,
+}
+
+/// 撤回卡片(GeneralSettingsScreen.kt:116-158): 标题+实验说明、`settings_undo_mode`
+/// 小标题、三段切换(关闭/指定步数/无限), 仅 `depth>0` 时出现输入框。经典态是
+/// surfaceContainer 圆角卡片(padding 16, 项间距 cardGap 12, :157); 液态玻璃态走
+/// `SettingsGroupedContent` 默认内边距(左右 20、上下 16, 项间距同样是 cardGap 12,
+/// SettingsLayout.kt:315-330, :154-156)。两态 `SegmentedSwitcher` 的
+/// `containerColor` 都显式传 `surfaceContainerHighest`(:132), 不随卡片材质分叉。
+/// 返回待持久化的撤回深度(None = 本次绘制未产出新持久化决策)。
+fn show_undo_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    undo_state: &mut crate::screens::mine::settings::general::UndoState,
+) -> Option<i32> {
+    use crate::render::segmented::{show_segmented_at, SegmentOption};
+    use crate::screens::mine::settings::general::UndoMode;
+
+    let seg_options = [
+        SegmentOption::new(
+            UndoMode::Off,
+            crate::render::strings::resolve_string("settings_undo_off"),
+        ),
+        SegmentOption::new(
+            UndoMode::Limited,
+            crate::render::strings::resolve_string("settings_undo_limited"),
+        ),
+        SegmentOption::new(
+            UndoMode::Unlimited,
+            crate::render::strings::resolve_string("settings_undo_unlimited"),
+        ),
+    ];
+    let selected_mode = undo_state.selected_mode();
+    let mut persist: Option<i32> = None;
+    let margin = if style.is_glasmio() {
+        egui::Margin::symmetric(20, 16)
+    } else {
+        egui::Margin::same(16)
+    };
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(group_corner_dp(style))
+        .inner_margin(margin)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = CARD_GAP_DP;
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                styled_label(
+                    ui,
+                    "settings_undo_depth",
+                    TypeToken::TitleSmall,
+                    scheme.on_surface,
+                );
+                styled_label(
+                    ui,
+                    "settings_undo_experiment",
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                );
+            });
+            styled_label(
+                ui,
+                "settings_undo_mode",
+                TypeToken::BodyMedium,
+                scheme.on_surface,
+            );
+            if let Some(mode) = show_segmented_at(
+                ui,
+                scheme,
+                style.is_glasmio(),
+                "general_undo_mode",
+                &seg_options,
+                &selected_mode,
+                ui.available_width(),
+                None,
+                Some(scheme.surface_container_highest),
+            ) {
+                let transition = undo_state.select_mode(mode);
+                if transition.persist_depth.is_some() {
+                    persist = transition.persist_depth;
+                }
+            }
+            if undo_state.field_visible() {
+                let depth_label =
+                    crate::render::strings::resolve_string("settings_undo_depth_label");
+                let depth_hint = crate::render::strings::resolve_string("settings_undo_count_hint");
+                let is_error = undo_state.is_error();
+                let before = undo_state.custom_depth.clone();
+                let mut edit_buf = before.clone();
+                crate::render::filled_text_field::filled_text_field(
+                    ui,
+                    scheme,
+                    &mut edit_buf,
+                    crate::render::filled_text_field::FilledTextFieldOptions {
+                        label: Some(&depth_label),
+                        supporting_text: Some(&depth_hint),
+                        error: is_error,
+                        id_salt: Some("settings_undo_field"),
+                        ..Default::default()
+                    },
+                );
+                // GeneralSettingsScreen.kt:137-141 onValueChange: 过滤/校验全部交给
+                // UndoState::on_text_change(UTF-16 码元长度<=6 且逐码元 isDigit,
+                // >0 才持久化); 拒收时不写 custom_depth, 下一帧 edit_buf 从
+                // undo_state 重新取值, 视觉上文本框自动回到拒收前的内容。
+                if edit_buf != before {
+                    let transition = undo_state.on_text_change(&edit_buf);
+                    if transition.persist_depth.is_some() {
+                        persist = transition.persist_depth;
+                    }
+                }
+            }
+        });
+    persist
+}
+
 /// 通用设置页(GeneralSettingsScreen 消费面): 行序走 general_page_rows 单点。
 /// 撤回三段的选择回传由宿主按 key 路由, 本层只画行与开关。
 /// 语言行(I18N-07/M-156): 接 B05 下拉选择器组件(render::choice_menu), 经典/玻璃
@@ -1010,13 +1131,15 @@ pub fn show_general_page(
     language_code: &str,
     language_menu: &mut crate::render::choice_menu::ChoiceSession,
     high_refresh: &mut bool,
-    undo_depth_text: &mut String,
-) -> Option<&'static str> {
+    undo_state: &mut crate::screens::mine::settings::general::UndoState,
+) -> GeneralPageOutcome {
     use crate::render::choice_menu::ChoiceOption;
     use crate::screens::mine::settings::general::{
         language_label, normalize_language_code, LANGUAGE_OPTIONS,
     };
     let mut selected_language: Option<&'static str> = None;
+    let mut undo_persist_depth: Option<i32> = None;
+    ui.spacing_mut().item_spacing.y = CARD_GAP_DP;
     for row in crate::screens::mine::settings::general::general_page_rows() {
         if row.is_section_title {
             styled_label(ui, row.key, TypeToken::TitleSmall, scheme.on_surface);
@@ -1060,35 +1183,18 @@ pub fn show_general_page(
                     });
                 });
             }
-            "settings_undo_field" => {
-                // GeneralSettingsScreen.kt:134-150: 只收数字且长度<=6, 非法/空判错态。
-                undo_depth_text.retain(|ch| ch.is_ascii_digit());
-                if undo_depth_text.len() > 6 {
-                    undo_depth_text.truncate(6);
+            "settings_undo_depth" => {
+                // :116-158 编辑分组的三行(撤回标题/撤回小标题/条件输入框)合画成
+                // 一张卡, 行序仍按 general_page_rows 锁的三行消费(见下方两个
+                // 跳过分支), 不改行序契约, 只改同一张卡内部的绘制形态。
+                if let Some(depth) = show_undo_card(ui, scheme, style, undo_state) {
+                    undo_persist_depth = Some(depth);
                 }
-                let depth_label =
-                    crate::render::strings::resolve_string("settings_undo_depth_label");
-                let depth_hint = crate::render::strings::resolve_string("settings_undo_count_hint");
-                let depth_error = undo_depth_text
-                    .parse::<i64>()
-                    .map(|v| v <= 0)
-                    .unwrap_or(true);
-                crate::render::filled_text_field::filled_text_field(
-                    ui,
-                    scheme,
-                    undo_depth_text,
-                    crate::render::filled_text_field::FilledTextFieldOptions {
-                        label: Some(&depth_label),
-                        supporting_text: Some(&depth_hint),
-                        error: depth_error,
-                        id_salt: Some("settings_undo_field"),
-                        ..Default::default()
-                    },
-                );
+            }
+            "settings_undo_mode" | "settings_undo_field" => {
+                // 已随 settings_undo_depth 一起画在同一张卡内, 本行不重复绘制。
             }
             _ => {
-                // 撤回分组标题行(settings_undo_mode/settings_undo_depth)无点击行为,
-                // 沿用经典行绘制但不消费返回值(与改动前一致)。
                 show_settings_row(
                     ui,
                     scheme,
@@ -1103,7 +1209,10 @@ pub fn show_general_page(
             }
         }
     }
-    selected_language
+    GeneralPageOutcome {
+        selected_language,
+        undo_persist_depth,
+    }
 }
 
 /// 小组件设置页行序消费(widget_page_rows 单点): 回传被点行 key 或被拨开关。
@@ -1990,6 +2099,9 @@ pub fn show_backup_page(
 pub struct AboutUpdateUi {
     pub update_version: Option<String>,
     pub update_check_enabled: bool,
+    /// G10-004: 「获取更新」按钮真实检查态(AboutScreen.kt:390-407), 宿主
+    /// (main.rs/route_seam) 跨帧持有, 本结构只透传给按钮绘制。
+    pub checking: bool,
 }
 
 /// 关于页交互出口(宿主消费: dismiss 持久化 / clearCache / 外链平台面)。
@@ -2019,15 +2131,39 @@ const INFO_CARD_PADDING_DP: i8 = 20;
 const INFO_CARD_GLASMIO_VERTICAL_DP: i8 = 16;
 /// 卡片之间的 Spacer(12)(AboutScreen.kt:419、:431)。
 const INFO_CARD_GAP_DP: f32 = 12.0;
+/// 最后一张卡(三外链组)之后的 Spacer(32), 取代常规卡间距 12(AboutScreen.kt:610)。
+const ABOUT_PAGE_BOTTOM_SPACER_DP: f32 = 32.0;
 /// 版本卡 / 反馈卡的前导图标 24dp, 与文字之间 Spacer(12)(AboutScreen.kt:358-366、:458-466)。
 const INFO_CARD_ICON_DP: f32 = 24.0;
 const INFO_CARD_TRAILING_ICON_DP: f32 = 20.0;
+/// 作者卡/反馈卡/QQ 卡尾部按钮基线是 IconButton, 默认最小触达区 48dp, 图标本身
+/// 仍画 20dp 并在触达区内居中(AboutScreen.kt:473-497、534-539、582-594 三处都是
+/// IconButton 包 20dp Icon)。
+const INFO_CARD_TRAILING_HIT_DP: f32 = 48.0;
 
 /// 占一个 size x size 的方格并在其中画图标, 返回占位矩形。
 fn paint_icon_slot(ui: &mut egui::Ui, icon: &Icon, size: f32, tint: Color32) -> egui::Rect {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
     paint_icon(ui.painter(), icon, rect, tint);
     rect
+}
+
+/// 尾部图标按钮: 直接按 `hit` 见方占位(IconButton 48dp 最小触达区, 对齐
+/// AboutScreen.kt 三处尾部 IconButton 相邻无间距布局), 图标按 `size` 在占位内
+/// 居中画, 整个占位矩形就是点击区, 返回该响应供调用方取矩形或判定点击。
+fn trailing_icon_button(
+    ui: &mut egui::Ui,
+    id_source: &str,
+    icon: &Icon,
+    size: f32,
+    hit: f32,
+    tint: Color32,
+) -> egui::Response {
+    let (hit_rect, _) = ui.allocate_exact_size(egui::vec2(hit, hit), egui::Sense::hover());
+    let icon_rect = egui::Rect::from_center_size(hit_rect.center(), egui::vec2(size, size));
+    paint_icon(ui.painter(), icon, icon_rect, tint);
+    let id = ui.make_persistent_id(id_source);
+    ui.interact(hit_rect, id, egui::Sense::click())
 }
 
 /// AboutScreen 的 InfoCard: surfaceContainer 底、大圆角、整宽, 内边距 20(glasmio 纵向 16)。
@@ -2056,9 +2192,13 @@ fn info_card(
         .show(ui, |ui| {
             ui.set_width(outer_w - 2.0 * f32::from(INFO_CARD_PADDING_DP));
             add_contents(ui);
+            // 点击区取内容行矩形(内边距以内), 不含卡片外缘内边距: 版本卡/QQ 卡/
+            // 许可卡(非 glasmio)的整行点击都按这条基准收紧, 不再把外边距一并
+            // 算进可点范围(AboutScreen.kt 对应 Row 的 clickable/noRippleClickable
+            // 修饰只落在 Row 自身, 不含 InfoCard 外层 padding)。
+            ui.min_rect()
         })
-        .response
-        .rect
+        .inner
 }
 
 /// 版本卡(NewReleases, 单行 descriptionStyle 文案)。整卡可点, 被点返回 true
@@ -2121,10 +2261,11 @@ fn about_feedback_card(
     let mut github_clicked = false;
     let mut email_clicked = false;
     info_card(ui, scheme, style, |ui| {
-        let buttons_w = 2.0 * INFO_CARD_TRAILING_ICON_DP + CONTROL_GAP_DP;
-        let trailing_w = CONTROL_GAP_DP + buttons_w;
+        // 两个尾部按钮各占 48dp、相邻无间距(AboutScreen.kt:462-497 两个 IconButton 直接
+        // 相邻); 文字列与按钮列之间也无额外间距, 故这里只减按钮总宽, 不再加 CONTROL_GAP_DP。
+        let buttons_w = 2.0 * INFO_CARD_TRAILING_HIT_DP;
         let text_w =
-            (ui.available_width() - INFO_CARD_ICON_DP - CONTROL_GAP_DP - trailing_w).max(0.0);
+            (ui.available_width() - INFO_CARD_ICON_DP - CONTROL_GAP_DP - buttons_w).max(0.0);
         let title_token = if style.is_glasmio() {
             TypeToken::LabelLarge
         } else {
@@ -2140,7 +2281,7 @@ fn about_feedback_card(
             text_w,
         );
         let text_h = title.size().y + DESCRIPTION_GAP_DP + detail.size().y;
-        ui.set_min_height(text_h.max(INFO_CARD_ICON_DP));
+        ui.set_min_height(text_h.max(INFO_CARD_TRAILING_HIT_DP));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             paint_icon_slot(
@@ -2160,17 +2301,16 @@ fn about_feedback_card(
                 },
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = CONTROL_GAP_DP;
+                ui.spacing_mut().item_spacing.x = 0.0;
                 // Row 序 GitHub 在前、邮件在后(:462-497); right_to_left 先放的落最右, 故邮件
-                // 先放, GitHub 后放自然排在邮件左侧, 视觉序与基线一致。
-                let (email_rect, email_resp) = ui.allocate_exact_size(
-                    egui::vec2(INFO_CARD_TRAILING_ICON_DP, INFO_CARD_TRAILING_ICON_DP),
-                    egui::Sense::click(),
-                );
-                paint_icon(
-                    ui.painter(),
+                // 先放, GitHub 后放自然排在邮件左侧, 视觉序与基线一致。两个按钮各占 48dp
+                // 相邻无间距, 不再重叠。
+                let email_resp = trailing_icon_button(
+                    ui,
+                    "about_feedback_email",
                     &crate::render::icons::EMAIL_OUTLINED,
-                    email_rect,
+                    INFO_CARD_TRAILING_ICON_DP,
+                    INFO_CARD_TRAILING_HIT_DP,
                     scheme.primary,
                 );
                 email_resp.widget_info(|| {
@@ -2181,14 +2321,12 @@ fn about_feedback_card(
                     )
                 });
                 email_clicked = email_resp.clicked();
-                let (github_rect, github_resp) = ui.allocate_exact_size(
-                    egui::vec2(INFO_CARD_TRAILING_ICON_DP, INFO_CARD_TRAILING_ICON_DP),
-                    egui::Sense::click(),
-                );
-                paint_icon(
-                    ui.painter(),
+                let github_resp = trailing_icon_button(
+                    ui,
+                    "about_feedback_github",
                     &crate::render::icons::OPEN_IN_NEW_OUTLINED,
-                    github_rect,
+                    INFO_CARD_TRAILING_ICON_DP,
+                    INFO_CARD_TRAILING_HIT_DP,
                     scheme.primary,
                 );
                 github_resp.widget_info(|| {
@@ -2223,9 +2361,10 @@ fn about_qq_card(
     let mut copy_rect_capture: Option<egui::Rect> = None;
     let mut copy_clicked = false;
     let rect = info_card(ui, scheme, style, |ui| {
-        let trailing_w = CONTROL_GAP_DP + INFO_CARD_TRAILING_ICON_DP;
+        // 按钮占 48dp, 文字列与按钮列之间无额外间距(同反馈卡)。
         let text_w =
-            (ui.available_width() - INFO_CARD_ICON_DP - CONTROL_GAP_DP - trailing_w).max(0.0);
+            (ui.available_width() - INFO_CARD_ICON_DP - CONTROL_GAP_DP - INFO_CARD_TRAILING_HIT_DP)
+                .max(0.0);
         let title_token = if style.is_glasmio() {
             TypeToken::LabelLarge
         } else {
@@ -2247,7 +2386,7 @@ fn about_qq_card(
             text_w,
         );
         let text_h = title.size().y + DESCRIPTION_GAP_DP + detail.size().y;
-        ui.set_min_height(text_h.max(INFO_CARD_ICON_DP));
+        ui.set_min_height(text_h.max(INFO_CARD_TRAILING_HIT_DP));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             paint_icon_slot(
@@ -2267,14 +2406,12 @@ fn about_qq_card(
                 },
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (copy_rect, copy_resp) = ui.allocate_exact_size(
-                    egui::vec2(INFO_CARD_TRAILING_ICON_DP, INFO_CARD_TRAILING_ICON_DP),
-                    egui::Sense::click(),
-                );
-                paint_icon(
-                    ui.painter(),
+                let copy_resp = trailing_icon_button(
+                    ui,
+                    "about_qq_copy",
                     &crate::render::icons::CONTENT_COPY_OUTLINED,
-                    copy_rect,
+                    INFO_CARD_TRAILING_ICON_DP,
+                    INFO_CARD_TRAILING_HIT_DP,
                     scheme.primary,
                 );
                 copy_resp.widget_info(|| {
@@ -2285,11 +2422,12 @@ fn about_qq_card(
                     )
                 });
                 copy_clicked = copy_resp.clicked();
-                copy_rect_capture = Some(copy_rect);
+                copy_rect_capture = Some(copy_resp.rect);
             });
         });
     });
-    // 主体命中区裁掉尾部按钮那一列, 与更新横幅主体/叉号的裁法同(避免两处可点区重判)。
+    // 主体命中区裁掉尾部按钮那 48dp 占位, 与更新横幅主体/叉号的裁法同(避免两处可点
+    // 区重判), 这里用按钮的 48dp 占位矩形来裁, 与按钮点击区恰好相接、不重叠。
     let mut body = rect;
     if let Some(copy_rect) = copy_rect_capture {
         body.max.x = copy_rect.min.x;
@@ -2303,6 +2441,155 @@ fn about_qq_card(
     } else {
         None
     }
+}
+
+/// 源码卡/隐私卡共用的外链行(AboutExternalLinkCard, AboutScreen.kt:737-770):
+/// 24dp 前导图标 + Spacer(12) + 标题(headingStyle onSurface)/说明(descriptionStyle
+/// primary 加下划线, 可点)列 + 尾部 20dp 外链图标(primary, 可点)。只有说明文字与
+/// 尾部图标可点, 前导图标/标题/卡片空白都不可点(:745-769 withLink 只包住 detail
+/// 文本, IconButton 只包尾部图标, Row 本身无 clickable)。
+fn about_external_link_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title_key: &'static str,
+    detail_key: &'static str,
+    icon: &Icon,
+) -> bool {
+    let mut clicked = false;
+    info_card(ui, scheme, style, |ui| {
+        // 尾部按钮占 48dp(IconButton 最小触达区, 同作者卡/反馈卡/QQ 卡), 文字列
+        // 与按钮列之间无额外间距。
+        let text_w =
+            (ui.available_width() - INFO_CARD_ICON_DP - CONTROL_GAP_DP - INFO_CARD_TRAILING_HIT_DP)
+                .max(0.0);
+        let title = styled_wrapped_galley(
+            ui,
+            title_key,
+            TypeToken::TitleSmall,
+            scheme.on_surface,
+            text_w,
+        );
+        let detail = about_link_detail_galley(ui, detail_key, scheme.primary, text_w);
+        let text_h = title.size().y + DESCRIPTION_GAP_DP + detail.size().y;
+        ui.set_min_height(text_h.max(INFO_CARD_TRAILING_HIT_DP));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            paint_icon_slot(ui, icon, INFO_CARD_ICON_DP, scheme.primary);
+            ui.add_space(CONTROL_GAP_DP);
+            ui.allocate_ui_with_layout(
+                egui::vec2(text_w, text_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                    ui.add(egui::Label::new(title));
+                    let detail_resp = ui.add(egui::Label::new(detail).sense(egui::Sense::click()));
+                    if detail_resp.clicked() {
+                        clicked = true;
+                    }
+                },
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let resp = trailing_icon_button(
+                    ui,
+                    title_key,
+                    &crate::render::icons::OPEN_IN_NEW_OUTLINED,
+                    INFO_CARD_TRAILING_ICON_DP,
+                    INFO_CARD_TRAILING_HIT_DP,
+                    scheme.primary,
+                );
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        crate::render::strings::resolve_string(title_key),
+                    )
+                });
+                if resp.clicked() {
+                    clicked = true;
+                }
+            });
+        });
+    });
+    clicked
+}
+
+/// 外链说明文字排版: descriptionStyle、主色、加下划线(AboutScreen.kt:756-764
+/// buildAnnotatedString + withLink + TextDecoration.Underline), 按 max_width 折行。
+fn about_link_detail_galley(
+    ui: &egui::Ui,
+    text_key: &str,
+    color: Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut format = text_format(TypeToken::BodySmall);
+    format.color = color;
+    format.underline = egui::Stroke::new(1.0, color);
+    let text = crate::render::strings::resolve_string(text_key);
+    let mut job = egui::text::LayoutJob::single_section(text, format);
+    job.wrap =
+        egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, max_width);
+    ui.painter().layout_job(job)
+}
+
+/// 许可卡(AboutScreen.kt:678-712): 液态玻璃(`style.is_glasmio()`)下与源码/隐私两卡
+/// 同构, 复用 about_external_link_card(前导 Description 图标, 说明用
+/// about_license_detail); 其余主题没有前导图标, 标题+about_license_detail
+/// (bodySmall onSurfaceVariant)堆叠, 尾部 20dp 外链图标 onSurfaceVariant, 内部
+/// 整行(卡片内边距以内)可点(:694-711 Row.fillMaxWidth().noRippleClickable 包住
+/// 整行, 不限于文字或图标)。
+fn about_license_card(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, style: SettingsStyle) -> bool {
+    if style.is_glasmio() {
+        return about_external_link_card(
+            ui,
+            scheme,
+            style,
+            "about_license_title",
+            "about_license_detail",
+            &crate::render::icons::DESCRIPTION_OUTLINED,
+        );
+    }
+    let rect = info_card(ui, scheme, style, |ui| {
+        let text_w = (ui.available_width() - CONTROL_GAP_DP - INFO_CARD_TRAILING_ICON_DP).max(0.0);
+        let title = styled_wrapped_galley(
+            ui,
+            "about_license_title",
+            TypeToken::TitleSmall,
+            scheme.on_surface,
+            text_w,
+        );
+        let detail = styled_wrapped_galley(
+            ui,
+            "about_license_detail",
+            TypeToken::BodySmall,
+            scheme.on_surface_variant,
+            text_w,
+        );
+        let text_h = title.size().y + DESCRIPTION_GAP_DP + detail.size().y;
+        ui.set_min_height(text_h);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.allocate_ui_with_layout(
+                egui::vec2(text_w, text_h),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = DESCRIPTION_GAP_DP;
+                    ui.add(egui::Label::new(title));
+                    ui.add(egui::Label::new(detail));
+                },
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                paint_icon_slot(
+                    ui,
+                    &crate::render::icons::OPEN_IN_NEW_OUTLINED,
+                    INFO_CARD_TRAILING_ICON_DP,
+                    scheme.on_surface_variant,
+                );
+            });
+        });
+    });
+    let id = ui.make_persistent_id("about_license_entry_row");
+    ui.interact(rect, id, egui::Sense::click()).clicked()
 }
 
 /// 获取更新按钮(SleepyGlassActionButton 落点, AboutScreen.kt:395-407): 全宽、
@@ -2503,10 +2790,9 @@ pub fn show_about_page(
                             );
                         });
                     });
-                    // G10-004: 真实检查态(Checking)尚未接线 — 需要宿主在
-                    // main.rs/ShellApp 跨帧持有状态, 本批不改 main.rs, 固定未
-                    // 检查态, 按钮可点并回传动作, 真实状态机留待后续批次。
-                    if about_update_action_button(ui, scheme, false) {
+                    // G10-004: 真实检查态由宿主(ShellApp::about_update_state)
+                    // 跨帧持有, 经 AboutUpdateUi::checking 透传。
+                    if about_update_action_button(ui, scheme, update.checking) {
                         action = Some(AboutPageAction::Card("about_update"));
                     }
                 });
@@ -2518,12 +2804,16 @@ pub fn show_about_page(
         // (AboutScreen.kt:551-594); 按钮点开 ABOUT_AUTHOR_GITHUB_URL, 打开外链的平台
         // 调用需宿主(main.rs)接线, 本批只到按钮可点并回传动作为止。
         if card.key == "about_author" {
-            let rect = info_card(ui, scheme, style, |ui| {
+            // 只有尾部外链图标按钮可点, 前导图标/标题/作者名/卡片空白都不可点
+            // (AboutScreen.kt:551-594 只有 IconButton 包住 OpenInNew, 外层 Row
+            // 无 clickable 修饰; 订正前桌面整卡可点)。按钮占 48dp, 文字列与按钮列
+            // 之间无额外间距(同反馈卡/QQ 卡)。
+            let mut link_clicked = false;
+            info_card(ui, scheme, style, |ui| {
                 let text_w = (ui.available_width()
                     - INFO_CARD_ICON_DP
                     - CONTROL_GAP_DP
-                    - CONTROL_GAP_DP
-                    - INFO_CARD_TRAILING_ICON_DP)
+                    - INFO_CARD_TRAILING_HIT_DP)
                     .max(0.0);
                 let title = styled_wrapped_galley(
                     ui,
@@ -2540,7 +2830,7 @@ pub fn show_about_page(
                     text_w,
                 );
                 let text_h = title.size().y + DESCRIPTION_GAP_DP + subtitle.size().y;
-                ui.set_min_height(text_h.max(INFO_CARD_ICON_DP));
+                ui.set_min_height(text_h.max(INFO_CARD_TRAILING_HIT_DP));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     paint_icon_slot(
@@ -2560,20 +2850,29 @@ pub fn show_about_page(
                         },
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        paint_icon_slot(
+                        let resp = trailing_icon_button(
                             ui,
+                            "about_author_link",
                             &crate::render::icons::OPEN_IN_NEW_OUTLINED,
                             INFO_CARD_TRAILING_ICON_DP,
+                            INFO_CARD_TRAILING_HIT_DP,
                             scheme.primary,
                         );
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                true,
+                                crate::render::strings::resolve_string("about_author"),
+                            )
+                        });
+                        link_clicked = resp.clicked();
                     });
                 });
             });
-            let id = ui.make_persistent_id("about_author_link");
-            if ui.interact(rect, id, egui::Sense::click()).clicked() {
+            ui.add_space(INFO_CARD_GAP_DP);
+            if link_clicked {
                 action = Some(AboutPageAction::Card("about_author_link"));
             }
-            ui.add_space(INFO_CARD_GAP_DP);
             continue;
         }
         // 自动检查卡(:420-445): 标题+detail+Switch; 关闭 → 宿主 clearCache。
@@ -2672,6 +2971,38 @@ pub fn show_about_page(
             }
             continue;
         }
+        // 源码/隐私/许可三张外链卡(AboutExternalLinks, AboutScreen.kt:670-712):
+        // 固定序 source → privacy → license, 卡间距 12(Column spacedBy(12)); 这是
+        // 卡序里最后一组, 其后留 32(:610) 取代常规卡间距 12。
+        if card.key == "about_external_links" {
+            if about_external_link_card(
+                ui,
+                scheme,
+                style,
+                "about_source",
+                "about_source_url",
+                &crate::render::icons::CODE_OUTLINED,
+            ) {
+                action = Some(AboutPageAction::Card("about_source"));
+            }
+            ui.add_space(INFO_CARD_GAP_DP);
+            if about_external_link_card(
+                ui,
+                scheme,
+                style,
+                "about_privacy",
+                "about_privacy_url",
+                &crate::render::icons::SHIELD_OUTLINED,
+            ) {
+                action = Some(AboutPageAction::Card("about_privacy"));
+            }
+            ui.add_space(INFO_CARD_GAP_DP);
+            if about_license_card(ui, scheme, style) {
+                action = Some(AboutPageAction::Card("about_license_title"));
+            }
+            ui.add_space(ABOUT_PAGE_BOTTOM_SPACER_DP);
+            continue;
+        }
         let title = crate::render::strings::resolve_string(card.key);
         if show_settings_row(ui, scheme, style, &title, None, true, false, false, false) {
             action = Some(AboutPageAction::Card(card.key));
@@ -2747,7 +3078,7 @@ mod general_language_tests {
         let mut session = ChoiceSession::idle();
         assert!(session.open(true, 5), "会话应能从 Idle 打开");
         let mut high_refresh = false;
-        let mut undo_text = String::new();
+        let mut undo_state = crate::screens::mine::settings::general::UndoState::initial(0);
         let mut picked: Option<&'static str> = None;
 
         // Area 首次使用的那一帧是 egui 的量尺寸帧(隐形、不可交互), 真实尺寸要到
@@ -2761,8 +3092,9 @@ mod general_language_tests {
                 "zh-CN",
                 &mut session,
                 &mut high_refresh,
-                &mut undo_text,
-            );
+                &mut undo_state,
+            )
+            .selected_language;
         });
         primed.textures_delta.clear();
 
@@ -2774,8 +3106,9 @@ mod general_language_tests {
                 "zh-CN",
                 &mut session,
                 &mut high_refresh,
-                &mut undo_text,
-            );
+                &mut undo_state,
+            )
+            .selected_language;
         });
         first.textures_delta.clear();
         assert_eq!(picked, None, "未点击任何项前不应有选中回传");
@@ -2817,8 +3150,9 @@ mod general_language_tests {
                 "zh-CN",
                 &mut session,
                 &mut high_refresh,
-                &mut undo_text,
-            );
+                &mut undo_state,
+            )
+            .selected_language;
         });
         second.textures_delta.clear();
         assert_eq!(picked, Some("en"), "点击 English 行必须回传 en 码");
@@ -2842,7 +3176,7 @@ mod general_language_tests {
         };
         let mut session = ChoiceSession::idle();
         let mut high_refresh = false;
-        let mut undo_text = String::new();
+        let mut undo_state = crate::screens::mine::settings::general::UndoState::initial(0);
         let mut picked: Option<&'static str> = None;
         let first = ctx.run_ui(base, |ui| {
             picked = show_general_page(
@@ -2852,8 +3186,9 @@ mod general_language_tests {
                 "zh-CN",
                 &mut session,
                 &mut high_refresh,
-                &mut undo_text,
-            );
+                &mut undo_state,
+            )
+            .selected_language;
         });
         let mut first = first;
         first.textures_delta.clear();
@@ -2881,7 +3216,7 @@ mod general_language_tests {
         let mut session = ChoiceSession::idle();
         assert!(session.open(true, 5), "会话应能从 Idle 打开");
         let mut high_refresh = false;
-        let mut undo_text = String::new();
+        let mut undo_state = crate::screens::mine::settings::general::UndoState::initial(0);
         let mut picked: Option<&'static str> = None;
 
         // 先垫一帧让 Area 首次量尺寸(隐形帧)落盘, 下一帧才是真正可见展开帧。
@@ -2893,8 +3228,9 @@ mod general_language_tests {
                 "zh-CN",
                 &mut session,
                 &mut high_refresh,
-                &mut undo_text,
-            );
+                &mut undo_state,
+            )
+            .selected_language;
         });
         primed.textures_delta.clear();
 
@@ -2906,8 +3242,9 @@ mod general_language_tests {
                 "zh-CN",
                 &mut session,
                 &mut high_refresh,
-                &mut undo_text,
-            );
+                &mut undo_state,
+            )
+            .selected_language;
         });
         output.textures_delta.clear();
         assert_eq!(picked, None, "展开帧本身不应产生选中回传");
@@ -2944,7 +3281,7 @@ mod general_language_tests {
         let mut session = ChoiceSession::idle();
         assert!(session.open(true, 5), "会话应能从 Idle 打开");
         let mut high_refresh = false;
-        let mut undo_text = String::new();
+        let mut undo_state = crate::screens::mine::settings::general::UndoState::initial(0);
         let mut picked: Option<&'static str> = None;
 
         // 先垫一帧让 Area 首次量尺寸(隐形帧)落盘, 下一帧起才是真正可见可点帧。
@@ -2956,8 +3293,9 @@ mod general_language_tests {
                 "zh-CN",
                 &mut session,
                 &mut high_refresh,
-                &mut undo_text,
-            );
+                &mut undo_state,
+            )
+            .selected_language;
         });
         primed.textures_delta.clear();
 
@@ -2969,8 +3307,9 @@ mod general_language_tests {
                 "zh-CN",
                 &mut session,
                 &mut high_refresh,
-                &mut undo_text,
-            );
+                &mut undo_state,
+            )
+            .selected_language;
         });
         first.textures_delta.clear();
 
@@ -3018,8 +3357,9 @@ mod general_language_tests {
                 "zh-CN",
                 &mut session,
                 &mut high_refresh,
-                &mut undo_text,
-            );
+                &mut undo_state,
+            )
+            .selected_language;
         });
         second.textures_delta.clear();
         assert_eq!(picked, None, "点击菜单外部不应产生语言选中回传");

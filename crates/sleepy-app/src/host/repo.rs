@@ -23,6 +23,7 @@ use rusqlite::Connection;
 use sleepy_core::conflict::prune_conflict_default_top;
 use sleepy_core::migration::database::{CourseDao, PeriodTableDao, SqliteDaos, TimeTableDao};
 use sleepy_core::model::{Course, CourseColor, PeriodTable, TimeTable};
+use sleepy_core::period_deletion::{delete_period_table_atomically, PeriodTableDeletionStore};
 use sleepy_core::prefs::store::{AppPrefs, PrefsStore};
 use sleepy_core::undo::{UndoManager, UndoSnapshot};
 use sleepy_jw::pipeline::preview::ScheduleImportStore;
@@ -810,6 +811,17 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         Ok(())
     }
 
+    /// PeriodTableDao.deleteById 对位: 单行删除, 由调用方先冻结绑定课表。
+    fn delete_period_row(&self, id: i64) -> Result<(), String> {
+        self.conn
+            .execute(
+                "DELETE FROM period_tables WHERE id = ?1",
+                rusqlite::params![id],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     /// CourseDao.update(@Update): UPDATE 非 REPLACE — REPLACE 会触发外键级联误删。
     fn update_course_row(&self, c: &Course) -> Result<(), String> {
         self.conn
@@ -1147,6 +1159,21 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         self.on_data_changed();
         self.prune_default_top_prefs();
     }
+
+    /// deletePeriodTableAtomically(core/period_deletion.rs) 宿主接线:
+    /// 绑定课表先冻结生效作息, 再删源; 仅返回 true 才通知小组件刷新。
+    pub fn delete_period_table(
+        &mut self,
+        id: i64,
+        only_if_unbound: bool,
+        date: chrono::NaiveDate,
+    ) -> Result<bool, String> {
+        let result = delete_period_table_atomically(self, id, only_if_unbound, date)?;
+        if result {
+            self.on_data_changed();
+        }
+        Ok(result)
+    }
 }
 
 /// jw-1 闭批 ScheduleImportStore 适配 (MemStore 参考语义):
@@ -1274,6 +1301,71 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> ScheduleImportStore for Repo<S, F> {
 
     fn now_millis(&mut self) -> i64 {
         (self.now)()
+    }
+}
+
+/// PeriodTableDeletionStore 适配: atomic = BEGIN/SAVEPOINT, 与
+/// ScheduleImportStore::atomic 同一事务实现, 仅签名(闭包取 &mut dyn Trait)不同。
+impl<S: PrefsStore, F: Fn() -> i64 + Clone> PeriodTableDeletionStore for Repo<S, F> {
+    fn atomic(
+        &mut self,
+        block: &mut dyn FnMut(
+            &mut dyn sleepy_core::period_deletion::PeriodTableDeletionOps,
+        ) -> Result<bool, String>,
+    ) -> Result<bool, String> {
+        let depth = self.tx_depth + 1;
+        let begin = if depth == 1 {
+            "BEGIN IMMEDIATE".to_string()
+        } else {
+            format!("SAVEPOINT repo_sp_{depth}")
+        };
+        self.conn.execute_batch(&begin).map_err(|e| e.to_string())?;
+        self.tx_depth = depth;
+        let result = block(self);
+        let finish = match &result {
+            Ok(_) if depth == 1 => "COMMIT".to_string(),
+            Ok(_) => format!("RELEASE SAVEPOINT repo_sp_{depth}"),
+            Err(_) if depth == 1 => "ROLLBACK".to_string(),
+            Err(_) => {
+                format!("ROLLBACK TO SAVEPOINT repo_sp_{depth}; RELEASE SAVEPOINT repo_sp_{depth}")
+            }
+        };
+        self.tx_depth -= 1;
+        self.conn
+            .execute_batch(&finish)
+            .map_err(|e| e.to_string())?;
+        result
+    }
+}
+
+/// PeriodTableDeletionOps 适配: 绑定课表查询复用 getAll+filter(同口径
+/// get_bound_tables), capture_undo 转调 capture_for_undo(事务内可调, 纯读写)。
+impl<S: PrefsStore, F: Fn() -> i64 + Clone> sleepy_core::period_deletion::PeriodTableDeletionOps
+    for Repo<S, F>
+{
+    fn get_period(&mut self, id: i64) -> Result<Option<PeriodTable>, String> {
+        Ok(Repo::get_period(self, id))
+    }
+
+    fn get_bound_tables(&mut self, id: i64) -> Result<Vec<TimeTable>, String> {
+        Ok(self
+            .get_all_tables()
+            .into_iter()
+            .filter(|t| t.period_table_id == Some(id))
+            .collect())
+    }
+
+    fn capture_undo(&mut self) -> Result<(), String> {
+        self.capture_for_undo();
+        Ok(())
+    }
+
+    fn update_table(&mut self, table: &TimeTable) -> Result<(), String> {
+        self.update_table_row(table)
+    }
+
+    fn delete_period(&mut self, id: i64) -> Result<(), String> {
+        self.delete_period_row(id)
     }
 }
 /// PolicySaveSink 落库适配(u11q): executePolicyAndSave 编排的持久层
@@ -1446,5 +1538,110 @@ mod g14c_187_188_undo_redo_failure_tests {
             repo.undo.has_snapshot(),
             "重做失败后下一次修改仍应被捕获进撤销栈"
         );
+    }
+}
+
+#[cfg(test)]
+mod period_table_deletion_tests {
+    //! PeriodTableDeletion.kt(34 行, b356e2349)接线验收: 仓库层
+    //! delete_period_table 对 only_if_unbound / 绑定冻结 / 撤销的覆盖。
+    use super::*;
+    use sleepy_core::prefs::store::JsonFilePrefs;
+
+    fn test_repo() -> Repo<JsonFilePrefs, fn() -> i64> {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        Repo::new(conn, prefs, (|| 1_700_000_000_000) as fn() -> i64)
+    }
+
+    fn base_period() -> PeriodTable {
+        PeriodTable {
+            name: "共享作息".to_owned(),
+            nodes_per_day: 8,
+            time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+            ..PeriodTable::default()
+        }
+    }
+
+    fn base_table() -> TimeTable {
+        TimeTable {
+            name: "甲".to_owned(),
+            start_date: "2026-09-07".to_owned(),
+            max_week: 20,
+            nodes_per_day: 12,
+            time_json: "stale".to_owned(),
+            ..TimeTable::default()
+        }
+    }
+
+    fn today() -> chrono::NaiveDate {
+        chrono::NaiveDate::from_ymd_opt(2026, 9, 10).unwrap()
+    }
+
+    #[test]
+    fn deletes_bound_table_and_freezes_effective_content() {
+        let mut repo = test_repo();
+        let period_id = repo.insert_period_table_stamped(base_period());
+        let period = repo.get_period(period_id).unwrap();
+        let table_id = repo
+            .insert_table(TimeTable {
+                period_table_id: Some(period_id),
+                ..base_table()
+            })
+            .unwrap();
+
+        let deleted = repo.delete_period_table(period_id, false, today()).unwrap();
+        assert!(deleted);
+        assert!(repo.get_period(period_id).is_none());
+
+        let table = repo.get_table(table_id).unwrap();
+        assert_eq!(table.period_table_id, None);
+        let expected = base_table().hydrated_with(Some(&period), today());
+        assert_eq!(table.time_json, expected.time_json);
+        assert_eq!(table.nodes_per_day, expected.nodes_per_day);
+    }
+
+    #[test]
+    fn only_if_unbound_refuses_when_still_bound() {
+        let mut repo = test_repo();
+        let period_id = repo.insert_period_table_stamped(base_period());
+        repo.insert_table(TimeTable {
+            period_table_id: Some(period_id),
+            ..base_table()
+        })
+        .unwrap();
+        let snapshot_count_before = repo.undo.has_snapshot();
+
+        let deleted = repo.delete_period_table(period_id, true, today()).unwrap();
+        assert!(!deleted);
+        assert!(repo.get_period(period_id).is_some());
+        assert_eq!(repo.undo.has_snapshot(), snapshot_count_before);
+    }
+
+    #[test]
+    fn missing_id_returns_false() {
+        let mut repo = test_repo();
+        let deleted = repo.delete_period_table(99_999, false, today()).unwrap();
+        assert!(!deleted);
+    }
+
+    #[test]
+    fn undo_restores_deleted_period_table() {
+        let mut repo = test_repo();
+        let period_id = repo.insert_period_table_stamped(base_period());
+        let table_id = repo
+            .insert_table(TimeTable {
+                period_table_id: Some(period_id),
+                ..base_table()
+            })
+            .unwrap();
+
+        let deleted = repo.delete_period_table(period_id, false, today()).unwrap();
+        assert!(deleted);
+
+        assert!(repo.restore_last_snapshot());
+        assert!(repo.get_period(period_id).is_some());
+        let table = repo.get_table(table_id).unwrap();
+        assert_eq!(table.period_table_id, Some(period_id));
     }
 }

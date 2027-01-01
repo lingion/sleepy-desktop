@@ -18,15 +18,32 @@ pub(crate) fn paint(
     settings_style: SettingsStyle,
 ) {
     let language_code = app.repo.prefs().get_language();
-    if let Some(selected) = show_general_page(
+    let high_refresh_before = app.general_high_refresh;
+    let outcome = show_general_page(
         ui,
         scheme,
         settings_style,
         &language_code,
         &mut app.general_language_menu,
         &mut app.general_high_refresh,
-        &mut app.general_undo_depth,
-    ) {
+        &mut app.general_undo_state,
+    );
+    if let Some(selected) = outcome.selected_language {
         app.repo.prefs_mut().set_language(selected);
+    }
+    // GeneralSettingsScreen.kt:101-103 SettingToggleRow.onCheckedChange 双写:
+    // AppPrefs.setHighRefresh + HighRefreshRate.apply(桌面无 Activity 刷新率
+    // 接口, 窗口实际刷新率由系统/合成器决定, 本层只落盘偏好, 记档于 PR 说明)。
+    if app.general_high_refresh != high_refresh_before {
+        app.repo
+            .prefs_mut()
+            .set_high_refresh(app.general_high_refresh);
+    }
+    // GeneralSettingsScreen.kt:51-55 setUndoDepth 双写: AppPrefs.setUndoDepth +
+    // UndoManager.applyMaxDepth, 接缝消费方(本文件)落地写穿偏好并同步正在使用
+    // 的撤回管理器, 立刻生效(不需要重开应用)。
+    if let Some(depth) = outcome.undo_persist_depth {
+        app.repo.prefs_mut().set_undo_depth(depth);
+        app.repo.undo_mut().apply_max_depth(depth);
     }
 }
