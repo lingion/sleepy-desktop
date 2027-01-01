@@ -2145,7 +2145,7 @@ pub fn show_jw_error_dialog(
     let theme = crate::render::dialog_shell::current_dialog_theme(ctx).unwrap_or(
         crate::render::dialog_shell::DialogTheme {
             style: crate::shell::nav::UiStyle::Classic,
-            dark: ctx.style().visuals.dark_mode,
+            dark: ctx.global_style().visuals.dark_mode,
             tier: None,
         },
     );
