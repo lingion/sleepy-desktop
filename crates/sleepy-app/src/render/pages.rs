@@ -3131,7 +3131,7 @@ impl WeekPager {
     }
 }
 
-/// Live pages and screenshot scenes share the same moving page layers.
+/// Live pages and screenshot scenes share the same moving page painter.
 /// Only a resting page accepts content input; horizontal swipes can interrupt motion.
 pub fn show_week_pager(
     ui: &mut Ui,
@@ -3153,7 +3153,8 @@ pub fn show_week_pager(
         },
     );
     if can_swipe {
-        if response.drag_started() {
+        let delta = response.drag_delta();
+        if response.drag_started() && delta.x.abs() > delta.y.abs() {
             if let Some(pos) = response.interact_pointer_pos() {
                 pager.begin_drag(pos.x - response.drag_delta().x, now);
             }
@@ -3163,8 +3164,8 @@ pub fn show_week_pager(
                 pager.drag_to(pos.x, viewport.width(), max_week);
             }
         }
-        if response.drag_stopped()
-            || (pager.drag_anchor.is_some() && !ui.input(|i| i.pointer.primary_down()))
+        if pager.drag_anchor.is_some()
+            && (response.drag_stopped() || !ui.input(|i| i.pointer.primary_down()))
         {
             pager.end_drag(max_week, now);
         }

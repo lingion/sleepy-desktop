@@ -66,6 +66,32 @@ fn pager_frame(ctx: &Context, pager: &mut WeekPager, time: f64, events: Vec<Even
 }
 
 #[test]
+fn p07_vertical_pointer_drag_does_not_start_week_page_motion() {
+    let ctx = Context::default();
+    let mut pager = WeekPager::new(3);
+    pager_frame(&ctx, &mut pager, 0.0, vec![]);
+    let down = egui::pos2(200.0, 100.0);
+    pager_frame(
+        &ctx,
+        &mut pager,
+        0.01,
+        vec![Event::PointerMoved(down), pointer(down, true)],
+    );
+    pager_frame(
+        &ctx,
+        &mut pager,
+        0.02,
+        vec![Event::PointerMoved(egui::pos2(202.0, 140.0))],
+    );
+    assert_eq!(pager.settled(), Some(3));
+    let up = egui::pos2(204.0, 300.0);
+    pager_frame(&ctx, &mut pager, 0.03, vec![Event::PointerMoved(up)]);
+    pager_frame(&ctx, &mut pager, 0.04, vec![pointer(up, false)]);
+    assert_eq!(pager.position, 3.0);
+    assert_eq!(pager.settled(), Some(3));
+}
+
+#[test]
 fn p07_pointer_drag_can_reverse_and_release_back_to_original_page() {
     let ctx = Context::default();
     let mut pager = WeekPager::new(3);
