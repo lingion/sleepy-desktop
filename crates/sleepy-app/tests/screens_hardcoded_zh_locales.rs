@@ -3,7 +3,7 @@
 use egui::{Context, RawInput, Rect, Shape};
 use sleepy_app::render::settings::show_appearance_sections;
 use sleepy_app::render::sheets::show_course_detail_sheet;
-use sleepy_app::render::strings::{current_ui_locale, set_ui_locale};
+use sleepy_app::render::strings::{current_ui_locale, resolve_string, set_ui_locale};
 use sleepy_app::screens::mine::settings::appearance::theme_mode_options;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::screens::today::detail::course_detail;
@@ -40,7 +40,7 @@ fn painted_text(mut paint: impl FnMut(&mut egui::Ui)) -> Vec<String> {
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(
             egui::Pos2::ZERO,
-            egui::vec2(900.0, 900.0),
+            egui::vec2(900.0, 2400.0),
         )),
         ..Default::default()
     };
@@ -53,6 +53,91 @@ fn painted_text(mut paint: impl FnMut(&mut egui::Ui)) -> Vec<String> {
         collect(&clipped.shape, &mut texts);
     }
     texts
+}
+
+fn assert_no_chinese(texts: &[String], user_values: &[&str]) {
+    for text in texts {
+        let mut ui_text = text.clone();
+        for value in user_values {
+            ui_text = ui_text.replace(value, "");
+        }
+        assert!(
+            !ui_text
+                .chars()
+                .any(|ch| matches!(ch, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')),
+            "English UI contains Chinese: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn display_models_resolve_at_paint_after_switching_locale() {
+    use sleepy_app::screens::mine::settings::display::{
+        display_content_sliders, grid_rows, holiday_rows, DisplayRowKind, DisplaySection,
+        CONFLICT_STYLE_OPTIONS,
+    };
+    // 这些配置模拟进页时保留的状态，语言切换过程中不重建。
+    let rows = [grid_rows(true), holiday_rows(true)].concat();
+    let sliders = ["stack", "fold", "rail"]
+        .into_iter()
+        .flat_map(|style| display_content_sliders(DisplaySection::All, style))
+        .collect::<Vec<_>>();
+    let original_labels = [
+        "叠层偏移",
+        "折角揭示",
+        "侧边竖轨",
+        "网格视图缩放",
+        "周视图缩放",
+        "卡片圆角",
+        "叠层偏移量",
+        "折角幅度",
+        "右缘让宽",
+        "教室",
+        "教师",
+        "无",
+        "灰色",
+        "灰色加删除线",
+    ];
+    let mut original_frame = None;
+    for locale in ["zh-CN", "en", "zh-CN"] {
+        with_locale(locale, || {
+            let texts = painted_text(|ui| {
+                for (_, label_key) in CONFLICT_STYLE_OPTIONS {
+                    ui.label(resolve_string(label_key));
+                }
+                for slider in &sliders {
+                    ui.label(resolve_string(slider.label));
+                }
+                for row in &rows {
+                    ui.label(resolve_string(row.key));
+                    if let DisplayRowKind::Segmented { options } = &row.kind {
+                        // 宿主 paint_display_row 同样在绘制分段时解析键。
+                        for (_, label_key) in options {
+                            let _ = ui.selectable_label(false, resolve_string(label_key));
+                        }
+                    }
+                }
+            });
+            if locale == "en" {
+                assert_no_chinese(&texts, &[]);
+                assert!(texts
+                    .iter()
+                    .any(|text| text == &resolve_string("settings_grid_sub_teacher")));
+            } else {
+                for label in original_labels {
+                    assert!(
+                        texts.iter().any(|text| text == label),
+                        "missing {label}: {texts:?}"
+                    );
+                }
+                if let Some(original) = &original_frame {
+                    assert_eq!(&texts, original);
+                } else {
+                    original_frame = Some(texts);
+                }
+            }
+        });
+    }
 }
 
 #[test]
