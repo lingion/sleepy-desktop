@@ -654,6 +654,165 @@ pub fn period_back_action(unsaved_new: bool, has_discard_pending: bool) -> Perio
     period_back_decision(unsaved_new, has_discard_pending)
 }
 
+/// Complete overlay entry points for the period route. Replace the route's
+/// outer Modal with these functions in the glass branch; classic content APIs
+/// above retain their geometry and behavior.
+fn glass_period_alert(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    title_key: &str,
+    body: impl FnOnce(&mut egui::Ui) -> bool,
+    confirm_key: &str,
+    destructive: bool,
+    confirm: PeriodEditAction,
+    cancel: PeriodEditAction,
+) -> Option<PeriodEditAction> {
+    use crate::render::dialog_actions::{
+        show_glass_dialog_actions, DialogActionChoice, DialogActionSpec,
+    };
+    let (response, action) = crate::render::dialog_shell::themed_dialog(
+        ctx,
+        scheme,
+        theme,
+        id,
+        &resolve_string(title_key),
+        |ui, _| body(ui),
+        |ui, width, enabled| {
+            show_glass_dialog_actions(
+                ui,
+                scheme,
+                &DialogActionSpec {
+                    dismiss: Some(&resolve_string("cancel")),
+                    third: None,
+                    confirm: &resolve_string(confirm_key),
+                    destructive,
+                    third_destructive: false,
+                },
+                width,
+                enabled,
+            )
+            .map(|choice| match choice {
+                DialogActionChoice::Confirm => confirm,
+                DialogActionChoice::Dismiss | DialogActionChoice::Third => cancel.clone(),
+            })
+        },
+    );
+    action.or_else(|| crate::render::dialog_shell::dismiss_requested(&response).then_some(cancel))
+}
+
+pub fn show_glass_period_preview_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    bound_count: usize,
+    preview: &PeriodTablePreview,
+) -> Option<PeriodEditAction> {
+    let display = period_preview_display(bound_count, preview);
+    glass_period_alert(
+        ctx,
+        scheme,
+        theme,
+        id,
+        "period_table_save_preview_title",
+        |ui| {
+            show_period_preview(ui, scheme, &display);
+            true
+        },
+        "period_table_preview_confirm",
+        false,
+        PeriodEditAction::ConfirmSave,
+        PeriodEditAction::CancelSave,
+    )
+}
+
+pub fn show_glass_period_delete_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    source: &PeriodTable,
+    tables: &[TimeTable],
+    unsaved_new: bool,
+) -> Option<PeriodEditAction> {
+    let dialog = period_delete_dialog(source, tables, unsaved_new)?;
+    glass_period_alert(
+        ctx,
+        scheme,
+        theme,
+        id,
+        "period_table_delete_confirm",
+        |ui| {
+            crate::render::dialog_shell::glass_body_label(
+                ui,
+                &dialog.body,
+                scheme.on_surface_variant,
+            );
+            if let Some(hint) = &dialog.bound_hint {
+                ui.add_space(8.0);
+                crate::render::dialog_shell::glass_body_label(ui, hint, scheme.on_surface_variant);
+            }
+            true
+        },
+        "delete",
+        true,
+        PeriodEditAction::ConfirmDelete,
+        PeriodEditAction::CancelDelete,
+    )
+}
+
+pub fn show_glass_period_copy_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    name: &mut String,
+    source: &PeriodTable,
+    tables: &[TimeTable],
+    periods: &[PeriodTable],
+) -> Option<PeriodEditAction> {
+    glass_period_alert(
+        ctx,
+        scheme,
+        theme,
+        id,
+        "period_table_copy_dialog_title",
+        |ui| {
+            let candidate = sleepy_core::format::kotlin_trim(name).to_string();
+            let taken = !sleepy_core::format::kotlin_is_blank(&candidate)
+                && matches!(
+                    check_period_copy_name(&candidate, tables, periods, source),
+                    PeriodCopyCheck::NameTaken
+                );
+            let label = resolve_string("period_table_name_label");
+            let error = resolve_string("period_table_name_taken");
+            filled_text_field(
+                ui,
+                scheme,
+                name,
+                FilledTextFieldOptions {
+                    label: Some(&label),
+                    error: taken,
+                    supporting_text: taken.then_some(error.as_str()),
+                    ..Default::default()
+                },
+            );
+            let candidate = sleepy_core::format::kotlin_trim(name);
+            !sleepy_core::format::kotlin_is_blank(candidate)
+                && !matches!(
+                    check_period_copy_name(candidate, tables, periods, source),
+                    PeriodCopyCheck::NameTaken
+                )
+        },
+        "ok",
+        false,
+        PeriodEditAction::ConfirmCopy,
+        PeriodEditAction::CancelCopy,
+    )
+}
+
 /// 保存按钮点击的前半段(:299-317): 校验失败只回填错误文案; 通过则产出待存行
 /// 并交给调用方去算受影响课表预览(:319-326, 仓库读取留给接线批次)。
 pub fn apply_request_save(state: &mut PeriodEditState) -> Option<PeriodTable> {

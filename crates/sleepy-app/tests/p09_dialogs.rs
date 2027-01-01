@@ -187,6 +187,76 @@ fn g046_table_delete_and_course_save_error_use_scoped_glass_shell() {
 }
 
 #[test]
+fn period_dialogs_share_the_alert_shell_and_copy_preserves_draft() {
+    use sleepy_app::render::dialog_shell::DialogTheme;
+    use sleepy_app::render::period_edit::{
+        show_glass_period_copy_dialog, show_glass_period_delete_dialog,
+        show_glass_period_preview_dialog,
+    };
+    let source = sleepy_core::model::PeriodTable {
+        id: 1,
+        name: "source".into(),
+        nodes_per_day: 12,
+        time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.into(),
+        smart_config_json: String::new(),
+        combo_schedule_json: String::new(),
+        created_at: 0,
+        updated_at: 0,
+    };
+    let preview = sleepy_core::time_table::PeriodTablePreview {
+        changed_courses: vec![],
+        unchanged_count: 2,
+    };
+    for mode in 0..3 {
+        let ctx = context();
+        let mut name = "copy".to_string();
+        let mut output = None;
+        for frame in 0..4 {
+            output = Some(run(&ctx, input(f64::from(frame)), |ui| {
+                let theme = DialogTheme {
+                    style: UiStyle::LiquidGlass,
+                    dark: false,
+                    tier: None,
+                };
+                let id = egui::Id::unique("p09_period");
+                let action = match mode {
+                    0 => show_glass_period_preview_dialog(
+                        ui.ctx(),
+                        &light_scheme(),
+                        theme,
+                        id,
+                        1,
+                        &preview,
+                    ),
+                    1 => show_glass_period_delete_dialog(
+                        ui.ctx(),
+                        &light_scheme(),
+                        theme,
+                        id,
+                        &source,
+                        &[],
+                        false,
+                    ),
+                    _ => show_glass_period_copy_dialog(
+                        ui.ctx(),
+                        &light_scheme(),
+                        theme,
+                        id,
+                        &mut name,
+                        &source,
+                        &[],
+                        std::slice::from_ref(&source),
+                    ),
+                };
+                assert!(action.is_none());
+            }));
+        }
+        assert!(output.unwrap().shapes.iter().any(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.corner_radius.nw == 34 && (rect.rect.width() - 320.0).abs() < 0.5)));
+        assert_eq!(name, "copy");
+    }
+}
+
+#[test]
 fn g099_equal_cells_use_widest_label_and_three_actions_stack() {
     use sleepy_app::render::dialog_actions::{glass_action_layout, DialogActionLayout};
     assert_eq!(
