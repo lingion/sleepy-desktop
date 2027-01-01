@@ -12,7 +12,7 @@ pub(crate) fn paint(
 ) {
     let rows = common_rows(false);
     app.paint_common_rows(ui, scheme, settings_style, &rows);
-    for row in week_rows(false) {
+    for row in week_rows(app.repo.prefs().is_week_two_column()) {
         app.paint_display_row(ui, scheme, settings_style, &row);
     }
     for row in grid_rows(false) {

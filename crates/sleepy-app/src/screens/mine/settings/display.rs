@@ -227,6 +227,26 @@ pub fn selected_two_column_mode_days(mode: &str) -> bool {
     mode == "days"
 }
 
+/// ScheduleDisplayGroups.kt:265-277: only these two rows write the week mode.
+pub fn week_mode_value(row_key: &str) -> Option<&'static str> {
+    match row_key {
+        "settings_week_two_column_days" => Some("days"),
+        "settings_week_two_column_balance" => Some("balance"),
+        _ => None,
+    }
+}
+
+pub fn select_week_mode<S: sleepy_core::prefs::store::PrefsStore>(
+    prefs: &mut sleepy_core::prefs::store::AppPrefs<S>,
+    row_key: &str,
+) -> bool {
+    let Some(value) = week_mode_value(row_key) else {
+        return false;
+    };
+    prefs.set_week_two_column_mode(value);
+    true
+}
+
 /// 共同/周/网格/节假日行种类。
 #[derive(Debug, Clone, PartialEq)]
 pub enum DisplayRowKind {

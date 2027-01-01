@@ -71,6 +71,76 @@ const GLASMIO_LEADING_SPACER_DP: f32 = 12.0;
 /// 分隔线内缩 dividerInset。
 pub const DIVIDER_INSET_DP: f32 = 16.0;
 
+/// SettingsCards.kt:318-369: a selected radio row has accent text and a check.
+pub fn show_display_mode_option(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    row: &crate::screens::mine::settings::display::DisplayRow,
+    selected: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), list_row_min_height(style, false)),
+        egui::Sense::click(),
+    );
+    let response = ui.interact(rect, ui.scope_id().with(row.key), response.sense);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::RadioButton,
+            ui.is_enabled(),
+            selected,
+            crate::render::strings::resolve_string(row.key),
+        )
+    });
+    if row.show_top_separator {
+        ui.painter().hline(
+            rect.min.x + LIST_ROW_HORIZONTAL_PADDING_DP..=rect.max.x,
+            rect.top(),
+            egui::Stroke::new(
+                1.0 / ui.ctx().pixels_per_point(),
+                crate::render::theme::with_alpha(scheme.outline_variant, 0.3),
+            ),
+        );
+    }
+    let color = if selected {
+        scheme.primary
+    } else {
+        scheme.on_surface
+    };
+    let mut format = text_format(TypeToken::BodyMedium);
+    format.color = color;
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            crate::render::strings::resolve_string(row.key),
+            format,
+        ));
+    ui.painter().galley(
+        egui::pos2(
+            rect.left() + LIST_ROW_HORIZONTAL_PADDING_DP,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        color,
+    );
+    if selected {
+        let check = egui::Rect::from_center_size(
+            egui::pos2(
+                rect.right() - LIST_ROW_HORIZONTAL_PADDING_DP - 8.5,
+                rect.center().y,
+            ),
+            egui::vec2(17.0, 17.0),
+        );
+        paint_icon(
+            ui.painter(),
+            &crate::render::icons::CHECK_ROUNDED,
+            check,
+            scheme.primary,
+        );
+    }
+    response
+}
+
 /// classic SettingsListRow 最小行高(:72); glasmio 走 preference 单点(:469)。
 pub fn list_row_min_height(style: SettingsStyle, has_description: bool) -> f32 {
     preference_row_height(has_description, false, style.is_glasmio())

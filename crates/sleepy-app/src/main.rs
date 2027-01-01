@@ -8707,6 +8707,18 @@ impl ShellApp {
     ) {
         match &row.kind {
             DisplayRowKind::Toggle => {
+                if row.key == "settings_week_two_column" {
+                    let mut on = self.repo.prefs().is_week_two_column();
+                    if ui.checkbox(&mut on, resolve_string(row.key)).changed() {
+                        self.repo.prefs_mut().set_week_two_column(on);
+                        self.repo
+                            .prefs()
+                            .store()
+                            .persist()
+                            .expect("prefs persist failed");
+                    }
+                    return;
+                }
                 let on = self
                     .display_toggles
                     .entry(row.key.to_owned())
@@ -8763,6 +8775,29 @@ impl ShellApp {
                             .expect("prefs persist failed");
                     }
                     self.display_segments.insert(row.key.to_owned(), key);
+                }
+            }
+            DisplayRowKind::ModeOption => {
+                use sleepy_app::screens::mine::settings::display::{
+                    select_week_mode, week_mode_value,
+                };
+                let selected = week_mode_value(row.key)
+                    .is_some_and(|value| self.repo.prefs().get_week_two_column_mode() == value);
+                if sleepy_app::render::settings::show_display_mode_option(
+                    ui,
+                    scheme,
+                    settings_style,
+                    row,
+                    selected,
+                )
+                .clicked()
+                    && select_week_mode(self.repo.prefs_mut(), row.key)
+                {
+                    self.repo
+                        .prefs()
+                        .store()
+                        .persist()
+                        .expect("prefs persist failed");
                 }
             }
             DisplayRowKind::Slider => {
