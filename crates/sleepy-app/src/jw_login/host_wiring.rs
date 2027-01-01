@@ -151,6 +151,7 @@ pub fn should_consume_result_on_leaving_page(result: &LoginHostResult) -> bool {
 /// `main.rs` 字段的具体类型), 测试传假时钟闭包。
 pub struct LoginHost<F: Fn() -> i64 + Clone> {
     diagnostic_session_id: String,
+    live_diagnostics: super::live_diagnostics::LiveDiagnostics,
     native_downloads: super::cookies::NativeDownloadQueue,
     native_download_capture: VecDeque<super::cookies::NativeDownloadCapture>,
     download_stages: VecDeque<&'static str>,
@@ -321,6 +322,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 chrono::Local::now().format("%Y%m%d-%H%M%S"),
                 uuid::Uuid::new_v4()
             ),
+            live_diagnostics: super::live_diagnostics::LiveDiagnostics::default(),
             native_downloads: super::cookies::NativeDownloadQueue::default(),
             native_download_capture: VecDeque::new(),
             download_stages: VecDeque::new(),
@@ -513,10 +515,29 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// `frame_host` 在场时才做事, 与 Script 分支互不干扰。
     pub fn pump(&mut self) {
         self.pump_native_downloads();
+        self.live_diagnostics.tick((self.now)());
+        // 终态暂缓交付期间仍要消费诊断回调，避免主循环提前销毁 WebView。
+        let mut diagnostic_events = Vec::new();
+        if let Ok(mut events) = self.events.lock() {
+            let mut keep = Vec::new();
+            for event in events.drain(..) {
+                match event {
+                    LoginShellEvent::DiagnosticSnapshot(token, raw) => {
+                        diagnostic_events.push((token, raw))
+                    }
+                    other => keep.push(other),
+                }
+            }
+            *events = keep;
+        }
+        for (token, raw) in diagnostic_events {
+            self.live_diagnostics.accept(token, &raw);
+        }
         if !matches!(self.result, LoginHostResult::Pending) {
             return;
         }
         self.pump_capture_parse();
+        self.start_terminal_diagnostics();
         if !matches!(self.result, LoginHostResult::Pending) {
             return;
         }
@@ -581,6 +602,57 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         if let Some(webview) = &self.webview {
             let _ = drain_login_shell_commands(&self.commands_rx, webview);
         }
+        self.start_terminal_diagnostics();
+    }
+
+    fn start_terminal_diagnostics(&mut self) {
+        if !matches!(
+            self.result,
+            LoginHostResult::Pending | LoginHostResult::Closed
+        ) && !self.live_diagnostics.has_snapshot()
+        {
+            if let Some(record) = self.capture_record.clone() {
+                self.request_diagnostic_snapshot(record);
+            }
+        }
+    }
+
+    pub fn request_diagnostic_snapshot(&mut self, record: FrameCaptureResult) {
+        let Some(webview) = self.webview.as_ref() else {
+            return;
+        };
+        let mut snapshot =
+            crate::screens::import::diag_dump::DiagnosticSnapshot::from_result(record);
+        snapshot.cookies_full = webview
+            .cookies_for_url(&self.capture_url())
+            .ok()
+            .map(|cookies| {
+                cookies
+                    .iter()
+                    .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            });
+        let token = self.live_diagnostics.begin(snapshot, (self.now)());
+        let events = self.events.clone();
+        let _ = webview.evaluate_script_with_callback(
+            super::live_diagnostics::DOM_SNAPSHOT_JS,
+            move |raw| {
+                if let Ok(mut sink) = events.lock() {
+                    sink.push(LoginShellEvent::DiagnosticSnapshot(token, raw));
+                }
+            },
+        );
+    }
+
+    pub fn diagnostic_pending(&self) -> bool {
+        self.live_diagnostics.is_pending()
+    }
+
+    pub fn take_diagnostic_snapshot(
+        &mut self,
+    ) -> Option<crate::screens::import::diag_dump::DiagnosticSnapshot> {
+        self.live_diagnostics.take_ready()
     }
 
     pub fn diagnostic_session_id(&self) -> &str {
@@ -1239,7 +1311,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
 
     /// 与安卓 lastCaptureResult/lastDiagnosticSnapshot 一样，仅供内存与主动导出。
     pub fn take_capture_record(&mut self) -> Option<FrameCaptureResult> {
-        if self.capture_parse_rx.is_some() {
+        if self.capture_parse_rx.is_some() || self.live_diagnostics.is_pending() {
             return None;
         }
         self.capture_record.take()
@@ -1456,6 +1528,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 析构销毁 (wry 语义); 仍 `Pending` 时落 `Closed`, 已有终态结果保留
     /// 不覆盖 (见模块文档末段)。
     pub fn close(&mut self) {
+        self.live_diagnostics.cancel();
         self.native_downloads.cancel();
         self.capture_parse_rx = None;
         if matches!(self.result, LoginHostResult::Pending) {
@@ -1471,6 +1544,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 
     pub fn result(&self) -> &LoginHostResult {
+        if self.live_diagnostics.is_pending() {
+            return &LoginHostResult::Pending;
+        }
         &self.result
     }
 
@@ -1483,6 +1559,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 方法职责内, 原样返回 `None`、不改动 `self.result`(`Parsed`/`Closed`
     /// 仍由调用方经 `into_result` 整体取走收口)。
     pub fn take_retryable_error(&mut self) -> Option<String> {
+        if self.live_diagnostics.is_pending() {
+            return None;
+        }
         let message = retryable_error_message(&self.result)?;
         self.result = LoginHostResult::Pending;
         Some(message)

@@ -19,6 +19,7 @@ pub mod diag_network;
 pub mod diagnostics;
 pub mod frames;
 pub mod host_wiring;
+pub mod live_diagnostics;
 pub mod open_request;
 pub mod outcome;
 pub mod parsers_wiring;

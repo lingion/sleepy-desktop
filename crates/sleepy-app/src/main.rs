@@ -4136,6 +4136,7 @@ impl eframe::App for ShellApp {
         self.consume_pending_login_open(frame);
         self.close_jw_login_host_if_left_page();
         self.consume_pending_toggle_ua(frame);
+        let mut live_diagnostic_snapshot = None;
         // M-071 批次 3: 教务登录壳宿主每帧推进一次。
         if let Some(host) = self.jw_login_host.as_mut() {
             if self.diag_session.attach_owner(host.diagnostic_session_id()) {
@@ -4148,6 +4149,11 @@ impl eframe::App for ShellApp {
             }
             host.pump();
             host.drain_download_diagnostics(&mut self.diag_session);
+            live_diagnostic_snapshot = host.take_diagnostic_snapshot();
+            if host.diagnostic_pending() {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(25));
+            }
             // 终态可能带最后一条提示，必须在 take/into_result 销毁宿主前取尽。
             while let Some(notice) = host.take_notice() {
                 self.import_notice_queue.push_back(notice);
@@ -4198,6 +4204,12 @@ impl eframe::App for ShellApp {
             }
         }
         self.retain_login_capture_record(capture_record);
+        if let Some(snapshot) = live_diagnostic_snapshot {
+            if let Some(job) = self.pending_diag_dump.as_mut() {
+                job.snapshot = snapshot.clone();
+            }
+            self.last_diagnostic_snapshot = Some(snapshot);
+        }
 
         // host-runtime 义务 2: 单实例通道帧 drain — Wake 聚焦主窗,
         // Payload 已进 receiver 槽 → 切 Manage + 打开导入页(基线
@@ -7016,6 +7028,9 @@ impl ShellApp {
                         self.last_capture_result.clone().expect("has_record"),
                     )
                 });
+                if let Some(host) = self.jw_login_host.as_mut() {
+                    host.request_diagnostic_snapshot(snapshot.result.clone());
+                }
                 // :826 parsedSchool ?: selectedSchool; school null → Fail("未选择学校")(:389-390)。
                 let school = self
                     .import_parsed
@@ -7043,6 +7058,13 @@ impl ShellApp {
     /// P2-4 (c): 帧首推进排查包作业(宿主每帧一次)。宣布后首个帧首 = 宣布帧
     /// 上屏(不执行); 再下一帧执行组装, 终态同帧清卡。
     fn pump_diag_dump(&mut self) {
+        if self
+            .jw_login_host
+            .as_ref()
+            .is_some_and(|host| host.diagnostic_pending())
+        {
+            return;
+        }
         let execute = self
             .pending_diag_dump
             .as_mut()

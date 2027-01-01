@@ -390,7 +390,7 @@ impl<F: Fn() -> i64> DiagSession<F> {
 // ==================== 快照与输入 ====================
 
 /// JwDiagnosticSnapshot.kt:3-11 七字段(辅助面默认 null)。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct DiagnosticSnapshot {
     pub result: FrameCaptureResult,
     pub dom_inventory_json: Option<String>,
@@ -399,6 +399,15 @@ pub struct DiagnosticSnapshot {
     pub links_json: Option<String>,
     pub resource_replay_json: Option<String>,
     pub network_live_json: Option<String>,
+}
+
+impl std::fmt::Debug for DiagnosticSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DiagnosticSnapshot")
+            .field("status", &self.result.status)
+            .field("course_count", &self.result.course_count)
+            .finish_non_exhaustive()
+    }
 }
 
 impl DiagnosticSnapshot {

@@ -4,7 +4,7 @@ use sleepy_app::screens::import::diag_dump::DiagSession;
 #[test]
 fn download_body_is_bounded_and_failure_keeps_its_metadata_index() {
     assert_eq!(DOWNLOAD_WORKERS, 2);
-    let mut session = DiagSession::new(|| 0, "download-session".into());
+    let mut session = DiagSession::new("download-session".into(), || 0);
     session.record_download(
         "https://example.invalid/failed",
         "ua",

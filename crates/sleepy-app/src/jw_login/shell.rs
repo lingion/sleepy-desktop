@@ -320,6 +320,7 @@ impl CaptureControl for LoginCaptureState {
 /// 登录壳事件出口 (宿主 egui 侧消费; 全部 Send, 不触 GUI)。
 #[derive(Debug, Clone)]
 pub enum LoginShellEvent {
+    DiagnosticSnapshot(u64, String),
     /// 导航 URL 变化 (doUpdateVisitedHistory / onPageFinished 对位)。
     UrlChanged(String),
     /// 页面开始加载 (onPageStarted 对位, 基线 JwWebViewLoginScreen.kt

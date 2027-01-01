@@ -2,7 +2,7 @@ use sleepy_app::screens::import::diag_dump::{DiagSession, RequestRecord};
 
 #[test]
 fn switching_school_clears_every_diagnostic_channel() {
-    let mut session = DiagSession::new(|| 0, "initial".into());
+    let mut session = DiagSession::new("initial".into(), || 0);
     assert!(session.attach_owner("school-a-window-1"));
     session.record_request(RequestRecord {
         method: None,
