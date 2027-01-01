@@ -150,6 +150,53 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_manage_view_all_shows_state_layer_only_while_pressed_and_keeps_action() {
+    use sleepy_app::render::pages::{show_manage_tab_styled, ManageTabAction};
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let frame = |time, events| {
+        let mut action = None;
+        let mut out = ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 800.0))),
+                ..Default::default()
+            },
+            |ui| {
+                action = show_manage_tab_styled(ui, &scheme, None, 1, 0, UiStyle::Classic);
+            },
+        );
+        let label = sleepy_app::render::strings::resolve_string("manage_view_all_tables");
+        let pos = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.job.text == label => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let held = out.shapes.iter().any(|s| {
+            matches!(&s.shape, egui::Shape::Rect(r)
+            if r.fill == sleepy_app::render::theme::with_alpha(scheme.primary, 0.1))
+        });
+        out.textures_delta.clear();
+        (action, pos, held)
+    };
+    let (_, pos, held) = frame(0.0, vec![]);
+    assert!(!held);
+    let (_, _, held) = frame(0.01, vec![Event::PointerMoved(pos), pointer(pos, true)]);
+    assert!(held);
+    frame(0.02, vec![Event::PointerMoved(pos + egui::vec2(0.5, 0.0))]);
+    let (action, _, held) = frame(0.03, vec![pointer(pos, false)]);
+    assert_eq!(action, Some(ManageTabAction::AllTables));
+    assert!(!held);
+}
+
+#[test]
 fn p07_capsule_spring_scales_whole_group_and_returns_after_release() {
     let ctx = Context::default();
     let pos = egui::pos2(30.0, 30.0);

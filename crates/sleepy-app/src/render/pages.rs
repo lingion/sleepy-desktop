@@ -1617,7 +1617,7 @@ fn manage_current_table_card(
     let view_all = ui
         .painter()
         .layout_job(egui::text::LayoutJob::single_section(
-            MANAGE_VIEW_ALL.to_owned(),
+            resolve_string("manage_view_all_tables"),
             token_format(TypeToken::LabelMedium, scheme.on_surface_variant, false),
         ));
     let button_size = egui::vec2(
@@ -1689,10 +1689,22 @@ fn manage_current_table_card(
                 );
                 let button =
                     Rect::from_min_size(egui::pos2(slot.left(), slot.top() + top_pad), button_size);
-                if ui
-                    .interact(button, ui.scope_id().with("view_all"), Sense::click())
-                    .clicked()
-                {
+                let response = ui.interact(button, ui.scope_id().with("view_all"), Sense::click());
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        resolve_string("manage_view_all_tables"),
+                    )
+                });
+                if response.is_pointer_button_down_on() {
+                    ui.painter().rect_filled(
+                        button,
+                        button.height() * 0.5,
+                        crate::render::theme::with_alpha(scheme.primary, 0.1),
+                    );
+                }
+                if response.clicked() {
                     action = Some(ManageTabAction::AllTables);
                 }
                 ui.painter().galley(

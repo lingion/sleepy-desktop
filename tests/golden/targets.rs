@@ -1357,6 +1357,7 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | "p07_switch_middle"
             | "p07_week_held"
             | "p07_action_held"
+            | "p07_manage_held"
     ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
@@ -1365,7 +1366,22 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
         } else {
             1.0
         });
-        warmup_textures_delta = Some(ctx.run_ui(warmup_input, paint).textures_delta);
+        let warmup = ctx.run_ui(warmup_input, paint);
+        if target.header_variant == "p07_manage_held" {
+            let label = sleepy_app::render::strings::resolve_string("manage_view_all_tables");
+            let pos = warmup
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == label => {
+                        Some(t.pos + t.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .expect("P07 manage fixture paints its actual label");
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("p07-golden-press"), pos));
+        }
+        warmup_textures_delta = Some(warmup.textures_delta);
     } else if target.header_variant == "scroll_bottom" {
         // 提醒页首帧测量实际滚动范围，正式帧读取偏移。两帧共用字体图集。
         warmup_textures_delta = Some(ctx.run_ui(make_input(), paint).textures_delta);
@@ -1381,7 +1397,10 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             ctx.run_ui(make_input(), paint).textures_delta,
         ));
     }
-    if matches!(target.header_variant, "p07_week_held" | "p07_action_held") {
+    if matches!(
+        target.header_variant,
+        "p07_week_held" | "p07_action_held" | "p07_manage_held"
+    ) {
         let pos = ctx
             .data_mut(|d| d.get_temp::<egui::Pos2>(egui::Id::unique("p07-golden-press")))
             .expect("P07 fixture must capture its live response");
@@ -1470,6 +1489,11 @@ fn paint_shell_frame(
     nav_dock: bool,
     header_variant: &'static str,
 ) {
+    let tab = if header_variant == "p07_manage_held" {
+        GoldenTab::Manage
+    } else {
+        tab
+    };
     let mut session = TabSessionState::new("cards");
     session.select(tab.to_shell());
     // core UiStyle → shell 接缝枚举 (prefs_bridge::to_shell_ui_style 单点)。
