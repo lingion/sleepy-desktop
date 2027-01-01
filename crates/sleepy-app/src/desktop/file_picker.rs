@@ -232,7 +232,7 @@ pub fn save_file_with_picker<P: SaveFilePicker + ?Sized>(
 }
 
 /// Legacy path fields may create a new file, but cannot authorize replacement.
-/// Hard-link publication is atomic and fails if another process wins the name.
+/// Publication never replaces a file if another process wins the name.
 pub fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     atomic_write(path, false, |file| file.write_all(bytes))
 }
@@ -279,7 +279,41 @@ impl Drop for PendingFile {
     }
 }
 
-/// Write and sync a sibling temporary file; never truncate or remove the target.
+fn copy_file_contents(source: &Path, destination: &mut File) -> io::Result<()> {
+    io::copy(&mut File::open(source)?, destination).map(|_| ())
+}
+
+/// Prefer atomic hard-link publication, then exclusively create on other volumes.
+fn publish_new_file_with(
+    source: &Path,
+    path: &Path,
+    hard_link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    copy: impl FnOnce(&Path, &mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    match hard_link(source, path) {
+        Ok(()) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
+        Err(_) => {}
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    // Cleanup is authorized only after this call creates the destination.
+    let mut file = options.open(path)?;
+    let result = copy(source, &mut file).and_then(|()| file.sync_all());
+    // Windows requires the write handle to close before removing a partial file.
+    drop(file);
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
+/// Write and sync a sibling temporary file; preserve any existing target.
 /// The last fallible operation is publication, so Err keeps the old file intact.
 fn atomic_write(
     path: &Path,
@@ -317,13 +351,88 @@ fn atomic_write(
     if replace_confirmed {
         fs::rename(&temporary.path, path)
     } else {
-        fs::hard_link(&temporary.path, path)
+        publish_new_file_with(
+            &temporary.path,
+            path,
+            |source, destination| fs::hard_link(source, destination),
+            copy_file_contents,
+        )
     }
 }
 
 #[cfg(test)]
 mod atomic_tests {
     use super::*;
+
+    fn publication_paths() -> (PathBuf, PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("sleepy-publication-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let source = dir.join("source.tmp");
+        let destination = dir.join("export.sleepybackup");
+        fs::write(&source, b"complete bytes").unwrap();
+        (dir, source, destination)
+    }
+
+    fn unavailable_hard_link(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+
+    #[test]
+    fn hard_link_unavailable_falls_back_to_complete_file() {
+        let (dir, source, destination) = publication_paths();
+        publish_new_file_with(
+            &source,
+            &destination,
+            unavailable_hard_link,
+            copy_file_contents,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), b"complete bytes");
+        assert_eq!(fs::read(&source).unwrap(), b"complete bytes");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn existing_destination_is_preserved_with_or_without_hard_links() {
+        let (dir, source, destination) = publication_paths();
+        fs::write(&destination, b"original bytes").unwrap();
+        for kind in [io::ErrorKind::AlreadyExists, io::ErrorKind::Unsupported] {
+            let error = publish_new_file_with(
+                &source,
+                &destination,
+                |_, _| Err(io::Error::new(kind, "injected hard-link error")),
+                |_, _| panic!("existing destination must never be written"),
+            )
+            .unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+            if kind == io::ErrorKind::AlreadyExists {
+                assert_eq!(error.to_string(), "injected hard-link error");
+            }
+            assert_eq!(fs::read(&destination).unwrap(), b"original bytes");
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn fallback_write_failure_removes_only_created_destination() {
+        let (dir, source, destination) = publication_paths();
+        let error =
+            publish_new_file_with(&source, &destination, unavailable_hard_link, |_, file| {
+                file.write_all(b"partial bytes")?;
+                Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "injected fallback write failure",
+                ))
+            })
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WriteZero);
+        assert_eq!(error.to_string(), "injected fallback write failure");
+        assert!(!destination.exists());
+        assert_eq!(fs::read(&source).unwrap(), b"complete bytes");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn partial_write_failure_keeps_original_and_removes_temporary() {
