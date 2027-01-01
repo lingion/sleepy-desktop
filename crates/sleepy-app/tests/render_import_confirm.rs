@@ -501,3 +501,62 @@ fn g05_060_error_dialog_keeps_progress_in_body_and_dispatches_both_actions() {
         }
     }
 }
+
+#[test]
+fn g05_122_busy_frame_precedes_single_apply_and_locks_decision_until_finished() {
+    use sleepy_app::render::import::{
+        show_staged_import_preview_dialog, ImportPreviewContent, PreviewPaintAction,
+    };
+    use sleepy_app::screens::import::preview_ui::PreviewDialogState;
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        let ctx = context();
+        let scheme = light_scheme();
+        let preview = preview_fixture();
+        let content = ImportPreviewContent {
+            preview: &preview,
+            target_table_name: "Term",
+            parser_warning: None,
+            has_export_hook: false,
+        };
+        let mut state = PreviewDialogState::new(1);
+        let output = warm(&ctx, |ui| {
+            show_staged_import_preview_dialog(ui.ctx(), &scheme, theme(style), &content, &mut state)
+        });
+        let (_, action) = click(&ctx, &output, &resolve_string("import_confirm"), |ui| {
+            show_staged_import_preview_dialog(ui.ctx(), &scheme, theme(style), &content, &mut state)
+        });
+        assert_eq!(
+            action, None,
+            "click announces without synchronously applying"
+        );
+        assert!(state.is_applying());
+        assert!(!state.announce_apply(ctx.cumulative_frame_nr()));
+        state.set_backup_original(false);
+        state.set_append_conflicts(true);
+        assert!(state.backup_original());
+        assert!(!state.append_conflicts());
+        assert_eq!(state.dismiss(), None);
+        let (_, action) = frame(&ctx, vec![], |ui| {
+            show_staged_import_preview_dialog(ui.ctx(), &scheme, theme(style), &content, &mut state)
+        });
+        assert_eq!(action, None, "one disabled frame must be presented");
+        let (_, action) = frame(&ctx, vec![], |ui| {
+            show_staged_import_preview_dialog(ui.ctx(), &scheme, theme(style), &content, &mut state)
+        });
+        assert_eq!(
+            action,
+            Some(PreviewPaintAction::Apply {
+                backup_original: true,
+                append_conflicts: false
+            })
+        );
+        let (_, action) = frame(&ctx, vec![], |ui| {
+            show_staged_import_preview_dialog(ui.ctx(), &scheme, theme(style), &content, &mut state)
+        });
+        assert_eq!(action, None);
+        state.set_applying(false);
+        state.set_append_conflicts(true);
+        assert_eq!(state.apply(), Some((true, true)));
+        assert_eq!(state.dismiss(), Some(()));
+    }
+}

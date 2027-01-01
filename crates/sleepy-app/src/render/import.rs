@@ -161,6 +161,37 @@ pub fn show_import_preview_dialog(
     })
 }
 
+/// 同步落库宿主使用此入口：点击只宣布忙态，隔一帧再返回唯一一次 Apply。
+/// 宿主处理 Apply 后调用 state.set_applying(false)，错误时保留预览与选项。
+pub fn show_staged_import_preview_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    content: &ImportPreviewContent<'_>,
+    state: &mut PreviewDialogState,
+) -> Option<PreviewPaintAction> {
+    let frame = ctx.cumulative_frame_nr();
+    let ready = state.take_ready_apply(frame);
+    let action = show_import_preview_dialog(ctx, scheme, theme, content, state);
+    let action = if matches!(action, Some(PreviewPaintAction::Apply { .. })) {
+        state.announce_apply(frame);
+        None
+    } else {
+        action
+    };
+    if state.is_applying() {
+        ctx.request_repaint();
+    }
+    ready
+        .map(
+            |(backup_original, append_conflicts)| PreviewPaintAction::Apply {
+                backup_original,
+                append_conflicts,
+            },
+        )
+        .or(action)
+}
+
 fn paint_import_preview_body(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -257,6 +288,9 @@ fn paint_import_preview_actions(
     glass: bool,
 ) -> Option<PreviewPaintAction> {
     let mut action = None;
+    if state.is_applying() {
+        ui.spinner();
+    }
     let pinned = state.pinned_actions(target_table_id);
     // P2-4 (b): 基线 ImportPreviewDialog(ImportSheet.kt:1388)无 dumpProgress 入参, 导出经
     // onExportDiagnostics 回到 Activity, 进度卡只在 Activity 级弹窗内
