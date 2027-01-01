@@ -7,10 +7,13 @@
 use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
 use sleepy_app::render::settings::mine_separator_color;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
-use sleepy_app::screens::widgets::edit::{build_edit_sections, EditSection, EditState};
+use sleepy_app::screens::widgets::edit::{
+    build_alias_options, build_compact_options, build_edit_sections, build_schedule_options,
+    EditSection, EditState,
+};
 use sleepy_app::screens::widgets::ui::{show_edit_page, EditPaintAction};
 use sleepy_app::theme::fonts::install_fonts;
-use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
+use sleepy_app::theme::palette::{dark_scheme, light_scheme, WakeUpColorScheme};
 use sleepy_app::widgets::appearance::TodayWidgetAppearance;
 use sleepy_app::widgets::geometry::{
     WeekGridWideLabelSide, WeekGridWideMode, WeekGridWideSettings,
@@ -18,6 +21,7 @@ use sleepy_app::widgets::geometry::{
 
 fn ctx() -> Context {
     let c = Context::default();
+    c.set_visuals(egui::Visuals::light());
     install_fonts(&c);
     c
 }
@@ -42,6 +46,9 @@ fn glass_style() -> SettingsStyle {
 
 /// 只测课表、别名、三天窗口的选项行, 避免把外观卡自己的分隔线算进来。
 fn option_sections(state: &EditState) -> Vec<EditSection> {
+    assert_eq!(build_schedule_options(state).len(), 2);
+    assert_eq!(build_alias_options(state.use_alias).len(), 2);
+    assert_eq!(build_compact_options(state.compact_today_first).len(), 2);
     let sections: Vec<_> = build_edit_sections(state.receiver_simple_name.as_deref())
         .into_iter()
         .filter(|section| {
@@ -99,39 +106,82 @@ fn divider_rects(output: &egui::FullOutput, color: egui::Color32) -> Vec<egui::R
 /// 都不应画分隔线图元(DisplayModeOption 经典分支完全不读 showTopSeparator)。
 #[test]
 fn classic_option_rows_have_no_top_divider() {
-    let c = ctx();
-    let scheme = light_scheme();
-    let state = edit_state();
-    let sections = option_sections(&state);
-
-    for _ in 0..2 {
-        let _ = paint(&c, base_input(), &scheme, &state, &sections);
+    for dark in [false, true] {
+        let (probe, scheme) = option_probe(dark, style());
+        let classic_separator = mine_separator_color(&scheme, style(), dark);
+        assert!(
+            divider_rects(&probe, classic_separator).is_empty(),
+            "经典主题的选项行不应画出分隔线矩形(dark={dark})"
+        );
     }
-    let (probe, _) = paint(&c, base_input(), &scheme, &state, &sections);
-    let classic_separator = mine_separator_color(&scheme, style(), false);
-    assert!(
-        divider_rects(&probe, classic_separator).is_empty(),
-        "经典主题的选项行不应画出分隔线矩形"
-    );
 }
 
 /// 玻璃主题下, 第二行起(index>0)应画出分隔线; 第一行(index==0)不画。
 #[test]
 fn glass_option_rows_show_divider_from_second_row() {
+    for dark in [false, true] {
+        let (probe, scheme) = option_probe(dark, glass_style());
+        let glass_separator = mine_separator_color(&scheme, glass_style(), dark);
+        let dividers = divider_rects(&probe, glass_separator);
+        assert_eq!(
+            dividers.len(),
+            3,
+            "三个两行选项卡应各画一条玻璃分隔线(dark={dark})"
+        );
+        let labels = [
+            ("widget_edit_default_label", "数学课表"),
+            ("settings_name_original", "settings_name_alias"),
+            (
+                "widget_edit_compact_today_first",
+                "widget_edit_compact_today_second",
+            ),
+        ];
+        for (first, second) in labels {
+            let first = text_center(&probe, &sleepy_app::render::strings::resolve_string(first));
+            let second = text_center(&probe, &sleepy_app::render::strings::resolve_string(second));
+            let card = probe
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    Shape::Rect(rect)
+                        if rect.fill == scheme.surface_container
+                            && rect.rect.contains(first)
+                            && rect.rect.contains(second) =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .expect("两条选项应位于同一张分组卡内");
+            let in_card: Vec<_> = dividers
+                .iter()
+                .filter(|rect| card.contains_rect(**rect))
+                .collect();
+            assert_eq!(in_card.len(), 1, "每张卡只有第二行上方一条分隔线");
+            let divider = in_card[0];
+            assert!((divider.left() - card.left() - 16.0).abs() < 0.5);
+            assert!((card.right() - divider.right() - 16.0).abs() < 0.5);
+            assert!((divider.top() - first.y - 26.0).abs() < 0.5);
+            assert!((second.y - divider.bottom() - 26.0).abs() < 0.5);
+        }
+    }
+}
+
+fn option_probe(dark: bool, style: SettingsStyle) -> (egui::FullOutput, WakeUpColorScheme) {
     let c = ctx();
-    let scheme = light_scheme();
+    c.set_visuals(if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    });
+    let scheme = if dark { dark_scheme() } else { light_scheme() };
     let state = edit_state();
     let sections = option_sections(&state);
-
     for _ in 0..2 {
-        let _ = paint_with_style(&c, base_input(), &scheme, &state, &sections, glass_style());
+        let _ = paint_with_style(&c, base_input(), &scheme, &state, &sections, style);
     }
-    let (probe, _) = paint_with_style(&c, base_input(), &scheme, &state, &sections, glass_style());
-    let glass_separator = mine_separator_color(&scheme, glass_style(), false);
-    assert!(
-        !divider_rects(&probe, glass_separator).is_empty(),
-        "玻璃主题的选项行(Alias/Compact 均有 2 行)从第二行起应画出分隔线"
-    );
+    let (probe, _) = paint_with_style(&c, base_input(), &scheme, &state, &sections, style);
+    (probe, scheme)
 }
 
 /// Alias 分区「原名」「别名」两个选项行首尾相接, 不留 item_spacing 缝隙
