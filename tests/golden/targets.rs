@@ -2036,7 +2036,7 @@ fn paint_settings_page_frame(
                     scheme,
                     style,
                     |ui, key| {
-                        ui.label(key);
+                        ui.label(sleepy_app::render::strings::resolve_string(key));
                     },
                 );
             }

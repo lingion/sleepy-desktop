@@ -348,7 +348,11 @@ impl SchedulerLoop {
             let reminder_date = NaiveDate::parse_from_str(&extras.reminder_date, "%Y-%m-%d")
                 .unwrap_or(fallback_date);
             let allow_reminder = source.allows_reminder(extras.table_id, reminder_date);
-            let source_labels = notification_source_labels(&reminder_tables, UNKNOWN_TABLE);
+            let unknown_table = crate::render::strings::resolve_string_locale(
+                UNKNOWN_TABLE,
+                &env.prefs().get_language(),
+            );
+            let source_labels = notification_source_labels(&reminder_tables, &unknown_table);
             let source_label = source_labels.get(&extras.table_id).map(|s| s.as_str());
             let trigger = DispatchTrigger::BeforeClass {
                 extras: &extras,

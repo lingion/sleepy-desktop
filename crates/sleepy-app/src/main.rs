@@ -9427,16 +9427,17 @@ mod segmented_fix {
     use egui::{Context, RawInput, Shape};
 
     fn seg_row() -> DisplayRow {
-        DisplayRow {
-            key: "settings_grid_sub_info",
-            kind: DisplayRowKind::Segmented {
-                options: vec![("room", "教室"), ("teacher", "教师"), ("none", "无")],
-            },
-            show_top_separator: false,
-        }
+        let mut row = sleepy_app::screens::mine::settings::display::grid_rows(false)
+            .into_iter()
+            .find(|row| row.key == "settings_grid_sub_info")
+            .expect("真实网格副信息选项");
+        // 这里只隔离分段行，仍使用生产模型的标签键及顺序。
+        row.show_top_separator = false;
+        row
     }
 
     fn app_ctx() -> Context {
+        sleepy_app::render::strings::set_ui_locale("zh-CN");
         let ctx = Context::default();
         install_fonts(&ctx);
         ctx
@@ -10524,7 +10525,7 @@ mod host_data_wiring {
     #[test]
     fn mine_update_notice_flows_into_about_card_and_dismiss_hides() {
         // D6: UpdateNotifier.noticeVisible → MineInput.update_notice_visible →
-        // MineAboutCard highlighted/detail("有新版本")。fixture 注入, 零外呼。
+        // MineAboutCard 保留更新提示资源键，绘制时才解析。fixture 注入, 零外呼。
         let mut app = wired_app();
         let info = sleepy_app::screens::mine::update::UpdateInfo {
             version: "9.9.9".into(),
@@ -10535,7 +10536,17 @@ mod host_data_wiring {
         app.update_notice.apply_result(info);
         let view = app.mine_model(UiStyle::Classic);
         assert!(view.about.highlighted, "有更新时关于卡高亮");
-        assert_eq!(view.about.detail.as_deref(), Some("有新版本"));
+        assert_eq!(
+            view.about.detail.as_deref(),
+            Some("settings_update_available_short")
+        );
+        assert_eq!(
+            sleepy_app::render::strings::resolve_string_locale(
+                view.about.detail.as_deref().expect("更新提示键"),
+                "zh-CN",
+            ),
+            "有新版本"
+        );
         // dismiss 按版本记忆 → 立即隐藏, 且返回待持久化版本。
         assert_eq!(app.update_notice.dismiss().as_deref(), Some("9.9.9"));
         let view = app.mine_model(UiStyle::Classic);

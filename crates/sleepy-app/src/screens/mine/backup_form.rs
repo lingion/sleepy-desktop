@@ -39,6 +39,7 @@
 //!   core-6 已收口: WebDavGuards::core_defaults() 直取 sleepy_core::backup
 //!   常量(host-runtime 义务 8), 数值真源唯一。
 
+use crate::render::strings::{format_string, resolve_string};
 use sleepy_core::format::kotlin_is_blank;
 
 /// 守卫常量注入面 (core-6 接缝; 数值真源 WebDavClient.kt:286-287)。
@@ -95,16 +96,17 @@ pub enum WebDavFailureKind {
 /// 错误文案 (BackupScreen.kt:95-113; HTTP_STATUS 取 statusCode ?: 0)。
 pub fn webdav_error_message(kind: WebDavFailureKind, status_code: Option<i32>) -> String {
     match kind {
-        WebDavFailureKind::InvalidConfiguration => "请检查服务器地址、备份目录和用户名。".into(),
-        WebDavFailureKind::HttpsRequired => "服务器地址必须使用 HTTPS。".into(),
-        WebDavFailureKind::Authentication => "服务器拒绝了用户名或密码，请检查后重试。".into(),
-        WebDavFailureKind::Forbidden => "服务器拒绝访问此目录，请检查账户权限。".into(),
-        WebDavFailureKind::HttpStatus => {
-            format!("服务器返回错误（HTTP {}）。", status_code.unwrap_or(0))
-        }
-        WebDavFailureKind::FileTooLarge => "备份文件超过 100 MB 限制。".into(),
-        WebDavFailureKind::InvalidResponse => "服务器返回的 WebDAV 数据无法识别。".into(),
-        WebDavFailureKind::Network => "无法连接服务器，请检查网络和 HTTPS 证书。".into(),
+        WebDavFailureKind::InvalidConfiguration => resolve_string("webdav_error_configuration"),
+        WebDavFailureKind::HttpsRequired => resolve_string("webdav_error_https"),
+        WebDavFailureKind::Authentication => resolve_string("webdav_error_authentication"),
+        WebDavFailureKind::Forbidden => resolve_string("webdav_error_forbidden"),
+        WebDavFailureKind::HttpStatus => format_string(
+            "webdav_error_http_status",
+            &[&status_code.unwrap_or(0).to_string()],
+        ),
+        WebDavFailureKind::FileTooLarge => resolve_string("webdav_error_too_large"),
+        WebDavFailureKind::InvalidResponse => resolve_string("webdav_error_response"),
+        WebDavFailureKind::Network => resolve_string("webdav_error_network"),
     }
 }
 
@@ -190,8 +192,8 @@ pub enum WebDavCardRow {
 /// [reentry 提示(仅 needsReentry)] → 上传 → 恢复。
 pub fn webdav_card_rows(settings: Option<&SavedWebDavSettings>, busy: bool) -> Vec<WebDavCardRow> {
     let subtitle = match settings {
-        None => "可选：备份到你自己的 WebDAV 服务器".to_string(),
-        Some(s) => format!("服务器：{}", s.server_url),
+        None => resolve_string("webdav_section_sub"),
+        Some(s) => format_string("webdav_configured_sub", &[&s.server_url]),
     };
     let mut rows = vec![WebDavCardRow::Title { subtitle }];
     if let Some(s) = settings {
@@ -333,7 +335,10 @@ pub fn import_run_gate(has_pending_bytes: bool, webdav_busy: bool) -> bool {
 
 /// 导入成功文案 (:135-139, settings_migration_import_done)。
 pub fn import_done_toast(time_tables: i64, courses: i64) -> String {
-    format!("导入完成：{time_tables} 张课表、{courses} 门课程")
+    format_string(
+        "settings_migration_import_done",
+        &[&time_tables.to_string(), &courses.to_string()],
+    )
 }
 
 /// WebDAV 操作闸门 (:243-245/:261-263/:279-281): 配置存在且双 busy 均假。
@@ -343,7 +348,7 @@ pub fn webdav_operation_gate(has_settings: bool, migration_busy: bool, webdav_bu
 
 /// 上传确认目标文案 (:178, webdav_upload_confirm_target "%1$s/%2$s")。
 pub fn upload_confirm_target(server_url: &str, directory: &str) -> String {
-    format!("备份会发送到：{server_url}/{directory}")
+    format_string("webdav_upload_confirm_target", &[server_url, directory])
 }
 
 /// Java String.format(Locale.ROOT, "%.1f", x) 语义 = HALF_UP 一位小数
@@ -406,15 +411,15 @@ pub fn remote_dialog_view(backups: &[RemoteBackup], busy: bool) -> RemoteDialogV
         .iter()
         .map(|b| {
             let modified = if kotlin_is_blank(&b.last_modified) {
-                "未知"
+                resolve_string("webdav_date_unknown")
             } else {
-                b.last_modified.as_str()
+                b.last_modified.clone()
             };
             RemoteRow {
                 file_name: b.file_name.clone(),
-                detail: format!(
-                    "修改时间：{modified} · 大小：{}",
-                    format_backup_size(b.size_bytes)
+                detail: format_string(
+                    "webdav_remote_file_detail",
+                    &[&modified, &format_backup_size(b.size_bytes)],
                 ),
                 enabled: !busy,
             }

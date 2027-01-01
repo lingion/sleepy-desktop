@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 
+use crate::render::strings::{format_string, resolve_string};
 use sleepy_core::conflict::{chain_groups, conflict_cluster_key, find_clusters, ConflictCluster};
 use sleepy_core::model::Course;
 use sleepy_core::wakeup::compat::grammar::kotlin_trim;
@@ -164,13 +165,13 @@ pub fn course_detail_with_saved(
     saved: Option<&HashMap<String, i64>>,
 ) -> CourseDetailSheet {
     let title = if kotlin_is_blank(&course.course_name) {
-        "课程详情".to_string() // strings.xml:266 course_detail_title
+        resolve_string("course_detail_title")
     } else {
         course.course_name.clone()
     };
     let mut rows = Vec::new();
     rows.push(DetailRow {
-        key: "课程".into(), // strings.xml:271 course_field_name
+        key: resolve_string("course_field_name"),
         value: if kotlin_is_blank(&course.course_name) {
             "—".into()
         } else {
@@ -179,29 +180,31 @@ pub fn course_detail_with_saved(
     });
     if !kotlin_is_blank(&course.teacher) {
         rows.push(DetailRow {
-            key: "老师".into(),
+            key: resolve_string("course_field_teacher"),
             value: course.teacher.clone(),
         }); // :272
     }
     if !kotlin_is_blank(&course.room) {
         rows.push(DetailRow {
-            key: "地点".into(),
+            key: resolve_string("course_field_room"),
             value: course.room.clone(),
         }); // :273
     }
     rows.push(DetailRow {
-        key: "时间".into(), // :275 course_field_week
+        key: resolve_string("course_field_week"),
         // strings.xml:765 course_week_range "%1$s (%2$d-%3$d周)"
-        value: format!(
-            "{} ({}-{}周)",
-            short_node_string(course),
-            course.start_week,
-            course.end_week
+        value: format_string(
+            "course_week_range",
+            &[
+                &short_node_string(course),
+                &course.start_week.to_string(),
+                &course.end_week.to_string(),
+            ],
         ),
     });
     if !kotlin_is_blank(&course.note) {
         rows.push(DetailRow {
-            key: "备注".into(),
+            key: resolve_string("course_field_note"),
             value: course.note.clone(),
         }); // :274
     }

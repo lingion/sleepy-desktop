@@ -5,6 +5,8 @@
 //!   (core::period_deletion::delete_period_table_atomically, 本层零第二份事务)。
 //!   预览算法/唯一名/撞名消费 core::time_table 与 jw import_policy 单点。
 
+use crate::render::strings::{format_string, resolve_string};
+
 use sleepy_core::format::{kotlin_is_blank, kotlin_trim};
 use sleepy_core::model::{Course, PeriodTable, TimeTable};
 use sleepy_core::time_table::{
@@ -27,7 +29,10 @@ pub fn period_bound_count(period_id: i64, tables: &[TimeTable]) -> usize {
 
 /// period_table_bound_count(zh-rCN strings.xml)。
 pub fn period_bound_subtitle(period_id: i64, tables: &[TimeTable]) -> String {
-    format!("已绑定 {} 张课表", period_bound_count(period_id, tables))
+    format_string(
+        "period_table_bound_count",
+        &[&period_bound_count(period_id, tables).to_string()],
+    )
 }
 
 /// suggestPeriodTableCopyName(ScheduleViewModel:591-598): 源名参与全局唯一顺延。
@@ -172,11 +177,13 @@ pub fn period_preview_display(
     bound_count: usize,
     preview: &PeriodTablePreview,
 ) -> PeriodPreviewDisplay {
-    let summary = format!(
-        "将影响 {} 张课表：{} 门课时间变化，{} 门不变",
-        bound_count,
-        preview.changed_courses.len(),
-        preview.unchanged_count
+    let summary = format_string(
+        "period_table_preview_summary",
+        &[
+            &bound_count.to_string(),
+            &preview.changed_courses.len().to_string(),
+            &preview.unchanged_count.to_string(),
+        ],
     );
     let rows = preview
         .changed_courses
@@ -186,7 +193,10 @@ pub fn period_preview_display(
             let old = change.old_time.as_deref().unwrap_or("?");
             let new = change.new_time.as_deref().unwrap_or("?");
             let nodes_tag = if change.changed_nodes.len() == 1 {
-                format!("第{}节", change.changed_nodes[0])
+                format_string(
+                    "course_node_format",
+                    &[&change.changed_nodes[0].to_string()],
+                )
             } else {
                 format!(
                     "{}-{}",
@@ -198,9 +208,9 @@ pub fn period_preview_display(
         })
         .collect();
     let more = if preview.changed_courses.len() > 8 {
-        Some(format!(
-            "…和其他 {} 门课",
-            preview.changed_courses.len() - 8
+        Some(format_string(
+            "period_table_preview_more",
+            &[&(preview.changed_courses.len() - 8).to_string()],
         ))
     } else {
         None
@@ -258,11 +268,11 @@ pub fn period_delete_dialog(
     let count = period_bound_count(source.id, tables);
     Some(PeriodDeleteDialog {
         visible: true,
-        body: format!("确定要删除作息表「{}」吗？", source.name),
+        body: format_string("period_table_delete_msg_body", &[&source.name]),
         bound_hint: if count > 0 {
-            Some(format!(
-                "该作息表仍被 {} 张课表绑定，删除后课表将使用相同的内置作息表",
-                count
+            Some(format_string(
+                "period_table_delete_bound_hint",
+                &[&count.to_string()],
             ))
         } else {
             None
@@ -327,7 +337,7 @@ pub fn period_copy_navigation(unsaved_new: bool) -> Vec<PeriodCopyStep> {
 /// newPeriodEditorCreation(ScheduleViewModel:174-186): 真实默认 JSON 的新建行草稿。
 pub fn new_period_editor_draft() -> PeriodTable {
     PeriodTable {
-        name: "新建作息表".into(),
+        name: resolve_string("period_table_new"),
         nodes_per_day: 12,
         time_json: DEFAULT_TIME_JSON.into(),
         ..PeriodTable::default()

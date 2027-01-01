@@ -168,11 +168,26 @@ fn retry_clears_failure_and_keeps_previous_items_visible() {
 fn count_and_error_texts_match_strings_xml() {
     assert_eq!("1 次课程 · 1 张课表", agenda_count_text(1, 1));
     assert_eq!("3 次课程 · 2 张课表", agenda_count_text(3, 2));
-    assert_eq!("每日议程", AGENDA_TITLE);
-    assert_eq!("暂时无法加载议程，请重试", AGENDA_LOAD_ERROR);
-    assert_eq!("重试", AGENDA_RETRY);
-    assert_eq!("加载中…", AGENDA_LOADING);
-    assert_eq!("当天没有需要提醒的课程", AGENDA_EMPTY);
+    assert_eq!(
+        "每日议程",
+        sleepy_app::render::strings::resolve_string(AGENDA_TITLE)
+    );
+    assert_eq!(
+        "暂时无法加载议程，请重试",
+        sleepy_app::render::strings::resolve_string(AGENDA_LOAD_ERROR)
+    );
+    assert_eq!(
+        "重试",
+        sleepy_app::render::strings::resolve_string(AGENDA_RETRY)
+    );
+    assert_eq!(
+        "加载中…",
+        sleepy_app::render::strings::resolve_string(AGENDA_LOADING)
+    );
+    assert_eq!(
+        "当天没有需要提醒的课程",
+        sleepy_app::render::strings::resolve_string(AGENDA_EMPTY)
+    );
 }
 
 #[test]
