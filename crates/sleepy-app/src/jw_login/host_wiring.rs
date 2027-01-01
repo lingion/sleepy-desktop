@@ -149,6 +149,8 @@ pub fn should_consume_result_on_leaving_page(result: &LoginHostResult) -> bool {
 /// `system_now_millis`(函数指针, 使 `LoginHost<fn() -> i64>` 可作为
 /// `main.rs` 字段的具体类型), 测试传假时钟闭包。
 pub struct LoginHost<F: Fn() -> i64 + Clone> {
+    native_downloads: super::cookies::NativeDownloadQueue,
+    native_download_capture: Option<super::cookies::NativeDownloadCapture>,
     capture_record: Option<FrameCaptureResult>,
     capture_parse_rx: Option<Receiver<CaptureDelivery>>,
     ucas_transport: Arc<dyn super::sep_protocol::SepTransport + Send + Sync>,
@@ -311,6 +313,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         let mut runtime = JwFetchRuntime::new(now.clone(), school);
         runtime.set_sg_adapter_choice(decision.selected);
         Self {
+            native_downloads: super::cookies::NativeDownloadQueue::default(),
+            native_download_capture: None,
             capture_record: None,
             capture_parse_rx: None,
             ucas_transport: Arc::new(super::ucas_details::ReqwestUcasDetailTransport),
@@ -499,6 +503,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// (`tick_frame_retry`, 对位基线 `wv.postDelayed`)——两者只在
     /// `frame_host` 在场时才做事, 与 Script 分支互不干扰。
     pub fn pump(&mut self) {
+        self.pump_native_downloads();
         if !matches!(self.result, LoginHostResult::Pending) {
             return;
         }
@@ -512,6 +517,12 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         };
         let mut scripts = Vec::new();
         for event in &drained {
+            if let LoginShellEvent::DownloadStarted(url, _) = event {
+                self.start_native_download(url);
+            }
+            if let LoginShellEvent::NativeDownloadReady(plan) = event {
+                self.enqueue_native_download(plan.clone());
+            }
             if let LoginShellEvent::UrlChanged(url) | LoginShellEvent::PageFinished(url) = event {
                 if let Ok(mut nav) = self.navigation.lock() {
                     nav.on_page_finished(Some(url.as_str()));
@@ -561,6 +572,80 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         if let Some(webview) = &self.webview {
             let _ = drain_login_shell_commands(&self.commands_rx, webview);
         }
+    }
+
+    fn start_native_download(&mut self, url: &str) {
+        let plan = self.native_download_plan(url);
+        if let Some(webview) = self.webview.as_ref() {
+            let events = self.events.clone();
+            let callback_plan = plan.clone();
+            // wry 下载回调没有 UA 参数，读取同一 WebView 的实际 UA，保留内核默认标识。
+            if webview
+                .evaluate_script_with_callback("navigator.userAgent", move |raw| {
+                    if let Ok(mut sink) = events.lock() {
+                        sink.push(LoginShellEvent::NativeDownloadReady(
+                            download_plan_with_user_agent(callback_plan.clone(), &raw),
+                        ));
+                    }
+                })
+                .is_ok()
+            {
+                return;
+            }
+        }
+        self.enqueue_native_download(plan);
+    }
+
+    fn enqueue_native_download(&mut self, plan: super::cookies::DownloadFetchPlan) {
+        let url = plan.url.clone();
+        if self.native_downloads.enqueue(plan).is_err() {
+            if let Ok(mut sink) = self.events.lock() {
+                sink.push(LoginShellEvent::DownloadCompleted(url, None, false));
+            }
+        }
+    }
+
+    fn native_download_plan(&self, url: &str) -> super::cookies::DownloadFetchPlan {
+        let url = super::sep_protocol::sep_url_to_https(url).unwrap_or_else(|| url.to_string());
+        let jar = Arc::new(reqwest::cookie::Jar::default());
+        if let Some(cookies) = self
+            .webview
+            .as_ref()
+            .and_then(|webview| webview.cookies_for_url(&url).ok())
+        {
+            // cookies_for_url 的域、路径、Secure 过滤与 CookieManager.getCookie 对位。
+            super::cookie_bridge::seed_jar(&jar, &url, &cookies);
+        }
+        let jar = super::cookie_bridge::ReqwestCookieJar::new(jar);
+        let desktop = self.config.as_ref().is_some_and(|config| config.desktop_ua);
+        let mut plan =
+            super::cookies::download_fetch_plan(&jar, &url, super::shell::user_agent_for(desktop));
+        if plan.cookie_header.is_none() && self.webview.is_none() {
+            plan.cookie_header = self
+                .sep_jar
+                .as_ref()
+                .and_then(|jar| jar.lock().ok()?.cookie_header(&url))
+                .filter(|value| !value.is_empty());
+        }
+        plan
+    }
+
+    fn pump_native_downloads(&mut self) {
+        if let Some(capture) = self.native_downloads.take_capture() {
+            if let Ok(mut sink) = self.events.lock() {
+                sink.push(LoginShellEvent::DownloadCompleted(
+                    capture.url.clone(),
+                    None,
+                    capture.body.is_ok(),
+                ));
+            }
+            self.native_download_capture = Some(capture);
+        }
+    }
+
+    /// 后续诊断包接线的有界内存出口；不自动保存文件或输出正文。
+    pub fn take_download_capture(&mut self) -> Option<super::cookies::NativeDownloadCapture> {
+        self.native_download_capture.take()
     }
 
     /// jw-sg-asset 第 3 步接线: `pump` 之后每帧调用一次。对位
@@ -1408,6 +1493,20 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 }
 
+/// UA 读取失败或空白时保留已知标识；不修改下载事件发生时的 Cookie 快照。
+fn download_plan_with_user_agent(
+    mut plan: super::cookies::DownloadFetchPlan,
+    encoded_user_agent: &str,
+) -> super::cookies::DownloadFetchPlan {
+    if let Some(ua) = serde_json::from_str::<String>(encoded_user_agent)
+        .ok()
+        .filter(|ua| !ua.trim().is_empty())
+    {
+        plan.user_agent = Some(ua);
+    }
+    plan
+}
+
 /// 功能错误#5 抽出的纯决策, 供 `LoginHost::toggle_desktop_ua` 消费:
 /// 重建成功时旧窗口该被丢弃、换上新句柄, 这里返回 `None` 让调用方
 /// 不再持有它; 重建失败时旧窗口不能被丢弃, 返回 `Some(old_webview)`
@@ -1431,6 +1530,89 @@ fn resolve_toggle_ua_outcome<Wv, Ctx, T, E>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_download_plan_uses_target_cookie_scope() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        let jar = Arc::new(reqwest::cookie::Jar::default());
+        jar.add_cookie_str(
+            "session=target; Path=/export; Secure",
+            &reqwest::Url::parse("https://download.example.edu.cn/export/").unwrap(),
+        );
+        host.sep_jar = Some(Arc::new(Mutex::new(
+            super::super::cookie_bridge::ReqwestCookieJar::new(jar),
+        )));
+        assert_eq!(
+            host.native_download_plan("https://download.example.edu.cn/export/file")
+                .cookie_header
+                .as_deref(),
+            Some("session=target")
+        );
+        assert!(host
+            .native_download_plan("https://elsewhere.example.edu.cn/export/file")
+            .cookie_header
+            .is_none());
+        assert!(host
+            .native_download_plan("https://download.example.edu.cn/other/file")
+            .cookie_header
+            .is_none());
+        assert!(host
+            .native_download_plan("http://download.example.edu.cn/export/file")
+            .cookie_header
+            .is_none());
+    }
+
+    #[test]
+    fn native_download_uses_webview_user_agent_without_changing_cookie_snapshot() {
+        let host = LoginHost::new_without_window(fake_school(), || 0);
+        let mut plan = host.native_download_plan("https://download.example.edu.cn/");
+        plan.cookie_header = Some("session=snapshot".into());
+        let plan = download_plan_with_user_agent(plan, r#""WebView default agent""#);
+        assert_eq!(plan.user_agent.as_deref(), Some("WebView default agent"));
+        assert_eq!(plan.cookie_header.as_deref(), Some("session=snapshot"));
+        for raw in [r#"" ""#, "null", "invalid"] {
+            assert_eq!(download_plan_with_user_agent(plan.clone(), raw), plan);
+        }
+    }
+
+    #[test]
+    fn download_started_event_reaches_native_budgeted_body_capture() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/export", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+                .unwrap();
+            let mut request = [0; 4096];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfile")
+                .unwrap();
+        });
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        host.push_event_for_test(LoginShellEvent::DownloadStarted(
+            url.clone(),
+            "unused-download-path".into(),
+        ));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let captured = loop {
+            host.pump();
+            if let Some(capture) = host.take_download_capture() {
+                break capture;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "native download did not complete"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        server.join().unwrap();
+        assert_eq!(captured.url, url);
+        assert_eq!(captured.body.unwrap(), b"file");
+        assert!(matches!(host.result(), LoginHostResult::Pending));
+    }
     use crate::jw_login::shell::LoginShellEvent;
     use crate::render::strings::resolve_string;
     use std::cell::Cell;
