@@ -34,28 +34,23 @@ fn week_pager_session(app: &ShellApp, ctx: &egui::Context) -> WeekPagerSession {
     );
     let existing =
         ctx.data_mut(|d| d.get_temp::<WeekPagerSession>(egui::Id::unique("schedule-week-pager")));
-    existing
-        .filter(|s| s.key == key && s.observed_week == week)
-        .unwrap_or_else(|| WeekPagerSession {
+    if let Some(mut session) = existing.filter(|s| s.key == key) {
+        if session.observed_week != week {
+            session.observed_week = week;
+            session.pager.request(week, key.2, ctx.input(|i| i.time));
+        }
+        session
+    } else {
+        WeekPagerSession {
             key,
             observed_week: week,
             pager: sleepy_app::render::pages::WeekPager::new(week),
-        })
+        }
+    }
 }
 
 fn store_week_pager(ctx: &egui::Context, session: WeekPagerSession) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("schedule-week-pager"), session));
-}
-
-/// P00 also forwards main.rs edge-dwell WeekBumped here instead of apply_week_bump.
-/// Model mutation remains exclusively at the resting-page commit below.
-pub(crate) fn request_schedule_week(app: &ShellApp, ctx: &egui::Context, week: i32) {
-    let mut session = week_pager_session(app, ctx);
-    session
-        .pager
-        .request(week, app.pipeline.display_max_week(), ctx.input(|i| i.time));
-    store_week_pager(ctx, session);
-    ctx.request_repaint();
 }
 
 fn commit_settled_week(app: &mut ShellApp, session: &mut WeekPagerSession) {
@@ -252,8 +247,9 @@ pub(crate) fn paint_schedule(
     let mut pager = week_pager_session(app, ui.ctx());
     pager.pager.advance(ui.input(|i| i.time));
     commit_settled_week(app, &mut pager);
+    let selected_week = app.pipeline.selected_week();
     app.float_state
-        .sync_settled_week(pager.pager.target_week, pager.pager.settled());
+        .sync_settled_week(selected_week, pager.pager.settled());
     store_week_pager(ui.ctx(), pager);
     // ScheduleScreen.kt:218–266 按整表课程分流，选中周为空仍保留正常视图。
     if app.pipeline.tables().is_empty() || app.pipeline.courses().is_empty() {
@@ -751,7 +747,7 @@ pub(crate) fn paint_schedule_topbar(
     let has_undo = app.repo.undo().has_snapshot();
     let has_redo = app.repo.undo().has_redo_snapshot();
     let scale_uncommitted = app.row_scale_session.uncommitted();
-    let week = week_pager_session(app, ui.ctx()).pager.target_week;
+    let week = app.pipeline.selected_week();
     let max_week = app.pipeline.display_max_week();
     let start_date = app
         .pipeline
@@ -830,15 +826,20 @@ pub(crate) fn paint_schedule_topbar(
         app.open_share_sheet();
     }
     if clicks.prev_week {
-        request_schedule_week(app, ui.ctx(), week - 1);
+        app.apply_week_bump(week - 1);
+        ui.ctx().request_repaint();
     }
     if clicks.next_week {
-        request_schedule_week(app, ui.ctx(), week + 1);
+        app.apply_week_bump(week + 1);
+        ui.ctx().request_repaint();
     }
     if clicks.label {
         match tb::week_label_click(is_on_actual) {
             tb::WeekLabelClick::OpenPicker => app.schedule_week_picker = true,
-            tb::WeekLabelClick::JumpToActual => request_schedule_week(app, ui.ctx(), actual_week),
+            tb::WeekLabelClick::JumpToActual => {
+                app.apply_week_bump(actual_week);
+                ui.ctx().request_repaint();
+            }
         }
     }
     // 弹窗(:845-860): 周选择器/课表切换。第 3 步追加冲突徽标选课弹窗
@@ -955,7 +956,8 @@ pub(crate) fn paint_schedule_week_picker(
         });
     if let Some(week) = select {
         // onSelectWeek → changeWeek + menuOpen=false(:851-856)。
-        request_schedule_week(app, ui.ctx(), week);
+        app.apply_week_bump(week);
+        ui.ctx().request_repaint();
         app.schedule_week_picker = false;
     } else if dismiss {
         app.schedule_week_picker = false;
@@ -1661,21 +1663,40 @@ mod schedule_session_state_tests {
     }
 
     #[test]
-    fn p07_pager_commits_models_only_at_rest_and_cancels_on_semester_switch() {
+    fn p07_pager_distinguishes_gesture_and_button_selection_and_resets_on_table_switch() {
         let (mut app, _, b_id) = two_table_app();
         app.apply_week_bump(3);
         let ctx = egui::Context::default();
-        request_schedule_week(&app, &ctx, 4);
+        let gesture_started_at = ctx.input(|i| i.time);
         let mut session = week_pager_session(&app, &ctx);
-        session.pager.advance(0.15);
+        session
+            .pager
+            .request(4, app.pipeline.display_max_week(), gesture_started_at);
+        session.pager.advance(gesture_started_at + 0.15);
         commit_settled_week(&mut app, &mut session);
         assert_eq!(app.pipeline.selected_week(), 3);
         assert_eq!(app.schedule_week, 3);
-        session.pager.advance(0.30);
+        session.pager.advance(gesture_started_at + 0.30);
         commit_settled_week(&mut app, &mut session);
         assert_eq!(app.pipeline.selected_week(), 4);
+        assert_eq!(app.schedule_week, 4);
         store_week_pager(&ctx, session);
-        request_schedule_week(&app, &ctx, 5);
+
+        app.apply_week_bump(5);
+        assert_eq!(app.pipeline.selected_week(), 5);
+        assert_eq!(app.schedule_week, 5);
+        let button_started_at = ctx.input(|i| i.time);
+        let mut session = week_pager_session(&app, &ctx);
+        assert_eq!(session.pager.target_week, 5);
+        assert_eq!(session.pager.settled(), None);
+        assert!((session.pager.position - 4.0).abs() < 0.001);
+        session.pager.advance(button_started_at + 0.30);
+        assert_eq!(session.pager.settled(), Some(5));
+        commit_settled_week(&mut app, &mut session);
+        assert_eq!(app.pipeline.selected_week(), 5);
+        assert_eq!(app.schedule_week, 5);
+        store_week_pager(&ctx, session);
+
         let now = app.data_now();
         app.pipeline.select_table(&mut app.repo, b_id, now);
         let next = week_pager_session(&app, &ctx);
