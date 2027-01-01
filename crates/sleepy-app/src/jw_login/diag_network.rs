@@ -74,23 +74,6 @@ pub const DIAG_NETWORK_INSTALL_JS: &str = r#"(function(){
 })();
 "#;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn installs_records_array_and_idempotency_gate() {
-        assert!(DIAG_NETWORK_INSTALL_JS.contains("window.__sleepyDiagNetworkRecords = []"));
-        assert!(DIAG_NETWORK_INSTALL_JS.contains("window.__sleepyDiagNetworkInstalled"));
-    }
-
-    #[test]
-    fn instruments_both_fetch_and_xhr() {
-        assert!(DIAG_NETWORK_INSTALL_JS.contains("win.fetch = function"));
-        assert!(DIAG_NETWORK_INSTALL_JS.contains("NX.prototype.send = function"));
-    }
-}
-
 /// wry 没有 shouldInterceptRequest；这里只记录页面真实 fetch/XHR 的观察结果。
 /// 不提供 Mock 或逐请求拦截能力，不把注入监听冒充原生拦截器。
 #[derive(Clone)]
@@ -206,5 +189,22 @@ impl PassiveNetwork {
             });
             session.record_js_network(&redact_json_secrets(&record.to_string()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installs_records_array_and_idempotency_gate() {
+        assert!(DIAG_NETWORK_INSTALL_JS.contains("window.__sleepyDiagNetworkRecords = []"));
+        assert!(DIAG_NETWORK_INSTALL_JS.contains("window.__sleepyDiagNetworkInstalled"));
+    }
+
+    #[test]
+    fn instruments_both_fetch_and_xhr() {
+        assert!(DIAG_NETWORK_INSTALL_JS.contains("win.fetch = function"));
+        assert!(DIAG_NETWORK_INSTALL_JS.contains("NX.prototype.send = function"));
     }
 }
