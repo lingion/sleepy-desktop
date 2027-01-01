@@ -381,3 +381,65 @@ fn m202_edit_slot_uses_shared_shell_and_preserves_entered_times() {
     assert_eq!(editor.slot_edit_target.as_ref().unwrap().1, "07:00");
     assert_eq!(editor.slot_edit_target.as_ref().unwrap().2, "07:45");
 }
+
+#[test]
+fn g106_time_field_uses_glass_scrim_and_cancel_keeps_original_value() {
+    use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
+    use sleepy_app::render::time_picker_field::time_dialog_for_field;
+    let ctx = context();
+    let mut value = "08:30".to_string();
+    let draw = |raw: RawInput, value: &mut String, open: bool| {
+        ctx.run_ui(raw, |ui| {
+            let dialog_ctx = ui.ctx().clone();
+            with_dialog_theme(
+                &dialog_ctx,
+                DialogTheme {
+                    style: UiStyle::LiquidGlass,
+                    dark: true,
+                    tier: None,
+                },
+                || {
+                    time_dialog_for_field(
+                        ui,
+                        &light_scheme(),
+                        egui::Id::unique("p09_time_field"),
+                        value,
+                        open,
+                    );
+                },
+            );
+        })
+    };
+    let _ = draw(input(0.0), &mut value, true);
+    let _ = draw(input(0.1), &mut value, false);
+    let out = draw(input(0.2), &mut value, false);
+    assert!(out.shapes.iter().any(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.fill == egui::Color32::from_black_alpha(122))));
+    let cancel = sleepy_app::render::strings::resolve_string("cancel");
+    let pos = out
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(t) if t.galley.job.text == cancel => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        })
+        .unwrap();
+    for (time, pressed) in [(0.3, true), (0.5, false)] {
+        let mut raw = input(time);
+        raw.events = vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            },
+        ];
+        let _ = draw(raw, &mut value, false);
+    }
+    assert_eq!(value, "08:30");
+    let closed = draw(input(2.0), &mut value, false);
+    assert!(!closed
+        .shapes
+        .iter()
+        .any(|shape| matches!(&shape.shape, Shape::Text(t) if t.galley.job.text == cancel)));
+}

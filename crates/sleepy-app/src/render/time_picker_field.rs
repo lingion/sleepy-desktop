@@ -10,12 +10,8 @@
 //! 语义上与既有“新建槽位/编辑槽位”窗口（`editor.new_slot_target` 等）
 //! 同属一类弹窗开合状态，只是载体换成了 egui 自带的临时内存。
 //!
-//! 动作按钮固定走经典态色块（`time_picker::paint_dialog_actions` 的
-//! `Classic` 分支）：本批调用点（`edit_paint.rs`/`manage.rs` 现有公开
-//! 函数签名）均未接收 `UiStyle`/`glass_host_present`，且上游（`main.rs`）
-//! 不在本批可改范围，无法补这两个参数的穿线；与同文件内既有的
-//! `show_color_picker` 弹窗（同样只用经典态按钮、不分玻璃态）先例一致，
-//! 不构成比安卓多做的行为（安卓玻璃态只是经典态的替代观感，功能等价）。
+//! 课程接缝的 DialogTheme 作用域提供真实主题与宿主能力；玻璃主题走
+//! 公共外壳，未提供主题的旧调用方继续保持原有经典入口。
 
 use egui::{Color32, Id, Margin, Ui};
 
@@ -94,6 +90,33 @@ pub fn time_dialog_for_field(
     }
 
     let mut changed = false;
+    if memory.open {
+        if let Some(theme) = crate::render::dialog_shell::current_dialog_theme(ui.ctx())
+            .filter(|theme| theme.style == crate::shell::nav::UiStyle::LiquidGlass)
+        {
+            let mut state = memory
+                .state
+                .unwrap_or_else(|| TimePickerState::from_value(value));
+            match time_picker::show_glass_time_picker(
+                ui.ctx(),
+                scheme,
+                &mut state,
+                theme,
+                id.with("dialog"),
+            ) {
+                TimePickerOutcome::Confirm(text) => {
+                    *value = text;
+                    changed = true;
+                    memory.open = false;
+                }
+                TimePickerOutcome::Cancel => memory.open = false,
+                TimePickerOutcome::None => {}
+            }
+            memory.state = memory.open.then_some(state);
+            ui.memory_mut(|memory_map| memory_map.data.insert_temp(id, memory));
+            return changed;
+        }
+    }
     if memory.open {
         let mut state = memory
             .state
