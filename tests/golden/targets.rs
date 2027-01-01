@@ -2354,6 +2354,14 @@ fn paint_settings_page_frame(
                     themes: &[],
                     nav_dock: false,
                     dock_theme: sleepy_app::screens::mine::settings::appearance::DOCK_THEME_CLASSIC,
+                    course_color:
+                        sleepy_app::render::settings::course_color_section::CourseColorState {
+                            colorless: false,
+                            mode: 0,
+                            seed: -1.0,
+                            preview_groups: &[],
+                            persisted_hues: &[],
+                        },
                 };
                 let _ = sleepy_app::render::settings::appearance_page::show_appearance_page(
                     ui, scheme, style, &state,
