@@ -8815,6 +8815,14 @@ impl ShellApp {
                         .expect("prefs persist failed");
                 }
             }
+            DisplayRowKind::Subheading => {
+                sleepy_app::render::settings::show_settings_footer(
+                    ui,
+                    scheme,
+                    settings_style,
+                    row.key,
+                );
+            }
             DisplayRowKind::Slider => {
                 route_seam::mine_schedule_display::paint_slider(
                     self,

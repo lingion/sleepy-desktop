@@ -87,6 +87,26 @@ pub fn option_row_inset(ui: &egui::Ui) -> f32 {
     }
 }
 
+/// SettingsLayout.kt:289-310: text is outside the card unless its parent owns the inset.
+pub fn show_settings_footer(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    key: &str,
+) {
+    let inset = option_row_inset(ui) as i8;
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: inset,
+            right: inset,
+            top: 8,
+            bottom: if style.is_glasmio() { 6 } else { 8 },
+        })
+        .show(ui, |ui| {
+            styled_label(ui, key, TypeToken::BodySmall, scheme.on_surface_variant);
+        });
+}
+
 /// SettingsLayout.kt:315-327 and ScheduleDisplayGroups.kt:49-74.
 pub fn show_display_group<R>(
     ui: &mut egui::Ui,

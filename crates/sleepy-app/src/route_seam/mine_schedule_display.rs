@@ -1,4 +1,4 @@
-//! B00 路由接缝预埋: `MineRoute::ScheduleDisplay` 分支绘制体原样搬迁, 行为零变化。
+//! Display settings controls consume the frozen Android models and typed preferences.
 use crate::ShellApp;
 use sleepy_app::screens::mine::settings::display::{common_rows, grid_rows, week_rows};
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
@@ -11,8 +11,15 @@ pub(crate) fn paint(
     settings_style: SettingsStyle,
 ) {
     prepare_sliders(app, ui);
+    use sleepy_app::render::settings::show_settings_footer;
     let rows = common_rows(false);
-    app.paint_common_rows(ui, scheme, settings_style, &rows);
+    for row in &rows {
+        app.paint_common_rows(ui, scheme, settings_style, std::slice::from_ref(row));
+        if row.key == "settings_visible_days" {
+            show_settings_footer(ui, scheme, settings_style, "settings_visible_days_sub");
+        }
+    }
+    show_settings_footer(ui, scheme, settings_style, "settings_display_shared_footer");
     sleepy_app::render::settings::show_display_group(ui, scheme, settings_style, |ui| {
         for row in week_rows(app.repo.prefs().is_week_two_column()) {
             app.paint_display_row(ui, scheme, settings_style, &row);
@@ -52,6 +59,7 @@ pub(crate) fn paint(
             display_content_sliders, DisplaySection, CONFLICT_STYLE_OPTIONS,
         };
         let selected = app.repo.prefs().get_conflict_style();
+        show_settings_footer(ui, scheme, settings_style, "settings_conflict_style");
         let options: Vec<_> = CONFLICT_STYLE_OPTIONS
             .iter()
             .map(|(value, label)| SegmentOption::new((*value).to_owned(), *label))
@@ -74,6 +82,19 @@ pub(crate) fn paint(
         let selected = app.repo.prefs().get_conflict_style();
         for config in display_content_sliders(DisplaySection::Conflict, &selected) {
             paint_slider(app, ui, scheme, settings_style, config.key);
+        }
+    });
+    sleepy_app::render::settings::show_display_group(ui, scheme, settings_style, |ui| {
+        use sleepy_app::screens::mine::settings::display::holiday_rows;
+        let weekend = app.repo.prefs().is_holiday_grey_weekend();
+        for row in holiday_rows(weekend) {
+            if row.key == "settings_appearance_workday_visible" {
+                show_settings_footer(ui, scheme, settings_style, "settings_holiday_workday_sub");
+            }
+            if row.key == "settings_holiday_style" {
+                show_settings_footer(ui, scheme, settings_style, row.key);
+            }
+            app.paint_display_row(ui, scheme, settings_style, &row);
         }
     });
 }
