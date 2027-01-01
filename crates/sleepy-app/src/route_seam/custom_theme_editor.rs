@@ -1,5 +1,9 @@
 //! Fullscreen draft editor opened from the appearance grid. Nothing writes until Save.
 use crate::{ShellApp, Subpage};
+use sleepy_app::render::dialog_actions::{
+    show_dialog_actions, DialogActionChoice, DialogActionSpec,
+};
+use sleepy_app::render::dialog_shell::{dialog_body_label, dismiss_requested, themed_dialog};
 use sleepy_app::render::edit_paint::{show_color_picker_content, CourseEditAction};
 use sleepy_app::render::settings::custom_theme::{self, EditorAction, GridAction};
 use sleepy_app::render::strings::resolve_string;
@@ -166,15 +170,11 @@ pub(crate) fn paint(
         }
         ui.ctx().request_repaint();
     }
-    paint_dialog(app, ui, scheme, style);
+    paint_dialog(app, ui, scheme);
 }
 
-fn paint_dialog(
-    app: &mut ShellApp,
-    ui: &mut egui::Ui,
-    scheme: &WakeUpColorScheme,
-    style: SettingsStyle,
-) {
+fn paint_dialog(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
+    let theme = app.dialog_theme(ui.ctx());
     let Some(state) = app.custom_theme_editor.as_mut() else {
         return;
     };
@@ -197,39 +197,36 @@ fn paint_dialog(
             _ => {}
         }
     } else if state.delete_confirm {
-        let mut deleted = false;
-        let mut cancelled = false;
-        let width = super::dialog_shell::content_width(ui);
-        let modal = egui::Modal::new(state.session_id.with("custom-theme-delete"))
-            .frame(super::dialog_shell::frame(scheme))
-            .show(ui.ctx(), |ui| {
-                ui.set_width(width);
-                ui.spacing_mut().item_spacing.y = 12.0;
-                ui.heading(resolve_string("theme_editor_delete_confirm"));
-                ui.label(resolve_string("theme_editor_delete_confirm_body"));
-                ui.horizontal(|ui| {
-                    let button_width = (ui.available_width() - 12.0) / 2.0;
-                    ui.allocate_ui(egui::vec2(button_width, 48.0), |ui| {
-                        cancelled = custom_theme::action_button(
-                            ui,
-                            scheme.secondary_container,
-                            scheme.on_secondary_container,
-                            style,
-                            "cancel",
-                        );
-                    });
-                    ui.allocate_ui(egui::vec2(button_width, 48.0), |ui| {
-                        deleted = custom_theme::action_button(
-                            ui,
-                            scheme.error,
-                            scheme.on_error,
-                            style,
-                            "delete",
-                        );
-                    });
-                });
-            });
-        if deleted {
+        let (response, choice) = themed_dialog(
+            ui.ctx(),
+            scheme,
+            theme,
+            state.session_id.with("custom-theme-delete"),
+            &resolve_string("theme_editor_delete_confirm"),
+            |ui, _| {
+                dialog_body_label(
+                    ui,
+                    theme.style,
+                    &resolve_string("theme_editor_delete_confirm_body"),
+                    scheme.on_surface_variant,
+                );
+            },
+            |ui, width, ()| {
+                show_dialog_actions(
+                    ui,
+                    scheme,
+                    &DialogActionSpec {
+                        dismiss: Some(&resolve_string("cancel")),
+                        third: None,
+                        confirm: &resolve_string("delete"),
+                        destructive: true,
+                        third_destructive: false,
+                    },
+                    width,
+                )
+            },
+        );
+        if choice == Some(DialogActionChoice::Confirm) {
             let id = state.draft.id.clone();
             let fallback = editor_deleted_key(&app.repo.prefs().get_theme_key(), &id);
             CustomThemeStore::delete(app.repo.prefs_mut().store_mut(), &id);
@@ -239,7 +236,7 @@ fn paint_dialog(
             }
             app.custom_theme_editor = None;
             app.close_subpage();
-        } else if cancelled || modal.should_close() {
+        } else if choice.is_some() || dismiss_requested(&response) {
             state.delete_confirm = false;
         }
     }
@@ -274,7 +271,8 @@ pub(crate) mod tests {
     use sleepy_app::theme::fonts::install_fonts;
     use sleepy_app::theme::mode::resolve_theme_scheme;
     use sleepy_app::theme::palette::KEY_DEFAULT;
-    use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+    use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, UiStyle};
+    use sleepy_glass::pipeline::decide::PipelineTier;
 
     pub(crate) struct Harness {
         pub(crate) app: ShellApp,
@@ -624,5 +622,51 @@ pub(crate) mod tests {
                 entry["value"].as_str().unwrap()
             );
         }
+    }
+
+    #[test]
+    fn delete_confirm_uses_glass_panel_in_glass_style() {
+        fn callbacks(shape: &egui::Shape) -> usize {
+            match shape {
+                egui::Shape::Vec(children) => children.iter().map(callbacks).sum(),
+                egui::Shape::Callback(_) => 1,
+                _ => 0,
+            }
+        }
+        let mut h = Harness::new(
+            JsonFilePrefs::in_memory(),
+            SettingsStyle::resolve(false, false),
+            MineRoute::Appearance,
+        );
+        h.click_id(egui::Id::unique("custom-theme-new"));
+        h.click_key("save");
+        let saved = CustomThemeStore::get_all(h.app.repo.prefs().store())
+            .pop()
+            .unwrap();
+        h.click_id(egui::Id::unique(("theme-card", "ocean")));
+        h.click_id(egui::Id::unique((
+            "custom-theme-edit",
+            editor_saved_key(&saved.id).as_str(),
+        )));
+        h.app.repo.prefs_mut().set_ui_style(UiStyle::LiquidGlass);
+        h.app.glass_available = true;
+        h.app.glass_tier = Some(PipelineTier::Full);
+        h.settle();
+        let before: usize = h
+            .output
+            .shapes
+            .iter()
+            .map(|shape| callbacks(&shape.shape))
+            .sum();
+        h.app.custom_theme_editor.as_mut().unwrap().delete_confirm = true;
+        h.settle();
+        let after: usize = h
+            .output
+            .shapes
+            .iter()
+            .map(|shape| callbacks(&shape.shape))
+            .sum();
+        assert!(after > before);
+        assert!(h.contains(&resolve_string("theme_editor_delete_confirm_body")));
     }
 }

@@ -3,8 +3,11 @@ use std::collections::{BTreeMap, HashMap};
 
 use chrono::{Datelike, NaiveDate};
 use sleepy_app::host::float_runtime::FloatWidgetInstance;
+use sleepy_app::render::dialog_actions::{
+    show_dialog_actions, DialogActionChoice, DialogActionSpec,
+};
+use sleepy_app::render::dialog_shell::{dialog_body_label, dismiss_requested, themed_dialog};
 use sleepy_app::render::edit_paint::{show_color_picker, CourseEditAction};
-use sleepy_app::render::import::{dialog_action_buttons, DialogButton};
 use sleepy_app::render::strings::resolve_string_locale;
 use sleepy_app::screens::edit::color_picker::ColorPickerState;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
@@ -15,8 +18,6 @@ use sleepy_app::screens::widgets::edit::{
 };
 use sleepy_app::screens::widgets::ui::{show_edit_page, EditPaintAction};
 use sleepy_app::theme::palette::WakeUpColorScheme;
-use sleepy_app::theme::shape::{corner_radius, ShapeToken};
-use sleepy_app::theme::type_scale::{text_format, TypeToken};
 use sleepy_app::widgets::appearance::format_rgb_hex;
 use sleepy_app::widgets::cores::{compact_window, edit::display_binding, scroll};
 use sleepy_app::widgets::geometry::compact_window_dates;
@@ -476,63 +477,40 @@ pub(crate) fn paint(
     if app.widget_edits.confirming {
         let locale = app.repo.prefs().get_language();
         let label = |key| resolve_string_locale(key, &locale);
-        const DIALOG_MIN_WIDTH_DP: f32 = 280.0;
-        const DIALOG_MAX_WIDTH_DP: f32 = 560.0;
-        const DIALOG_PADDING_DP: f32 = 24.0;
-        const DIALOG_OUTER_MARGIN_DP: f32 = 24.0;
-        const DIALOG_TITLE_BOTTOM_DP: f32 = 16.0;
-        const DIALOG_TEXT_BOTTOM_DP: f32 = 24.0;
-        let viewport_width = ui.ctx().viewport_rect().width();
-        // 视口宽减去左右各 24 的窗口外边距, 再限制在 280..560; 视口过窄
-        // 时不得超出视口宽度(也不能让 set_width 拿到负值), 以不溢出为准。
-        let dialog_width = (viewport_width - 2.0 * DIALOG_OUTER_MARGIN_DP)
-            .max(0.0)
-            .clamp(DIALOG_MIN_WIDTH_DP, DIALOG_MAX_WIDTH_DP)
-            .min(viewport_width)
-            .max(0.0);
-        let content_width = (dialog_width - 2.0 * DIALOG_PADDING_DP).max(0.0);
-        // egui::Modal 未指定 frame 时自带 Frame::popup, 之前又在闭包里套了
-        // 一层 Frame 导致双层底; 改为把同一个 Frame 直接传给 Modal::new(..)
-        // .frame(..), 闭包内不再重复画底框。
-        let dialog_frame = egui::Frame::new()
-            .fill(scheme.surface_container_high)
-            .corner_radius(corner_radius(ShapeToken::ExtraLarge))
-            .inner_margin(egui::Margin::same(DIALOG_PADDING_DP as i8));
-        let modal = egui::Modal::new(egui::Id::unique(("widget_scroll", id)))
-            .frame(dialog_frame)
-            .show(ui.ctx(), |ui| {
-                ui.set_width(content_width);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let mut title_format = text_format(TypeToken::HeadlineSmall);
-                title_format.color = scheme.on_surface;
-                ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
-                    label("widget_scroll_dialog_title"),
-                    title_format,
-                )));
-                ui.add_space(DIALOG_TITLE_BOTTOM_DP);
-                let mut body_format = text_format(TypeToken::BodyMedium);
-                body_format.color = scheme.on_surface_variant;
-                let mut body_job = egui::text::LayoutJob::single_section(
-                    label("widget_scroll_dialog_body"),
-                    body_format,
+        let theme = app.dialog_theme(ui.ctx());
+        let (response, choice) = themed_dialog(
+            ui.ctx(),
+            scheme,
+            theme,
+            egui::Id::unique(("widget_scroll", id)),
+            &label("widget_scroll_dialog_title"),
+            |ui, _| {
+                dialog_body_label(
+                    ui,
+                    theme.style,
+                    &label("widget_scroll_dialog_body"),
+                    scheme.on_surface_variant,
                 );
-                body_job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-                    egui::TextWrapMode::Wrap,
-                    content_width,
-                );
-                ui.add(egui::Label::new(body_job));
-                ui.add_space(DIALOG_TEXT_BOTTOM_DP);
-                let third = label("widget_scroll_dialog_cancel");
-                let confirm = label("widget_scroll_dialog_confirm");
-                match dialog_action_buttons(ui, scheme, &third, &confirm, content_width) {
-                    Some(DialogButton::Third) => Some(false),
-                    Some(DialogButton::Confirm) => Some(true),
-                    None => None,
-                }
-            });
-        if modal.inner.is_some() || modal.should_close() {
+            },
+            |ui, width, ()| {
+                show_dialog_actions(
+                    ui,
+                    scheme,
+                    &DialogActionSpec {
+                        dismiss: Some(&label("widget_scroll_dialog_cancel")),
+                        third: None,
+                        confirm: &label("widget_scroll_dialog_confirm"),
+                        destructive: false,
+                        third_destructive: false,
+                    },
+                    width,
+                )
+            },
+        );
+        if choice.is_some() || dismiss_requested(&response) {
             app.widget_edits.cancel_confirmation();
-            if let ScrollConfirmDecision::Write(value) = scroll_confirm(modal.inner == Some(true)) {
+            let confirmed = choice == Some(DialogActionChoice::Confirm);
+            if let ScrollConfirmDecision::Write(value) = scroll_confirm(confirmed) {
                 dispatch(
                     app,
                     id,
