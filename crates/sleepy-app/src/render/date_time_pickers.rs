@@ -870,6 +870,32 @@ pub fn show_glass_date_picker(
     outcome
 }
 
+/// 统一的模态日期选择入口：玻璃风格走 `show_glass_date_picker`，经典风格走
+/// `egui::Modal`（点挡板或按 Esc 等于取消）。
+pub fn show_date_picker_modal(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    state: &mut DatePickerState,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    selectable: &dyn Fn(NaiveDate) -> bool,
+) -> DatePickerOutcome {
+    if theme.style == crate::shell::nav::UiStyle::LiquidGlass {
+        return show_glass_date_picker(ctx, scheme, state, theme, id, selectable);
+    }
+    let modal = egui::Modal::new(id)
+        .frame(egui::Frame::NONE)
+        .show(ctx, |ui| {
+            ui.set_width(PANEL_MIN_W_DP);
+            paint_date_dialog(ui, scheme, state, UiStyle::Classic, false, selectable)
+        });
+    let should_close = modal.should_close();
+    match modal.inner {
+        DatePickerOutcome::None if should_close => DatePickerOutcome::Cancel,
+        outcome => outcome,
+    }
+}
+
 /// 画完整日期选择对话框内容（容器 + 面板 + 动作行）。
 pub fn paint_date_dialog(
     ui: &mut egui::Ui,
