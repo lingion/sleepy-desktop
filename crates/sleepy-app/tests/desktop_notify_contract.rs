@@ -285,6 +285,30 @@ fn with_courses_title_counts_items_and_body_previews_first_line() {
 }
 
 #[test]
+fn daily_body_and_expanded_lines_preserve_nonzero_seconds() {
+    for (start, expected_start) in [
+        ("08:00:30", "08:00:30"),
+        ("08:00:00", "08:00"),
+        ("08:00:00.1", "08:00:00.100"),
+    ] {
+        let a = agenda_with(vec![math_course(1, 1, start)], vec![owner(true)], today());
+        for locale in ["zh-CN", "en"] {
+            let n = sleepy_app::desktop::notify::daily_summary_notification_locale(
+                &a,
+                false,
+                false,
+                today(),
+                locale,
+            )
+            .unwrap();
+            let line = format!("{expected_start} · Math · 101");
+            assert!(n.body.ends_with(&line), "{}", n.body);
+            assert_eq!(n.expanded, line);
+        }
+    }
+}
+
+#[test]
 fn multi_table_expanded_prepends_source_count_and_caps_preview_at_six() {
     let t2 = TimeTable {
         id: 2,

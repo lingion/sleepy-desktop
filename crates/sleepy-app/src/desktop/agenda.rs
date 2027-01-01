@@ -8,11 +8,6 @@ use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::time_table::parse_nodes;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn format_hm(time: NaiveTime) -> String {
-    use chrono::Timelike;
-    format!("{:02}:{:02}", time.hour(), time.minute())
-}
-
 /// Java LocalTime.toString: omit zero seconds; fractions use 3, 6 or 9 digits.
 /// Kept within agenda formatting so timetable grids retain their own time format.
 fn format_agenda_time(time: NaiveTime) -> String {
@@ -142,7 +137,7 @@ impl DailyAgendaItem {
         let start = self
             .first()
             .start_time
-            .map(format_hm)
+            .map(format_agenda_time)
             .unwrap_or_else(|| unknown_time.to_string());
         let room = if crate::theme::course_color::kotlin_is_blank(&self.first().course.room) {
             unknown_room.to_string()
