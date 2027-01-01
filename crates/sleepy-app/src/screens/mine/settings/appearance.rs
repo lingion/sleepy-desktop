@@ -22,6 +22,7 @@
 //!   上游单点: 色相公式/规划/锚点全部消费 theme::course_color (已有移植);
 //!   常量消费 core-2 prefs::keys; 主题键前缀消费 theme::palette。
 
+use crate::render::strings::resolve_string;
 use crate::theme::course_color::{plan_hues_for_groups, stable_hue};
 use crate::theme::palette::{CUSTOM_KEY_PREFIX, KEY_DEFAULT};
 use sleepy_core::prefs::keys::{
@@ -61,11 +62,11 @@ pub fn appearance_sections() -> Vec<AppearanceSection> {
 }
 
 /// 深浅三段 (:183-187)。
-pub fn theme_mode_options() -> [(&'static str, &'static str); 3] {
+pub fn theme_mode_options() -> [(&'static str, String); 3] {
     [
-        ("system", "深浅色跟随系统"),
-        ("light", "浅色"),
-        ("dark", "深色"),
+        ("system", resolve_string("theme_mode_system")),
+        ("light", resolve_string("theme_mode_light")),
+        ("dark", resolve_string("theme_mode_dark")),
     ]
 }
 

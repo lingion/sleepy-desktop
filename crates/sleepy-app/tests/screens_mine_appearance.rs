@@ -49,7 +49,7 @@ fn theme_mode_options_order_and_same_value_no_write() {
     let opts = theme_mode_options();
     let values: Vec<&str> = opts.iter().map(|o| o.0).collect();
     assert_eq!(values, vec!["system", "light", "dark"]);
-    let labels: Vec<&str> = opts.iter().map(|o| o.1).collect();
+    let labels: Vec<&str> = opts.iter().map(|o| o.1.as_str()).collect();
     assert_eq!(labels, vec!["深浅色跟随系统", "浅色", "深色"]);
     // :194 if (mode != selectedMode) 才写/回调/刷组件。
     assert!(
