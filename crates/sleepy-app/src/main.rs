@@ -4159,7 +4159,7 @@ impl eframe::App for ShellApp {
                 );
             }
             live_diagnostic_snapshot = host.take_diagnostic_snapshot();
-            if host.diagnostic_pending() || host.is_capturing() {
+            if host.needs_pump() {
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(25));
             }

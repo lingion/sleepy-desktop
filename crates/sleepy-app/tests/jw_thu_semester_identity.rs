@@ -134,5 +134,5 @@ fn thu_live_select_snapshot_and_all_error_resources_are_wired() {
     assert!(host.contains("self.webview.as_ref()?.url().ok()?"));
     assert!(host.contains("self.handle_thu_verification(raw, *capture, *window)"));
     let main = include_str!("../src/main.rs");
-    assert!(main.contains("host.diagnostic_pending() || host.is_capturing()"));
+    assert!(main.contains("host.needs_pump()"));
 }

@@ -191,6 +191,7 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     native_downloads: super::cookies::NativeDownloadQueue,
     native_download_capture: VecDeque<super::cookies::NativeDownloadCapture>,
     download_stages: VecDeque<&'static str>,
+    pending_downloads: usize,
     capture_record: Option<FrameCaptureResult>,
     capture_parse_rx: Option<Receiver<CaptureDelivery>>,
     thu_capture: Option<ThuCaptureJob>,
@@ -366,6 +367,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             native_downloads: super::cookies::NativeDownloadQueue::default(),
             native_download_capture: VecDeque::new(),
             download_stages: VecDeque::new(),
+            pending_downloads: 0,
             capture_record: None,
             capture_parse_rx: None,
             thu_capture: None,
@@ -763,6 +765,11 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         self.live_diagnostics.is_pending()
     }
 
+    /// 原生下载工作线程和 JS 回调不能直接唤醒 egui，等待期间继续驱动帧泵。
+    pub fn needs_pump(&self) -> bool {
+        self.diagnostic_pending() || self.is_capturing() || self.pending_downloads > 0
+    }
+
     pub fn take_diagnostic_snapshot(
         &mut self,
     ) -> Option<crate::screens::import::diag_dump::DiagnosticSnapshot> {
@@ -785,6 +792,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 
     fn start_native_download(&mut self, url: &str) {
+        self.pending_downloads = self.pending_downloads.saturating_add(1);
         self.download_stages.push_back("download started");
         let plan = self.native_download_plan(url);
         if let Some(webview) = self.webview.as_ref() {
@@ -867,7 +875,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
 
     /// 后续诊断包接线的有界内存出口；不自动保存文件或输出正文。
     pub fn take_download_capture(&mut self) -> Option<super::cookies::NativeDownloadCapture> {
-        self.native_download_capture.pop_front()
+        let capture = self.native_download_capture.pop_front()?;
+        self.pending_downloads = self.pending_downloads.saturating_sub(1);
+        Some(capture)
     }
 
     pub fn drain_network_diagnostics<G: Fn() -> i64>(
@@ -1833,6 +1843,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         self.thu_capture = None;
         self.cancel_diagnostics();
         self.native_downloads.cancel();
+        self.pending_downloads = 0;
         self.capture_parse_rx = None;
         if matches!(self.result, LoginHostResult::Pending) {
             self.result = LoginHostResult::Closed;
