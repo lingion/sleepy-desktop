@@ -39,7 +39,7 @@ fn school_select_scenes_cover_city_list_and_search_in_three_themes() {
 }
 
 #[test]
-fn overlay_material_scenes_cover_capsule_orientations_and_sheet_in_four_themes() {
+fn overlay_material_scenes_cover_capsule_orientations_and_sheet_in_five_themes() {
     use targets::ComponentFamily::{BottomSheetMaterial, FloatActionsRow, FloatActionsStacked};
     let actual: BTreeSet<_> = golden_targets()
         .into_iter()
@@ -55,6 +55,7 @@ fn overlay_material_scenes_cover_capsule_orientations_and_sheet_in_four_themes()
     for component in [FloatActionsRow, FloatActionsStacked, BottomSheetMaterial] {
         for theme in [
             ThemeVariant::ClassicLight,
+            ThemeVariant::ClassicDark,
             ThemeVariant::GlassLight,
             ThemeVariant::GlassDark,
             ThemeVariant::CustomLight,
@@ -682,8 +683,8 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
     );
     let total = all.len();
     assert_eq!(
-        total, 333,
-        "目标数 = 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头4 + 下拉8 + 选择器8 + 小组件编辑2 + 教务脚本弹窗6 + 更新弹窗6 + 通用组件24 + 玻璃提示条2 + 编辑课表12 + 浮卡模糊3 + 课表头4 + 课表头无日期8 + 分段切换器4 + 设置21(含提醒底部3) + 作息表18 + 选校6 + 浮卡胶囊与整板材质12 + 小组件画廊与管理12 + 周视图8 + 冲突叠层15 + P13外观预览14(今日2态+小号周网格2态+两日3态，各经典明暗两主题)"
+        total, 336,
+        "目标数 = 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头4 + 下拉8 + 选择器8 + 小组件编辑2 + 教务脚本弹窗6 + 更新弹窗6 + 通用组件24 + 玻璃提示条2 + 编辑课表12 + 浮卡模糊3 + 课表头4 + 课表头无日期8 + 分段切换器4 + 设置21(含提醒底部3) + 作息表18 + 选校6 + 浮卡胶囊与整板材质15 + 小组件画廊与管理12 + 周视图8 + 冲突叠层15 + P13外观预览14(今日2态+小号周网格2态+两日3态，各经典明暗两主题)"
     );
     // Cards / 导入预览 / 设置子页 P1 未接线, 不得出现在目标 id。
     for t in golden_targets() {

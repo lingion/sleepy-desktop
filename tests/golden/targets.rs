@@ -2327,10 +2327,11 @@ fn paint_overlay_material_frame(
         use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatLift};
         let stacked = component == ComponentFamily::FloatActionsStacked;
         let day = if stacked { 7 } else { 3 };
-        let course = golden_courses()
+        let mut course = golden_courses()
             .into_iter()
-            .find(|course| course.day == day)
+            .find(|course| course.day == 3)
             .expect("fixture course for day");
+        course.day = day;
         let mut state = CourseFloatState::default();
         state.lift(
             course,
