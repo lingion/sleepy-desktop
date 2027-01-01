@@ -515,7 +515,21 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// `frame_host` 在场时才做事, 与 Script 分支互不干扰。
     pub fn pump(&mut self) {
         self.pump_native_downloads();
+        let navigating = self.events.lock().is_ok_and(|events| {
+            events
+                .iter()
+                .any(|event| matches!(event, LoginShellEvent::PageStarted(_)))
+        });
+        if navigating {
+            self.cancel_diagnostics();
+        }
+        let was_pending = self.live_diagnostics.is_pending();
         self.live_diagnostics.tick((self.now)());
+        if was_pending && !self.live_diagnostics.is_pending() {
+            if let Some(webview) = self.webview.as_ref() {
+                let _ = webview.evaluate_script(super::live_diagnostics::CANCEL_REPLAY_JS);
+            }
+        }
         // 终态暂缓交付期间仍要消费诊断回调，避免主循环提前销毁 WebView。
         let mut diagnostic_events = Vec::new();
         if let Ok(mut events) = self.events.lock() {
@@ -523,15 +537,32 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             for event in events.drain(..) {
                 match event {
                     LoginShellEvent::DiagnosticSnapshot(token, raw) => {
-                        diagnostic_events.push((token, raw))
+                        diagnostic_events.push(LoginShellEvent::DiagnosticSnapshot(token, raw))
+                    }
+                    LoginShellEvent::DiagnosticReplay(replay) => {
+                        diagnostic_events.push(LoginShellEvent::DiagnosticReplay(replay))
                     }
                     other => keep.push(other),
                 }
             }
             *events = keep;
         }
-        for (token, raw) in diagnostic_events {
-            self.live_diagnostics.accept(token, &raw);
+        for event in diagnostic_events {
+            match event {
+                LoginShellEvent::DiagnosticSnapshot(token, raw) => {
+                    self.live_diagnostics.accept(token, &raw);
+                }
+                LoginShellEvent::DiagnosticReplay(replay)
+                    if replay.session == self.diagnostic_session_id =>
+                {
+                    self.live_diagnostics.accept_replay(
+                        replay.token,
+                        &replay.network,
+                        &replay.resources,
+                    );
+                }
+                _ => {}
+            }
         }
         if !matches!(self.result, LoginHostResult::Pending) {
             return;
@@ -618,6 +649,14 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 
     pub fn request_diagnostic_snapshot(&mut self, record: FrameCaptureResult) {
+        self.start_diagnostic_snapshot(record, false);
+    }
+
+    pub fn request_diagnostic_export(&mut self, record: FrameCaptureResult) {
+        self.start_diagnostic_snapshot(record, true);
+    }
+
+    fn start_diagnostic_snapshot(&mut self, record: FrameCaptureResult, replay: bool) {
         let Some(webview) = self.webview.as_ref() else {
             return;
         };
@@ -633,7 +672,16 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                     .collect::<Vec<_>>()
                     .join("; ")
             });
-        let token = self.live_diagnostics.begin(snapshot, (self.now)());
+        let _ = webview.evaluate_script(super::live_diagnostics::CANCEL_REPLAY_JS);
+        let token = if replay {
+            self.live_diagnostics.begin_export(snapshot, (self.now)())
+        } else {
+            self.live_diagnostics.begin(snapshot, (self.now)())
+        };
+        if replay {
+            let js = super::live_diagnostics::replay_script(&self.diagnostic_session_id, token);
+            let _ = webview.evaluate_script(&js);
+        }
         let events = self.events.clone();
         let _ = webview.evaluate_script_with_callback(
             super::live_diagnostics::DOM_SNAPSHOT_JS,
@@ -643,6 +691,13 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 }
             },
         );
+    }
+
+    fn cancel_diagnostics(&mut self) {
+        self.live_diagnostics.cancel();
+        if let Some(webview) = self.webview.as_ref() {
+            let _ = webview.evaluate_script(super::live_diagnostics::CANCEL_REPLAY_JS);
+        }
     }
 
     pub fn diagnostic_pending(&self) -> bool {
@@ -983,6 +1038,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 选择框打开时收到 `PageStarted` 仍保持打开), 也不碰 `frame_host`
     /// 整帧抓取重试状态机——安卓 `cancelCapture` 本就不涉及它。
     fn handle_page_started(&mut self) {
+        self.cancel_diagnostics();
         self.session.runtime_mut().cancel_capture();
         self.sg_document_used = false;
     }
@@ -1014,6 +1070,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 重试; 额外自增代次是按审查建议再加一层防线, 即使日后 `frame_
     /// host` 重新在场也不会被旧代次号误认。
     pub fn cancel_capture(&mut self) {
+        self.cancel_diagnostics();
         self.capture_parse_rx = None;
         self.session.runtime_mut().cancel_capture();
         self.frame_host = None;
@@ -1528,7 +1585,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 析构销毁 (wry 语义); 仍 `Pending` 时落 `Closed`, 已有终态结果保留
     /// 不覆盖 (见模块文档末段)。
     pub fn close(&mut self) {
-        self.live_diagnostics.cancel();
+        self.cancel_diagnostics();
         self.native_downloads.cancel();
         self.capture_parse_rx = None;
         if matches!(self.result, LoginHostResult::Pending) {
@@ -1613,7 +1670,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 断点 E: 取走终态结果, 宿主随之整体丢弃(登录 `WebView` 随 Drop 关闭,
     /// 对位安卓解析成功/失败/超时后关掉 `JwWebViewLoginScreen`)。调用方应先
     /// 用 `result()` 判定非 `Pending` 再调用本方法, 本方法不做该判定。
-    pub fn into_result(self) -> LoginHostResult {
+    pub fn into_result(mut self) -> LoginHostResult {
+        self.cancel_diagnostics();
         self.result
     }
 

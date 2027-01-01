@@ -318,9 +318,10 @@ impl CaptureControl for LoginCaptureState {
 }
 
 /// 登录壳事件出口 (宿主 egui 侧消费; 全部 Send, 不触 GUI)。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum LoginShellEvent {
     DiagnosticSnapshot(u64, String),
+    DiagnosticReplay(super::live_diagnostics::ReplayResult),
     /// 导航 URL 变化 (doUpdateVisitedHistory / onPageFinished 对位)。
     UrlChanged(String),
     /// 页面开始加载 (onPageStarted 对位, 基线 JwWebViewLoginScreen.kt
@@ -350,6 +351,14 @@ pub enum LoginShellEvent {
     /// `__sleepyBridge.onSgInteractionAcknowledged(json)` 常驻桥回传 (对位安卓
     /// `WiseduBridge.onSgInteractionAcknowledged`)。
     SgInteractionAcknowledged(String),
+}
+
+impl std::fmt::Debug for LoginShellEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("LoginShellEvent")
+            .field(&std::mem::discriminant(self))
+            .finish()
+    }
 }
 
 /// clippy 参数数量上限收口: `open_login_webview`/`rebuild_login_webview`
@@ -477,6 +486,12 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
             let events = events.clone();
             move |request: wry::http::Request<String>| {
                 let raw = request.into_body();
+                if let Some(replay) = super::live_diagnostics::parse_replay_ipc(&raw) {
+                    if let Ok(mut sink) = events.lock() {
+                        sink.push(LoginShellEvent::DiagnosticReplay(replay));
+                    }
+                    return;
+                }
                 if let Some(message) = parse_bridge_ipc_message(&raw) {
                     if let Ok(mut sink) = events.lock() {
                         let event = match message {

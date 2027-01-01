@@ -7029,7 +7029,7 @@ impl ShellApp {
                     )
                 });
                 if let Some(host) = self.jw_login_host.as_mut() {
-                    host.request_diagnostic_snapshot(snapshot.result.clone());
+                    host.request_diagnostic_export(snapshot.result.clone());
                 }
                 // :826 parsedSchool ?: selectedSchool; school null → Fail("未选择学校")(:389-390)。
                 let school = self
