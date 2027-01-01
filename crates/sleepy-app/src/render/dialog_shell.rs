@@ -239,16 +239,33 @@ fn themed_dialog_geometry<B, R>(
         },
         kind,
     );
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        let id = seen_id(response.layer_id);
+        let first = match data.get_temp::<(u64, u64)>(id) {
+            Some((first, last)) if frame.saturating_sub(last) <= 1 => first,
+            _ => frame,
+        };
+        data.insert_temp(id, (first, frame));
+    });
     (
         response,
         result.into_inner().expect("dialog actions rendered"),
     )
 }
 
+fn seen_id(layer_id: LayerId) -> Id {
+    Id::unique("dialog_shell_seen").with(layer_id)
+}
+
 pub fn dismiss_requested(response: &egui::Response) -> bool {
     let top = response.ctx.memory(|memory| memory.top_modal_layer());
+    let first_frame = response
+        .ctx
+        .data(|data| data.get_temp::<(u64, u64)>(seen_id(response.layer_id)))
+        .is_some_and(|(first, _)| first == response.ctx.cumulative_frame_nr());
     (top.is_none() || top == Some(response.layer_id))
-        && (response.clicked_elsewhere()
+        && ((!first_frame && response.clicked_elsewhere())
             || response
                 .ctx
                 .input(|input| input.key_pressed(egui::Key::Escape)))
@@ -853,6 +870,68 @@ fn dialog_shell_geometry(
 mod tests {
     use super::*;
     use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+
+    #[test]
+    fn opening_release_is_ignored_but_later_outside_click_dismisses_and_reopen_resets() {
+        for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+            let ctx = app_ctx();
+            let outside = egui::pos2(2.0, 2.0);
+            let frame = |time: f64, pressed: Option<bool>, visible: bool| {
+                let mut raw = base_input(600.0, 960.0);
+                raw.time = Some(time);
+                if let Some(pressed) = pressed {
+                    raw.events = vec![
+                        Event::PointerMoved(outside),
+                        Event::PointerButton {
+                            pos: outside,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::default(),
+                        },
+                    ];
+                }
+                let mut dismissal = None;
+                let mut output = ctx.run_ui(raw, |ui| {
+                    if !visible {
+                        return;
+                    }
+                    let (response, ()) = themed_dialog(
+                        ui.ctx(),
+                        &scheme(),
+                        DialogTheme {
+                            style,
+                            dark: false,
+                            tier: None,
+                        },
+                        Id::unique("opening_release_contract"),
+                        "title",
+                        |ui, _| {
+                            ui.label("body");
+                        },
+                        |ui, _, ()| {
+                            let _ = ui.button("confirm");
+                        },
+                    );
+                    let dismiss = dismiss_requested(&response);
+                    // 查询关闭状态不消费首帧记录，同帧多次查询结果一致。
+                    assert_eq!(dismiss_requested(&response), dismiss);
+                    dismissal = Some((response.clicked_elsewhere(), dismiss));
+                });
+                output.textures_delta.clear();
+                dismissal
+            };
+
+            assert_eq!(frame(0.05, Some(true), false), None);
+            assert_eq!(frame(0.10, Some(false), true), Some((true, false)));
+            assert_eq!(frame(0.15, None, true), Some((false, false)));
+            assert_eq!(frame(0.20, None, true), Some((false, false)));
+            assert_eq!(frame(0.25, Some(true), true), Some((false, false)));
+            assert_eq!(frame(0.30, Some(false), true), Some((true, true)));
+            assert_eq!(frame(0.35, None, false), None);
+            assert_eq!(frame(0.40, Some(true), false), None);
+            assert_eq!(frame(0.45, Some(false), true), Some((true, false)));
+        }
+    }
 
     #[test]
     fn g113_nested_material_callbacks_are_excluded_but_front_rims_remain() {
