@@ -999,6 +999,7 @@ struct ShellApp {
     /// 时)重置为初始折叠态, 避免上一次登录会话残留的弹簧速度/位移
     /// 带进下一次会话。
     jw_glass_toolbar_motion: sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion,
+    jw_glass_chrome: sleepy_app::render::jw_login_glass_toolbar::JwGlassChromeState,
     /// jw-login-toolbar 批新增: "切换电脑版/手机版网页"按钮点击后排队的
     /// 重建请求——`LoginHost::toggle_desktop_ua` 需要窗口句柄(`frame`),
     /// 而工具条绘制点(`paint_subpage`)拿不到 `frame`, 与 `pending_login_
@@ -1441,6 +1442,7 @@ impl ShellApp {
             jw_login_toolbar_collapsed: true,
             jw_glass_toolbar_motion:
                 sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion::new(),
+            jw_glass_chrome: Default::default(),
             jw_login_pending_toggle_ua: false,
             last_diagnostic_snapshot: None,
             diag_dump_busy: false,
@@ -5504,6 +5506,16 @@ impl ShellApp {
             // 调用)。
             Subpage::JwWebViewLogin => {
                 let full_rect = ui.available_rect_before_wrap();
+                self.jw_glass_chrome.viewport = full_rect;
+                self.jw_glass_chrome.material =
+                    Some(sleepy_app::render::jw_glass_paint::JwGlassMaterial {
+                        theme: sleepy_app::theme::mode::ThemeResolution {
+                            scheme: *scheme,
+                            dark,
+                            ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                        },
+                        tier: self.glass_tier,
+                    });
                 // feat/jw-login-glass-collapse: 普通主题工具条固定
                 // 一行(64 点高), 几何不变; 玻璃主题现在是可折叠
                 // 两行布局, 高度按 `jw_login_glass_toolbar::
@@ -5844,6 +5856,7 @@ impl ShellApp {
                 self.jw_login_toolbar_collapsed = true;
                 self.jw_glass_toolbar_motion =
                     sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion::new();
+                self.jw_glass_chrome = Default::default();
                 self.jw_login_url_draft.clear();
                 self.jw_login_pending_toggle_ua = false;
             }
@@ -6242,7 +6255,7 @@ impl ShellApp {
             // 绘制点)算好传入, 本方法不再自己重新推进弹簧或重算——弹簧
             // 每帧只能 `advance` 一次, 这里如果重算就等于用同一个
             // `dt` 把弹簧又走了一遍。
-            sleepy_app::render::jw_login_glass_toolbar::paint_jw_login_glass_toolbar(
+            sleepy_app::render::jw_login_glass_toolbar::paint_jw_login_glass_toolbar_interactive(
                 ui,
                 scheme,
                 &locale,
@@ -6250,6 +6263,7 @@ impl ShellApp {
                 glass_progress,
                 effective_collapsed,
                 &mut state,
+                &mut self.jw_glass_chrome,
             )
         } else {
             sleepy_app::render::jw_login_toolbar::paint_jw_login_toolbar(
@@ -6371,13 +6385,15 @@ impl ShellApp {
             return;
         };
         let nav_hint_key = host.capture_nav_hint_key();
-        let action = sleepy_app::render::jw_import_capture_bar::paint_jw_import_capture_bar(
-            ui,
-            scheme,
-            &locale,
-            nav_hint_key,
-            glass,
-        );
+        let action =
+            sleepy_app::render::jw_import_capture_bar::paint_jw_import_capture_bar_interactive(
+                ui,
+                scheme,
+                &locale,
+                nav_hint_key,
+                glass,
+                &mut self.jw_glass_chrome,
+            );
         use sleepy_app::render::jw_import_capture_bar::JwImportCaptureBarAction;
         if action == JwImportCaptureBarAction::Capture {
             let should_announce = host.should_announce_fetching();
