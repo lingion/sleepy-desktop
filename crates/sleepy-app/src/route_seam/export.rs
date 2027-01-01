@@ -1123,10 +1123,10 @@ mod tests {
 
     #[test]
     fn resolve_target_falls_back_to_current_table() {
-        let tables = vec![table(1, "G5")];
         let current = table(1, "G5");
+        let tables = vec![current.clone()];
         let target = resolve_target(&tables, &[], None, None, Some(&current));
-        assert_eq!(ExportTarget::Schedule(table(1, "G5")), target);
+        assert_eq!(ExportTarget::Schedule(current), target);
     }
 
     #[test]
