@@ -82,6 +82,134 @@ pub fn write_segmented<S: PrefsStore>(prefs: &mut AppPrefs<S>, row_key: &str, va
     }
 }
 
+/// 课表显示设置页布尔开关的 row key → core AppPrefs 读取对照。未知 key 返回 None。
+pub fn read_toggle<S: PrefsStore>(prefs: &AppPrefs<S>, row_key: &str) -> Option<bool> {
+    match row_key {
+        "settings_show_view_switcher" => Some(prefs.is_show_view_switcher()),
+        "settings_appearance_header_date" => Some(prefs.is_show_date()),
+        "settings_nearest_busy_day" => Some(prefs.is_nearest_busy_day()),
+        "settings_nearest_busy_day_scope_schedule" => Some(prefs.is_nearest_busy_day_schedule()),
+        "settings_nearest_busy_day_scope_today" => Some(prefs.is_nearest_busy_day_today()),
+        "settings_nearest_busy_day_scope_widget_today" => {
+            Some(prefs.is_nearest_busy_day_widget_today())
+        }
+        "settings_nearest_busy_day_scope_widget_twoday" => {
+            Some(prefs.is_nearest_busy_day_widget_two_day())
+        }
+        "settings_nearest_busy_day_scope_widget_weekgrid" => {
+            Some(prefs.is_nearest_busy_day_widget_week_grid())
+        }
+        "settings_nearest_busy_day_scope_widget_weeklist" => {
+            Some(prefs.is_nearest_busy_day_widget_week_list())
+        }
+        "settings_week_two_column" => Some(prefs.is_week_two_column()),
+        "settings_week_hide_empty" => Some(prefs.is_week_hide_empty_days()),
+        "settings_week_alias" => Some(prefs.is_week_use_alias()),
+        "settings_grid_alias" => Some(prefs.is_grid_use_alias()),
+        "settings_grid_adaptive_height" => Some(prefs.is_grid_adaptive_height()),
+        "settings_grid_pinch_zoom" => Some(prefs.is_grid_pinch_zoom()),
+        "settings_grid_auto_hide_evening" => Some(prefs.is_grid_auto_hide_empty_evening()),
+        "settings_grid_show_separators" => Some(prefs.is_grid_show_separators()),
+        "settings_grid_long_break_spacing" => Some(prefs.is_grid_long_break_spacing()),
+        "settings_holiday_holiday" => Some(prefs.is_holiday_grey_holiday()),
+        "settings_holiday_weekend" => Some(prefs.is_holiday_grey_weekend()),
+        "settings_appearance_workday_visible" => Some(prefs.is_holiday_ignore_workday()),
+        _ => None,
+    }
+}
+
+/// 课表显示设置页布尔开关的写穿对照, 经 core typed setter 写入。
+/// 未知 key 返回 false 且不写入任何键。
+pub fn write_toggle<S: PrefsStore>(prefs: &mut AppPrefs<S>, row_key: &str, value: bool) -> bool {
+    match row_key {
+        "settings_show_view_switcher" => {
+            prefs.set_show_view_switcher(value);
+            true
+        }
+        "settings_appearance_header_date" => {
+            prefs.set_show_date(value);
+            true
+        }
+        "settings_nearest_busy_day" => {
+            prefs.set_nearest_busy_day(value);
+            true
+        }
+        "settings_nearest_busy_day_scope_schedule" => {
+            prefs.set_nearest_busy_day_schedule(value);
+            true
+        }
+        "settings_nearest_busy_day_scope_today" => {
+            prefs.set_nearest_busy_day_today(value);
+            true
+        }
+        "settings_nearest_busy_day_scope_widget_today" => {
+            prefs.set_nearest_busy_day_widget_today(value);
+            true
+        }
+        "settings_nearest_busy_day_scope_widget_twoday" => {
+            prefs.set_nearest_busy_day_widget_two_day(value);
+            true
+        }
+        "settings_nearest_busy_day_scope_widget_weekgrid" => {
+            prefs.set_nearest_busy_day_widget_week_grid(value);
+            true
+        }
+        "settings_nearest_busy_day_scope_widget_weeklist" => {
+            prefs.set_nearest_busy_day_widget_week_list(value);
+            true
+        }
+        "settings_week_two_column" => {
+            prefs.set_week_two_column(value);
+            true
+        }
+        "settings_week_hide_empty" => {
+            prefs.set_week_hide_empty_days(value);
+            true
+        }
+        "settings_week_alias" => {
+            prefs.set_week_use_alias(value);
+            true
+        }
+        "settings_grid_alias" => {
+            prefs.set_grid_use_alias(value);
+            true
+        }
+        "settings_grid_adaptive_height" => {
+            prefs.set_grid_adaptive_height(value);
+            true
+        }
+        "settings_grid_pinch_zoom" => {
+            prefs.set_grid_pinch_zoom(value);
+            true
+        }
+        "settings_grid_auto_hide_evening" => {
+            prefs.set_grid_auto_hide_empty_evening(value);
+            true
+        }
+        "settings_grid_show_separators" => {
+            prefs.set_grid_show_separators(value);
+            true
+        }
+        "settings_grid_long_break_spacing" => {
+            prefs.set_grid_long_break_spacing(value);
+            true
+        }
+        "settings_holiday_holiday" => {
+            prefs.set_holiday_grey_holiday(value);
+            true
+        }
+        "settings_holiday_weekend" => {
+            prefs.set_holiday_grey_weekend(value);
+            true
+        }
+        "settings_appearance_workday_visible" => {
+            prefs.set_holiday_ignore_workday(value);
+            true
+        }
+        _ => false,
+    }
+}
+
 /// host-runtime 义务 15: 课表页/浮卡环境实值装配。
 /// 基线读取点(CourseTableView.kt): :323 getGridScale, :324
 /// getGridCornerRatio, :248 isGridLongBreakSpacing, :1743 isGridUseAlias,
