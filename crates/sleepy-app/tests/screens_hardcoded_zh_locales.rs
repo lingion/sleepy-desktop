@@ -239,6 +239,66 @@ fn table_creation_and_delete_messages_follow_android_locale() {
 }
 
 #[test]
+fn period_page_preview_delete_and_initial_name_follow_locale() {
+    use sleepy_app::render::manage::{show_period_preview, show_period_tables};
+    use sleepy_app::screens::manage::periods::*;
+    use sleepy_core::model::{PeriodTable, TimeTable};
+    use sleepy_core::time_table::{
+        build_time_json_from_rows, preview_period_table_change, TimeSlotRow,
+    };
+    let periods = [PeriodTable {
+        id: 9,
+        name: "Bell A".into(),
+        ..PeriodTable::default()
+    }];
+    let tables = [TimeTable {
+        period_table_id: Some(9),
+        ..TimeTable::default()
+    }];
+    let old = build_time_json_from_rows(&[TimeSlotRow {
+        node: 1,
+        start: "08:00".into(),
+        end: "08:45".into(),
+        edge_class: None,
+    }]);
+    let new = build_time_json_from_rows(&[TimeSlotRow {
+        node: 1,
+        start: "07:00".into(),
+        end: "07:45".into(),
+        edge_class: None,
+    }]);
+    let courses = (1..=10)
+        .map(|id| Course {
+            id,
+            start_node: 1,
+            step: 1,
+            course_name: format!("Course {id}"),
+            ..Course::default()
+        })
+        .collect::<Vec<_>>();
+    let preview = preview_period_table_change(&old, &new, &courses);
+    assert_locale_roundtrip(
+        &[],
+        &[
+            "已绑定 1 张课表",
+            "新建作息表",
+            "将影响 1 张课表：10 门课时间变化，0 门不变",
+            "…和其他 2 门课",
+            "确定要删除作息表「Bell A」吗？",
+        ],
+        |ui| {
+            let _ = show_period_tables(ui, &light_scheme(), UiStyle::Classic, &periods, &tables);
+            ui.label(new_period_editor_draft().name);
+            let display = period_preview_display(1, &preview);
+            show_period_preview(ui, &light_scheme(), &display);
+            let delete = period_delete_dialog(&periods[0], &tables, false).unwrap();
+            ui.label(delete.body);
+            ui.label(delete.bound_hint.unwrap());
+        },
+    );
+}
+
+#[test]
 fn display_models_resolve_at_paint_after_switching_locale() {
     use sleepy_app::screens::mine::settings::display::{
         display_content_sliders, grid_rows, holiday_rows, DisplayRowKind, DisplaySection,
