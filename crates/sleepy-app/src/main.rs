@@ -683,8 +683,7 @@ enum Subpage {
     CourseEdit,
     /// C05a: 教务直连选校页, 从导入入口页「教务直连」行进入。
     SchoolSelect,
-    /// B00 预埋位: 导出整页, 真实实现与接线归 C06b, 当前无入口可达。
-    #[allow(dead_code)]
+    /// 管理页“备份与导出”卡片进入的导出整页。
     Export,
     /// B00 预埋位: 作息表专属提醒整页, 真实实现与接线归 C07g, 当前无入口可达。
     #[allow(dead_code)]

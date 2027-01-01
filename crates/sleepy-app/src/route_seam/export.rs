@@ -22,12 +22,7 @@
 //! 入口文案保留但点击只提示改走 ICS)、G10-054(小爱课程表深链, 入口保留,
 //! 点击提示待实现)。
 //!
-//! main.rs/jw_login/school_select.rs/sleepy-jw 本批禁止触碰: `Subpage::Export`
-//! 分发点与 `paint_mine_route`→ 本页的入口已由既有代码接好(main.rs:3610),
-//! 但 `MineRoute` 尚无 `Export` 变体、我的页菜单也没有对应入口项
-//! (model.rs/main.rs 菜单渲染均不在本批范围), 因此本页当前只能被测试或
-//! 其它已持有 `Subpage` 入栈能力的调用方直接 push 到达, 还缺“我的页菜单
-//! 入口”这一处接线。
+//! 入口与安卓一致：管理页“备份与导出”卡片打开 Subpage::Export，返回管理页。
 
 use crate::{styled_label, ShellApp};
 use sleepy_app::render::icons::{
@@ -48,6 +43,10 @@ use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_app::theme::type_scale::TypeToken;
 use sleepy_core::model::{Course, PeriodTable, TimeTable};
 use sleepy_core::prefs::store::UiStyle;
+
+#[cfg(test)]
+#[path = "export_entry_tests.rs"]
+mod entry_tests;
 
 /// strings.xml:348。
 const EXPORT_TITLE: &str = "export_title";
