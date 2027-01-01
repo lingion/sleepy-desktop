@@ -175,21 +175,31 @@ pub(crate) fn paint_pane(
 ) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(rect);
-        match tab {
-            Tab::Schedule => app.paint_schedule(ui, scheme, dark, neutral),
-            Tab::Today => {
-                // D7: 单栏 = TodayScreen 整页容器(四边 16/间距 16), 双栏 = CompactTodayPane。
-                let container = if compact {
-                    sleepy_app::render::pages::TodayContainer::Compact
-                } else {
-                    // 底部导航余量: 布局层 paint_single 已按 dock_bottom_inset
-                    // 预留内容区高度(基线满屏滚动尾部留白的等效折算), 注入 0 不双重扣。
-                    sleepy_app::render::pages::TodayContainer::FullPage { nav_extra: 0.0 }
-                };
-                app.paint_today(ui, scheme, dark, neutral, container)
-            }
-            Tab::Manage => app.paint_manage(ui, scheme, ui_style),
-            Tab::Mine => app.paint_mine(ui, scheme, settings_style, ui_style),
-        }
+        // Stable pane slots keep the left schedule still when the right tab changes.
+        let slot = ui
+            .id()
+            .with(("tab-content", compact, compact && tab == Tab::Schedule));
+        sleepy_app::render::subpage_shell::show_tab_content(
+            ui,
+            slot,
+            egui::Id::new(tab),
+            scheme.background,
+            |ui| match tab {
+                Tab::Schedule => app.paint_schedule(ui, scheme, dark, neutral),
+                Tab::Today => {
+                    // D7: 单栏 = TodayScreen 整页容器(四边 16/间距 16), 双栏 = CompactTodayPane。
+                    let container = if compact {
+                        sleepy_app::render::pages::TodayContainer::Compact
+                    } else {
+                        // 底部导航余量: 布局层 paint_single 已按 dock_bottom_inset
+                        // 预留内容区高度(基线满屏滚动尾部留白的等效折算), 注入 0 不双重扣。
+                        sleepy_app::render::pages::TodayContainer::FullPage { nav_extra: 0.0 }
+                    };
+                    app.paint_today(ui, scheme, dark, neutral, container)
+                }
+                Tab::Manage => app.paint_manage(ui, scheme, ui_style),
+                Tab::Mine => app.paint_mine(ui, scheme, settings_style, ui_style),
+            },
+        );
     });
 }

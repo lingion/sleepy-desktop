@@ -29,6 +29,112 @@ use crate::screens::mine::settings::layout::SettingsStyle;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
 
+/// SleepyMotion.kt:40 and TabPage.kt:31-50. All lengths are logical dp.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PagePose {
+    pub scale: f32,
+    pub translation_y: f32,
+    pub alpha: f32,
+    pub running: bool,
+}
+
+impl PagePose {
+    pub const REST: Self = Self {
+        scale: 1.0,
+        translation_y: 0.0,
+        alpha: 1.0,
+        running: false,
+    };
+
+    pub fn transform(self, rect: egui::Rect) -> egui::emath::TSTransform {
+        egui::emath::TSTransform::from_translation(
+            rect.center().to_vec2() * (1.0 - self.scale) + egui::vec2(0.0, self.translation_y),
+        ) * egui::emath::TSTransform::from_scaling(self.scale)
+    }
+}
+
+fn fast_spatial_progress(elapsed: f64) -> (f32, bool) {
+    // MaterialTheme.motionScheme.fastSpatialSpec(), expressive token family.
+    let spring = sleepy_glass::physics::SpringDescription::with_damping_ratio(1.0, 800.0, 0.6)
+        .expect("constant spatial spring");
+    let simulation = sleepy_glass::physics::SpringSimulation::new(spring, 0.0, 1.0, 0.0);
+    let elapsed = elapsed.max(0.0);
+    if simulation.is_done(elapsed) {
+        (1.0, false)
+    } else {
+        (simulation.x(elapsed) as f32, true)
+    }
+}
+
+pub fn page_enter_pose(elapsed: f64, rise: bool) -> PagePose {
+    let (progress, running) = fast_spatial_progress(elapsed);
+    PagePose {
+        scale: 0.97 + 0.03 * progress,
+        translation_y: if rise { 8.0 * (1.0 - progress) } else { 0.0 },
+        alpha: 1.0,
+        running,
+    }
+}
+
+#[derive(Clone)]
+struct TabEntryState {
+    selected: egui::Id,
+    started_at: Option<f64>,
+}
+
+/// The first page is at rest. Each subsequent key starts one new tree, never
+/// recomposing an outgoing tab. The stable slot id must not contain the tab key.
+pub fn show_tab_content<R>(
+    ui: &mut egui::Ui,
+    slot: egui::Id,
+    selected: egui::Id,
+    background: egui::Color32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let now = ui.input(|i| i.time);
+    let state_id = slot.with("tab-entry");
+    let mut state = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<TabEntryState>(state_id))
+        .unwrap_or(TabEntryState {
+            selected,
+            started_at: None,
+        });
+    if state.selected != selected {
+        state.selected = selected;
+        state.started_at = Some(now);
+    }
+    let pose = if ui.style().animation_time == 0.0 {
+        PagePose::REST
+    } else {
+        state
+            .started_at
+            .map_or(PagePose::REST, |at| page_enter_pose(now - at, true))
+    };
+    if pose.running {
+        ui.ctx().request_repaint();
+    } else {
+        state.started_at = None;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(state_id, state));
+    let rect = ui.max_rect();
+    ui.painter().rect_filled(rect, 0.0, background);
+    let layer = egui::LayerId::new(ui.layer_id().order, slot.with("tab-layer"));
+    ui.ctx().set_sublayer(ui.layer_id(), layer);
+    ui.ctx().set_transform_layer(layer, pose.transform(rect));
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .id_salt((slot, selected))
+            .layer_id(layer)
+            .max_rect(rect),
+        |ui| {
+            ui.set_clip_rect(pose.transform(rect).inverse().mul_rect(rect));
+            ui.painter().rect_filled(rect, 0.0, background);
+            add_contents(ui)
+        },
+    )
+}
+
 #[derive(Clone)]
 struct TimedSpring {
     value: sleepy_glass::physics::SpringState,

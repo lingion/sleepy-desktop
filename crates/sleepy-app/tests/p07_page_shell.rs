@@ -150,6 +150,95 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_tab_entry_fixed_clock_starts_rises_and_settles_without_fading() {
+    use sleepy_app::render::subpage_shell::{page_enter_pose, PagePose};
+    let start = page_enter_pose(0.0, true);
+    assert_eq!(start.scale, 0.97);
+    assert_eq!(start.translation_y, 8.0);
+    let middle = page_enter_pose(0.04, true);
+    assert!((middle.scale - 0.98165).abs() < 0.0001);
+    assert!(middle.translation_y > 0.0 && middle.translation_y < 8.0);
+    for sample in [start, middle, page_enter_pose(1.0, true)] {
+        assert_eq!(sample.alpha, 1.0);
+    }
+    assert_eq!(page_enter_pose(1.0, true), PagePose::REST);
+}
+
+fn tab_frame(
+    ctx: &Context,
+    selected: &mut usize,
+    time: f64,
+    events: Vec<Event>,
+) -> ([Rect; 3], f32, usize) {
+    use sleepy_app::render::subpage_shell::show_tab_content;
+    let mut buttons = [Rect::NOTHING; 3];
+    let mut scale = 0.0;
+    let mut calls = 0;
+    let mut out = ctx.run_ui(
+        RawInput {
+            time: Some(time),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            for (index, key) in ["tab_schedule", "tab_manage", "tab_mine"]
+                .iter()
+                .enumerate()
+            {
+                let response = ui.button(sleepy_app::render::strings::resolve_string(key));
+                buttons[index] = response.rect;
+                if response.clicked() {
+                    *selected = index;
+                }
+            }
+            show_tab_content(
+                ui,
+                egui::Id::unique("p07-tab-slot"),
+                egui::Id::new(*selected),
+                egui::Color32::BLACK,
+                |ui| {
+                    calls += 1;
+                    scale = ui
+                        .ctx()
+                        .layer_transform_to_global(ui.layer_id())
+                        .map_or(1.0, |transform| transform.scaling);
+                    ui.label(sleepy_app::render::strings::resolve_string("course_name"));
+                },
+            );
+        },
+    );
+    out.textures_delta.clear();
+    (buttons, scale, calls)
+}
+
+#[test]
+fn p07_pointer_tab_changes_draw_one_new_tree_and_latest_key_wins() {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let mut selected = 0;
+    let (buttons, first, calls) = tab_frame(&ctx, &mut selected, 0.0, vec![]);
+    assert_eq!((first, calls), (1.0, 1));
+    for (at, target) in [(1.0, 1), (1.02, 2), (1.04, 0)] {
+        let pos = buttons[target].center();
+        tab_frame(
+            &ctx,
+            &mut selected,
+            at,
+            vec![Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        let (_, start, calls) =
+            tab_frame(&ctx, &mut selected, at + 0.001, vec![pointer(pos, false)]);
+        assert_eq!(selected, target);
+        assert_eq!(calls, 1);
+        assert_eq!(start, 0.97);
+    }
+    let (_, middle, calls) = tab_frame(&ctx, &mut selected, 1.081, vec![]);
+    assert!(middle > 0.97 && middle < 1.0);
+    assert_eq!(calls, 1);
+    assert_eq!(tab_frame(&ctx, &mut selected, 2.0, vec![]).1, 1.0);
+}
+
+#[test]
 fn p07_course_editor_uses_shared_chrome_and_title_keys_for_every_mode_and_locale() {
     use sleepy_app::render::strings::{resolve_string_locale, set_ui_locale};
     use sleepy_app::render::subpage_shell::{course_editor_title_key, show_course_editor_scaffold};

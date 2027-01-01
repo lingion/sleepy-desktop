@@ -1363,10 +1363,17 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | "p07_course_new"
             | "p07_course_edit"
             | "p07_course_quick"
+            | "p07_tab_start"
+            | "p07_tab_middle"
+            | "p07_tab_end"
     ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
-        final_input.time = Some(if target.header_variant == "p07_switch_middle" {
+        final_input.time = Some(if target.header_variant == "p07_tab_middle" {
+            1.04
+        } else if target.header_variant == "p07_tab_end" {
+            2.0
+        } else if target.header_variant == "p07_switch_middle" {
             0.04
         } else if target.header_variant == "p07_subpage_color_middle" {
             0.06
@@ -1403,6 +1410,22 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             warm,
             ctx.run_ui(make_input(), paint).textures_delta,
         ));
+    }
+    if matches!(
+        target.header_variant,
+        "p07_tab_start" | "p07_tab_middle" | "p07_tab_end"
+    ) {
+        // The old tab is laid out at rest before changing the target at t=1.
+        // Keep every warm-up atlas delta, including the incoming title's glyphs.
+        for time in [0.5, 1.0] {
+            let mut input = make_input();
+            input.time = Some(time);
+            let delta = ctx.run_ui(input, paint).textures_delta;
+            warmup_textures_delta = Some(merge_frame_textures(
+                warmup_textures_delta.unwrap_or_default(),
+                delta,
+            ));
+        }
     }
     if matches!(
         target.header_variant,
@@ -1516,6 +1539,44 @@ fn paint_shell_frame(
     nav_dock: bool,
     header_variant: &'static str,
 ) {
+    if matches!(
+        header_variant,
+        "p07_tab_start" | "p07_tab_middle" | "p07_tab_end"
+    ) {
+        use sleepy_app::render::subpage_shell::{show_pinned_subpage, show_tab_content};
+        let glass = ui_style == UiStyle::LiquidGlass;
+        let selected = if ui.input(|i| i.time) < 1.0 { 0 } else { 1 };
+        show_tab_content(
+            ui,
+            egui::Id::unique("p07-tab-scene"),
+            egui::Id::new(selected),
+            scheme.background,
+            |ui| {
+                show_pinned_subpage(
+                    ui,
+                    scheme,
+                    sleepy_app::screens::mine::settings::layout::SettingsStyle::resolve(
+                        glass, glass,
+                    ),
+                    if selected == 0 {
+                        "create_course"
+                    } else {
+                        "edit_course"
+                    },
+                    glass.then_some(PipelineTier::Full),
+                    egui::Id::new(("p07-tab-body", selected)),
+                    |ui| {
+                        ui.label(sleepy_app::render::strings::resolve_string("course_name"));
+                        ui.add_space(32.0);
+                        ui.label(sleepy_app::render::strings::resolve_string(
+                            "course_teacher",
+                        ));
+                    },
+                );
+            },
+        );
+        return;
+    }
     if matches!(
         header_variant,
         "p07_course_new" | "p07_course_edit" | "p07_course_quick"
