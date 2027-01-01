@@ -18,6 +18,7 @@ pub(crate) mod edit_table;
 
 pub(crate) mod create_period_table;
 pub(crate) mod custom_theme_editor;
+pub(crate) mod diag_save;
 pub(crate) mod dialog_shell;
 pub(crate) mod export;
 pub(crate) mod header_settings;
