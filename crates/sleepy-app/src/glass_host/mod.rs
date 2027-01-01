@@ -6,6 +6,7 @@
 pub mod availability;
 pub mod component;
 pub mod dock_frame;
+pub mod neutral_blur;
 pub mod pipeline;
 pub mod plan;
 pub mod seat_frame;

@@ -351,6 +351,17 @@
       "note": "编辑课表页「待执行提示条」批次新增: 普通/节次卡展开/日期错误/新建(无删除键)四态, 直接调用 show_edit_table_form_with_editor 整页绘制入口, 台账三主题(classic_light/glass_dark/custom_light, 对位 settings 组口径)。"
     },
     {
+      "id": "schedule_float_card",
+      "batch": "feat/float-card-rest",
+      "enabled": true,
+      "kind": "schedule_float_variant",
+      "layouts": ["single_pane"],
+      "themes": ["classic_light", "glass_dark"],
+      "variants": ["float_lifted"],
+      "fixture": "golden",
+      "note": "真实网格捕获与中性高斯；清晰浮卡、菜单、顶栏和导航。"
+    },
+    {
       "id": "schedule_header_variants",
       "batch": "P0",
       "enabled": true,

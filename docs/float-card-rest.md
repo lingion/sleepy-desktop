@@ -36,21 +36,41 @@
 
 ## 四、网格内容层真实模糊
 
-旧差异仍在，未实现。`float_blur_radius_dp` 仍只有纯判据和测试调用。
+已接入真实模糊。`float_blur_radius_dp` 由生产网格绘制消费；课卡浮起且未拖拽时目标半径二十 dp，拖拽立即归零。
 
 安卓依据：
 
-- `app/src/main/java/com/lingion/sleepy/ui/component/FloatOccurrence.kt:300-315` 在浮起且不拖拽时取二十 dp，并以 `BlurEffect` 和 Clamp 边界过滤整个网格内容层。API 三十一以下不使用这个效果。
+- `app/src/main/java/com/lingion/sleepy/ui/component/FloatOccurrence.kt:297-315` 在浮起且不拖拽时取二十 dp，并以 `BlurEffect` 和 Clamp 边界过滤整个网格内容层。API 三十一以下不使用这个效果，遮罩透明度由 0.12 改为 0.35。
 - `app/src/main/java/com/lingion/sleepy/ui/component/CourseTableView.kt:660-666` 仅在当前页等于浮卡宿主页时启用，进入拖拽立即归零，其他显隐变化沿用快速效果动画；`1015-1022` 将效果挂在带背景、表头、课程和滚动内容的网格 Column 上。
-- 同文件 `1395-1425,1484-1517` 将浮卡、遮罩和菜单作为该 Column 的兄弟层，所以模糊对象不是浮卡、菜单或整张窗口，也不包括课表顶栏。
+- 同文件 `1403-1422,1484-1517` 将浮卡、遮罩和菜单作为该 Column 的兄弟层，所以它们不进模糊纹理。网格背景、日期表头、节次列、课程和该 Column 内的选区都在内容层内。
+- `app/src/main/java/com/lingion/sleepy/ui/screen/schedule/ScheduleScreen.kt:272-347` 的课表顶栏和模式切换器在网格之外。窗口背景、顶栏、切换器、底部导航和双栏另一侧均不属于上述 Column，不模糊。
+- `app/src/main/java/com/lingion/sleepy/ui/theme/Theme.kt:165,203,617-626` 的默认明暗主题 scrim 都是黑色，主题安装 expressive motion scheme。`CourseTableView.kt:652,660-666,1410-1421` 使用 fastEffects 弹簧过渡半径和遮罩；拖拽时半径 snap、遮罩直接消失，其余收起有退出过渡。
 
-检查了三条现有路径：
+半径换算：先将二十 dp 乘 egui 的 `pixels_per_point`，再调用已有的 `android_blur_radius_to_sigma`，得到 `sigma = 0.57735 × radius_px + 0.5`。密度为一时 sigma 为 12.047，密度为二时为 23.594，不能把十二点零四七直接乘密度。另独立核对了 AndroidX `AndroidRenderEffect.android.kt:203-207` 的直接传参，以及 AOSP Android 12 的 `libs/hwui/jni/RenderEffect.cpp:38-47` 和 `libs/hwui/utils/Blur.cpp:25-30` 的 HWUI 换算。Compose 的 radius 与本通道的高斯 sigma 不相等。
 
-1. egui 0.38.0 的 `Painter` 提供图元和回调，没有给既有内容层附加模糊过滤的入口。
-2. `crates/sleepy-glass/src/pipeline/blur.rs:47-71` 已有高斯核和 CPU 参考卷积，`pipeline/wire.rs::haze_blur_pass_pair` 已能组装两趟高斯参数。这些是算法和图谱构件，不是课表内容层的绘制接口。
-3. `crates/sleepy-app/src/glass_host/pipeline.rs:304` 已能把捕获纹理模糊到 haze 图谱，`573` 已有离屏捕获；现有 `seat_frame.rs:77-105,226-239` 则按玻璃组件选择带光学材质或振色的 pane 输出。仓库没有直接捕获独立网格内容、做中性高斯合成、按网格圆角裁切并排除浮层的现成执行器。
+新增 `sleepy-glass::pipeline::neutral` 作为中性入口：只组织已有高斯核、uniform 和透传合成 shader，不含玻璃光学、振色、tint、边框或折射。高密度下按高斯方差可加拆成多个水平、垂直对，复用 `GlassPipeline::blur_pass`，保持全分辨率，不把超出 uniform 容量的半径截掉。未引入新依赖。
 
-因此保留这项为未完成，需要后续增加网格内容层捕获和中性合成接线，再通过 GPU 金像确认层序、裁切和像素。此次没有增加阴影、改透明度或缩放等替代效果，也没有将现有遮罩算作真实模糊；仅纠正旧注释的近似表述。
+绘制顺序是不变量，生产路由和截图目标共用 `GridBlurCapture`：
+
+```text
+顶栏、模式切换器（范围外，清晰）
+网格原始图元 -> 捕获 RT -> 现有水平/垂直高斯 -> 中性合成
+                                                    |
+                                              黑色遮罩 0.12
+                                                    |
+                                              清晰浮卡、菜单
+导航条、另一栏（范围外，清晰）
+```
+
+捕获从共享网格绘制的第一笔实际背景矩形开始，到浮层绘制前结束。它读取真实矩形，不复制 padding 或节次几何算法。录制副本把底色补成矩形，高斯之后再裁圆角，与安卓 Column 的背景和效果层顺序一致，避免透明圆角卷进高斯后透出下方清晰网格。捕获器仍调用已有 `GlassHostState::render_capture`；浮卡保留独立的 Renderer 实例，避免同帧后续导航捕获上传的顶点和 uniform 覆写本次录制。字形图集完整上传给该实例，不窃取主渲染器的纹理增量。
+
+三个 RT 均按本帧矩形和像素密度创建。捕获后立即从共享 targets 表移出，输出由本 callback 的 bind group 持有，不缓存旧周或旧尺寸的纹理。静止浮起与短暂退出过渡期间才录制；平时不分配 RT、不执行高斯。开始拖拽立即停止，收起后的过渡归零时释放捕获器；切周、切表、切显示模式、离开课表页会清动画作用域。缩放后的下一帧从新尺寸重建 RT。
+
+只有实际 wgpu RenderState、中性管线和高斯均可用且尺寸不超设备限制时才注册模糊 callback。无渲染状态的逻辑环境、管线初始化失败或无法捕获的内容均保留原网格并使用黑色 0.35 遮罩；没有 GPU 的路径不取设备、不创建 RT、不 panic。遮罩是明确的低版本降级，不当作模糊结果。
+
+新增契约覆盖宿主页与拖拽判据、过渡和重置、密度与 sigma、拆分方差、零半径不建计划、布局尺寸变化、无 GPU 降级、WGSL 校验与 uniform 布局、捕获排除顶栏以及网格、模糊、清晰浮卡和菜单的层序。测试已编写，未在本机运行。
+
+截图宿主支持真实 wgpu callback，新增两个沿用现有命名规则的目标：`shell/float_card/float_lifted/single_pane/classic_light.png` 与 `shell/float_card/float_lifted/single_pane/glass_dark.png`。均调用真实网格、浮卡和菜单绘制；经典主题也安装中性管线，菜单先量尺寸再拍。未生成或修改基线 PNG，实际模糊、圆角、色彩和动画像素仍待线上 GPU 截图核实；没有把离散高斯声称为 Skia 内核的逐像素复刻。
 
 ## 任务要求与当前交付
 
@@ -59,6 +79,6 @@
 | 跨周浮卡只删起拖那一次，取消、撤销和恢复不丢不重 | 已接生产菜单和状态机，补充真实数据层测试 | 待 CI 运行 |
 | 切换模式后浮卡消失且不写数据 | 既有生产清理已存在，补强双向绘制和数据库断言 | 待 CI 运行 |
 | 静止压边持续预览和翻页，离开清零 | 已接 egui 帧采样与定时重绘，补充虚拟时间和生产输入入口测试 | 待 CI 运行 |
-| 真实模糊先查作用层和现有能力 | 已核对安卓和玻璃管线，没有可直接调用的网格层执行器 | 未实现，已报告 |
+| 宿主页网格真实模糊二十 dp，浮卡、菜单与导航保持清晰 | 已新增中性入口并复用捕获与高斯，增加截图目标 | 待 CI 编译、测试及 GPU 截图核实 |
 
 本机仅执行 `cargo fmt --all` 和 `git diff --check` 等源码检查，没有执行编译、clippy 或测试，没有取得线上成功结果。受保护的编辑、导入、小组件、节假日对话框及占位路由文件均未修改，`render/pages.rs` 与 `render/conflict_paint.rs` 也未修改。

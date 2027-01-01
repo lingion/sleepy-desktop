@@ -577,7 +577,7 @@ fn main() -> eframe::Result {
             // 降级阶梯裁决 (TintOnly 纯 CPU 永不 panic, Ruling 255)。
             // 无 wgpu 状态 (非 wgpu 后端) → tier=None, 玻璃分支落经典形态。
             let tier = cc.wgpu_render_state.as_ref().map(|rs| {
-                let state = GlassHostState::new(&rs.device);
+                let state = GlassHostState::new_for_target(&rs.device, rs.target_format);
                 let tier = state.pipeline.tier;
                 rs.renderer.write().callback_resources.insert(state);
                 tier
@@ -1157,6 +1157,7 @@ struct ShellApp {
     // sync/凭据取消/贝塞尔插值/admits 写回/complete 全链。
     float_state: CourseFloatState,
     float_return: FloatReturnHost,
+    float_grid_effects: sleepy_app::glass_host::neutral_blur::FloatGridEffects,
     last_frame_time: Option<f64>,
     // 义务 12: 边缘预览条挂点 — 课表外壳矩形(paint_schedule 逐帧登记,
     // 基线触发线锚可视表格外壳缘) + 当前周/最大周(数据管线接真值前的
@@ -1495,6 +1496,7 @@ impl ShellApp {
             gallery_interaction: GalleryInteraction::default(),
             float_state: CourseFloatState::default(),
             float_return: FloatReturnHost::new(),
+            float_grid_effects: Default::default(),
             last_frame_time: None,
             schedule_grid_rect: None,
             schedule_week: 1,
@@ -4108,6 +4110,15 @@ impl eframe::App for ShellApp {
 
     // eframe 0.38 契约: App::ui(&mut egui::Ui, &mut Frame)(epi.rs:197)。
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let blur_limit = frame.wgpu_render_state().and_then(|rs| {
+            let renderer = rs.renderer.read();
+            let state = renderer.callback_resources.get::<GlassHostState>()?;
+            state
+                .pipeline
+                .neutral_available()
+                .then_some(rs.device.limits().max_texture_dimension_2d)
+        });
+        self.float_grid_effects.set_gpu_limit(blur_limit);
         // ScheduleScreen.kt:170-179/TodayScreen.kt:69-82 onResume 等价:
         // 每帧开头比较上一帧与本帧的窗口前台状态, 从否变是才重算周显示
         // (不加定时器, 不在拖浮卡时触碰 float_state)。

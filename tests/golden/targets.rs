@@ -669,7 +669,12 @@ pub fn golden_targets() -> Vec<GoldenTarget> {
                     }
                 }
             }
-            "schedule_header_variant" => {
+            "schedule_header_variant" | "schedule_float_variant" => {
+                let family = if g["kind"] == "schedule_float_variant" {
+                    "float_card"
+                } else {
+                    "schedule_header"
+                };
                 for layout in g["layouts"].as_array().expect("layouts") {
                     let lname = layout.as_str().expect("layout id");
                     let (width, height) = layout_size(&doc, lname);
@@ -678,7 +683,7 @@ pub fn golden_targets() -> Vec<GoldenTarget> {
                         for theme in &themes {
                             out.push(GoldenTarget {
                                 id: leak_id(format!(
-                                    "shell/schedule_header/{variant}/{lname}/{}.png",
+                                    "shell/{family}/{variant}/{lname}/{}.png",
                                     theme.slug()
                                 )),
                                 family: GoldenFamily::Shell,
@@ -1341,7 +1346,8 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | Some(PeriodPageRoute::DeleteConfirm)
             | Some(PeriodPageRoute::NameDialog)
             | Some(PeriodPageRoute::ShareSheet)
-    ) {
+    ) || target.header_variant == "float_lifted"
+    {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
         final_input.time = Some(1.0);
@@ -2703,7 +2709,9 @@ fn paint_schedule_pane(
             session: ScheduleOverrideSession::default(),
             default_top: std::collections::HashMap::new(),
         };
-        show_schedule_page_dated(
+        let float_capture = (header_variant == "float_lifted")
+            .then(|| sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui));
+        let grid = show_schedule_page_dated(
             ui,
             scheme,
             &courses,
@@ -2717,6 +2725,50 @@ fn paint_schedule_pane(
             Some(&conflict_cfg),
             |c| colors.get(&c.id).copied().unwrap_or(neutral),
         );
+        if let (Some(capture), Some(snapshot)) = (float_capture, grid) {
+            let Some((course, rect)) = snapshot.cards.first() else {
+                return;
+            };
+            use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatLift};
+            let mut state = CourseFloatState::default();
+            state.lift(
+                course.clone(),
+                FloatLift {
+                    day: course.day,
+                    week,
+                    start_node: course.start_node,
+                    end_node: course.start_node + course.step.max(1) - 1,
+                    x: rect.min.x,
+                    y: rect.min.y,
+                    width: rect.width(),
+                    height: rect.height(),
+                    is_grey: false,
+                },
+            );
+            let mut effect = sleepy_app::glass_host::neutral_blur::FloatGridEffects::default();
+            effect.set_gpu_limit(Some(8192));
+            effect.frame(&state, Some(golden_table().id), week, 0.0);
+            let frame = effect.frame(&state, Some(golden_table().id), week, 1.0);
+            capture.paint(ui, frame, scheme);
+            let mut paint_state = state.clone();
+            paint_state.x += snapshot.origin.x;
+            paint_state.y += snapshot.origin.y;
+            sleepy_app::render::float_host::paint_float_card(
+                ui,
+                &paint_state,
+                &env,
+                scheme,
+                &style,
+                dark,
+                |c| colors.get(&c.id).copied().unwrap_or(neutral),
+            );
+            let _ = sleepy_app::render::float_host::show_float_actions(
+                ui,
+                &mut state,
+                snapshot.origin,
+                false,
+            );
+        }
     });
 }
 
@@ -3146,7 +3198,8 @@ pub fn capture_target_to_png(
     if matches!(
         target.theme,
         ThemeVariant::GlassLight | ThemeVariant::GlassDark
-    ) {
+    ) || target.header_variant == "float_lifted"
+    {
         renderer
             .callback_resources
             .insert(GlassHostState::new(&device));

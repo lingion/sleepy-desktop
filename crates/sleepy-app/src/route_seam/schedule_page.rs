@@ -199,6 +199,7 @@ pub(crate) fn paint_schedule(
     );
     // ScheduleScreen.kt:218–266 按整表课程分流，选中周为空仍保留正常视图。
     if app.pipeline.tables().is_empty() || app.pipeline.courses().is_empty() {
+        app.float_grid_effects.reset();
         app.schedule_snapshot = None;
         app.schedule_grid_rect = None;
         app.quick_add_state.dismiss();
@@ -347,6 +348,7 @@ fn paint_populated_schedule(
         }
     }
     if app.schedule_view_mode == sleepy_app::screens::schedule::topbar::ViewMode::Full {
+        app.float_grid_effects.reset();
         // Full 周视图(FullWeekView/DetailPanel): week.rs 决策层消费。
         app.paint_full_week_page(ui, scheme, dark, neutral);
         return;
@@ -430,6 +432,13 @@ fn paint_populated_schedule(
         }
     };
     // 义务 13: 网格手势快照逐帧登记(空态早退 → None 清快照)。
+    let grid_effects = app.float_grid_effects.frame(
+        &app.float_state,
+        app.pipeline.selected_table_id(),
+        week,
+        ui.input(|input| input.time),
+    );
+    let grid_capture = sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui);
     app.schedule_snapshot = show_schedule_page_dated(
         ui,
         scheme,
@@ -461,6 +470,11 @@ fn paint_populated_schedule(
     }
     app.register_quick_add_cell_semantics(ui);
     app.paint_quick_add_capsule(ui, scheme);
+    if app.schedule_snapshot.is_some() {
+        grid_capture.paint(ui, grid_effects, scheme);
+    } else {
+        app.float_grid_effects.reset();
+    }
 }
 
 //  B00 路由接缝预埋: `paint_full_week_page` 原样搬迁到本文件, 行为零变化。
@@ -1343,6 +1357,7 @@ pub(crate) fn register_quick_add_cell_semantics(app: &mut ShellApp, ui: &mut egu
 /// 不经过此边沿, 会话态存活。切表不清(键域裁定 :551-555)。
 pub(crate) fn sync_schedule_session_lifecycle(app: &mut ShellApp, active: bool) {
     if app.schedule_session_active && !active {
+        app.float_grid_effects.reset();
         app.schedule_override_session.reset();
         // app-closeout 义务 8b: 离开课表页 remember 作用域销毁,
         // 选区态一并重置(ScheduleScreen.kt:168 remember 生命周期)。

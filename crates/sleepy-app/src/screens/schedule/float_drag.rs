@@ -96,7 +96,8 @@ pub fn scrim_alpha_for(sdk_int: i32) -> f32 {
 }
 
 /// floatBlurRadiusDp: 宿主页浮起且未拖拽时网格内容层为 20dp, 其余 0。
-/// 目前仅有纯判据, 绘制层未接真实模糊, 见 docs/float-card-rest.md。
+/// glass_host::neutral_blur 消费此判据，捕获网格后复用高斯通道并中性合成。
+/// 半径先乘像素密度，再经 HWUI radius-to-sigma；详见 docs/float-card-rest.md。
 pub fn float_blur_radius_dp(active: bool, dragging: bool) -> f32 {
     if active && !dragging {
         20.0
@@ -107,10 +108,8 @@ pub fn float_blur_radius_dp(active: bool, dragging: bool) -> f32 {
 
 /// 浮起遮罩显隐判据(批次 2 G07-059 接线: 对位 CourseTableView.kt:1403-1416
 /// `AnimatedVisibility(visible = floatState.active && !floatState.dragging &&
-/// currentWeek == floatState.week)`)。淡入淡出(fadeIn/fadeOut floatFade)不随
-/// 本纯判据移植, 归渲染层按需补(与 float_blur_radius_dp 的动画取舍同口径,
-/// 见本文件头注"渲染接线不移植, 只移决策")。渲染层(float_host::paint_float_scrim)
-/// 据此决定是否画遮罩矩形。
+/// currentWeek == floatState.week)`)。glass_host::neutral_blur 负责同一 effects
+/// 弹簧的半径与遮罩过渡，拖拽立即归零；本函数保留未动画化的目标判据。
 pub fn float_scrim_visible(state: &CourseFloatState, current_week: i32) -> bool {
     state.active() && !state.dragging && state.week == current_week
 }

@@ -142,13 +142,9 @@ impl FloatReturnHost {
 /// `Box(...).testTag("float-backdrop").clip(gridBgShape).background(colors.scrim
 /// .copy(alpha = scrimAlpha))`)。显隐判据见 float_drag::float_scrim_visible,
 /// 圆角复用网格外框圆角(GRID_BG_CORNER_DP, 与 pages.rs 网格底色同一口径)。
-/// 桌面无 Android SDK 版本概念, 取 scrim_alpha_for(31) 固定走 API 31+ 分支
-/// (0.12, 现代基线, CI 标定清单)。
-///
-/// 此处只绘制遮罩。安卓另外对宿主页的网格内容层应用 20dp 真模糊,
-/// 浮卡、菜单、遮罩均不进入该纹理。egui Painter 没有内容层过滤入口;
-/// sleepy-glass 已有高斯核和 haze 图谱 pass, 但尚无网格内容层的捕获与
-/// 中性合成执行器。该项仍未实现, 能力核对见 docs/float-card-rest.md。
+/// 此兼容入口取 API 31 的值；生产网格由 glass_host::neutral_blur 先画
+/// 中性真模糊，再按实际 GPU 能力和过渡进度调用 paint_float_scrim_alpha。
+/// 无 GPU 时用低版本的 0.35 遮罩，该降级不称作模糊。
 pub fn paint_float_scrim(
     painter: &egui::Painter,
     grid_rect: egui::Rect,
@@ -159,7 +155,15 @@ pub fn paint_float_scrim(
     if !float_scrim_visible(state, current_week) {
         return;
     }
-    let alpha = scrim_alpha_for(31);
+    paint_float_scrim_alpha(painter, grid_rect, scheme, scrim_alpha_for(31));
+}
+
+pub fn paint_float_scrim_alpha(
+    painter: &egui::Painter,
+    grid_rect: egui::Rect,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
+    alpha: f32,
+) {
     let color = crate::render::theme::with_alpha(scheme.scrim, alpha);
     painter.rect_filled(grid_rect, GRID_BG_CORNER_DP, color);
 }

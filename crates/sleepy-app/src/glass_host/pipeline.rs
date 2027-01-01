@@ -20,6 +20,7 @@ use egui_wgpu::{
 use sleepy_glass::pipeline::atlas::HazeAtlas;
 use sleepy_glass::pipeline::decide::{decide_tier, PipelineFailure, PipelineTier};
 use sleepy_glass::pipeline::frame::{rt_spec, RtKind};
+use sleepy_glass::pipeline::neutral::{NeutralBlurPlan, NEUTRAL_BLUR_WGSL};
 use sleepy_glass::pipeline::wire::{
     blur_uniform_bytes, fallback_uniform_bytes, haze_blur_pass_pair, uniform_bytes, BlurUniform,
     FallbackUniform,
@@ -83,6 +84,8 @@ pub struct GlassPipeline {
     blur_pipeline: Option<wgpu::RenderPipeline>,
     /// lensBackdrop 合成 blit pipeline(SRC_OVER 叠图)。
     blit_pipeline: Option<wgpu::RenderPipeline>,
+    /// 内容层的中性输出，仅做采样与圆角裁切，不使用玻璃材质。
+    pub neutral_pipeline: Option<wgpu::RenderPipeline>,
     /// uniform/texture/sampler 三 binding 布局(glass/blur/fallback 同构)。
     bind_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -158,6 +161,10 @@ impl GlassPipeline {
     /// 创建三条 pipeline;Validation error scope 捕获编译/初始化失败后走 decide_tier。
     /// blur pipeline 失败 = blur 能力缺失(对位 API<31 RenderEffect 整体不可用)。
     pub fn new(device: &wgpu::Device) -> Self {
+        Self::new_for_target(device, RT_FORMAT)
+    }
+
+    pub fn new_for_target(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
         let bind_layout = make_bind_layout(device, "glass-bind");
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("glass-sampler"),
@@ -239,6 +246,26 @@ impl GlassPipeline {
         );
         let blit_err = poll_scope(device, scope);
 
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let neutral_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("neutral-content"),
+            source: wgpu::ShaderSource::Wgsl(NEUTRAL_BLUR_WGSL.into()),
+        });
+        let neutral_pipeline = build_pipeline_for_format(
+            device,
+            &layout,
+            &vs,
+            &neutral_module,
+            if target_format.is_srgb() {
+                "fs_main_srgb"
+            } else {
+                "fs_main"
+            },
+            premultiplied_over(),
+            target_format,
+        );
+        let neutral_err = poll_scope(device, scope);
+
         let failure = PipelineFailure {
             shader_compile_failed: glass_err.is_some(),
             pipeline_init_failed: fallback_err.is_some(),
@@ -267,8 +294,57 @@ impl GlassPipeline {
             } else {
                 Some(blit_pipeline)
             },
+            neutral_pipeline: neutral_err.is_none().then_some(neutral_pipeline),
             bind_layout,
             sampler,
+        }
+    }
+
+    pub fn neutral_available(&self) -> bool {
+        self.blur_pipeline.is_some() && self.neutral_pipeline.is_some()
+    }
+
+    /// 复用 haze 的高斯 pass：source → temp → output。高密度时重复
+    /// 同一对 pass，方差相加到请求值，保留全分辨率，不截断高斯半径。
+    pub fn compose_neutral_blur(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        targets: [&RenderTarget; 3],
+        plan: &NeutralBlurPlan,
+    ) {
+        let Some(pipeline) = &self.blur_pipeline else {
+            return;
+        };
+        let [source, temp, output] = targets;
+        let scissor = [0, 0, plan.size_px[0], plan.size_px[1]];
+        for pair in 0..plan.pairs {
+            let input = if pair == 0 {
+                &source.view
+            } else {
+                &output.view
+            };
+            self.blur_pass(
+                device,
+                queue,
+                encoder,
+                pipeline,
+                &plan.passes[0],
+                input,
+                &temp.view,
+                scissor,
+            );
+            self.blur_pass(
+                device,
+                queue,
+                encoder,
+                pipeline,
+                &plan.passes[1],
+                &temp.view,
+                &output.view,
+                scissor,
+            );
         }
     }
 
@@ -483,6 +559,18 @@ fn build_pipeline(
     entry: &str,
     blend: wgpu::BlendState,
 ) -> wgpu::RenderPipeline {
+    build_pipeline_for_format(device, layout, vs, fs, entry, blend, RT_FORMAT)
+}
+
+fn build_pipeline_for_format(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    vs: &wgpu::ShaderModule,
+    fs: &wgpu::ShaderModule,
+    entry: &str,
+    blend: wgpu::BlendState,
+    target_format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("glass-pipeline"),
         layout: Some(layout),
@@ -500,7 +588,7 @@ fn build_pipeline(
             entry_point: Some(entry),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format: RT_FORMAT,
+                format: target_format,
                 blend: Some(blend),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
@@ -540,8 +628,12 @@ pub struct GlassHostState {
 
 impl GlassHostState {
     pub fn new(device: &wgpu::Device) -> Self {
+        Self::new_for_target(device, RT_FORMAT)
+    }
+
+    pub fn new_for_target(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
         GlassHostState {
-            pipeline: GlassPipeline::new(device),
+            pipeline: GlassPipeline::new_for_target(device, target_format),
             targets: std::collections::HashMap::new(),
             capture_renderer: Renderer::new(device, RT_FORMAT, RendererOptions::default()),
         }
