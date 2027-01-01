@@ -34,6 +34,7 @@ pub mod nav;
 pub mod pages;
 pub mod peek;
 pub mod period_edit;
+pub mod period_header_paint;
 pub mod return_scope;
 pub mod school_select;
 pub mod scroll_limit;

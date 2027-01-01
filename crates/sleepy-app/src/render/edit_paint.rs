@@ -1474,130 +1474,151 @@ pub fn show_color_picker(
     title: &str,
 ) -> Option<CourseEditAction> {
     let mut action = None;
-    let should_close = course_edit_modal(
-        ui,
-        scheme,
-        egui::Id::unique(("course_color_picker", title)),
-        title,
-        |ui, content_width| {
-            ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
-            // SV 面板: 横=饱和度, 纵=明度(背景=当前色相), height(200.dp)(:108)。
-            let (resp, painter) = ui.allocate_painter(
-                egui::vec2(content_width, COLOR_PICKER_SV_HEIGHT_DP),
-                egui::Sense::click_and_drag(),
-            );
-            let rect = resp.rect;
-            paint_sv_panel_gradient(&painter, rect, picker.hue);
-            paint_rounded_corner_masks(
-                &painter,
-                rect,
-                corner_radius(ShapeToken::Large),
-                scheme.surface_container_high,
-            );
-            // 指示器(:195-202): 白圆 r10 + 黑 hairline 描边 r10 / 2。
-            let indicator = egui::pos2(
-                rect.left() + picker.saturation * rect.width(),
-                rect.top() + (1.0 - picker.value) * rect.height(),
-            );
-            painter.circle_filled(indicator, 10.0, egui::Color32::WHITE);
-            painter.circle_stroke(
-                indicator,
-                10.0,
-                egui::Stroke::new(
-                    2.0,
-                    egui::Color32::from_black_alpha(
-                        (crate::theme::mode::alpha::HAIRLINE * 255.0).round() as u8,
-                    ),
-                ),
-            );
-            // 面板除拖动外, 单击也取色(安卓 detectTapGestures :160-166)。
-            if resp.dragged() || resp.clicked() {
-                if let Some(p) = resp.interact_pointer_pos() {
-                    picker.set_sv(
-                        ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0),
-                        (1.0 - (p.y - rect.top()) / rect.height()).clamp(0.0, 1.0),
-                    );
-                }
-            }
-            // 色相滑条 height(48.dp)(:120)。
-            let (slider, painter) = ui.allocate_painter(
-                egui::vec2(content_width, COLOR_PICKER_HUE_HEIGHT_DP),
-                egui::Sense::click_and_drag(),
-            );
-            let r = slider.rect;
-            paint_hue_strip_gradient(&painter, r);
-            // 指示器(:262-270): 白圆 r10 + 当前色相圆 r8, cy = height/2。
-            let thumb = egui::pos2(r.left() + picker.hue / 360.0 * r.width(), r.center().y);
-            painter.circle_filled(thumb, 10.0, egui::Color32::WHITE);
-            painter.circle_filled(
-                thumb,
-                8.0,
-                crate::theme::custom::CustomSchemeDeriver::hsv_to_color(picker.hue, 1.0, 1.0),
-            );
-            // 幽灵(:272-293): 基线刻度处满高双描条 — 黑 0.85 描边(宽 2+2*1) + 白 0.95 芯(宽 2)。
-            if picker.ghost_visible() {
-                let gx = r.left() + picker.hue_baseline.clamp(0.0, 360.0) / 360.0 * r.width();
-                painter.rect_filled(
-                    egui::Rect::from_min_max(
-                        egui::pos2(gx - 2.0, r.top()),
-                        egui::pos2(gx + 2.0, r.bottom()),
-                    ),
-                    0.0,
-                    egui::Color32::from_black_alpha(217),
-                );
-                painter.rect_filled(
-                    egui::Rect::from_min_max(
-                        egui::pos2(gx - 1.0, r.top()),
-                        egui::pos2(gx + 1.0, r.bottom()),
-                    ),
-                    0.0,
-                    egui::Color32::from_white_alpha(242),
-                );
-            }
-            if slider.dragged() || slider.clicked() {
-                if let Some(p) = slider.interact_pointer_pos() {
-                    picker.set_hue(360.0 * ((p.x - r.left()) / r.width()).clamp(0.0, 1.0));
-                }
-            }
-            // 预览 + hex + 幽灵基线标记。
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = COLOR_PICKER_PREVIEW_GAP_DP;
-                // 预览 Box size(40.dp) clip(CircleShape)(:131-132)。
-                let (preview, _) =
-                    ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
-                ui.painter()
-                    .circle_filled(preview.center(), 20.0, picker.current_color());
-                // hex 文本 labelLarge + onSurfaceVariant(:136-140)。
-                let mut hex_format = text_format(TypeToken::LabelLarge);
-                hex_format.color = scheme.on_surface_variant;
-                ui.label(egui::text::LayoutJob::single_section(
-                    picker.current_hex(),
-                    hex_format,
-                ));
-            });
-            let cancel_label = resolve_string("cancel");
-            let confirm_label = resolve_string("ok");
-            let spec = DialogActionSpec {
-                dismiss: Some(cancel_label.as_str()),
-                third: None,
-                confirm: &confirm_label,
-                destructive: false,
-                third_destructive: false,
-            };
-            if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
-                action = Some(match choice {
-                    DialogActionChoice::Confirm => CourseEditAction::PickerConfirm,
-                    DialogActionChoice::Dismiss | DialogActionChoice::Third => {
-                        CourseEditAction::PickerCancel
-                    }
-                });
-            }
-        },
-    );
+    let picker_id = ui.make_persistent_id(("color-picker", title));
+    let should_close = course_edit_modal(ui, scheme, picker_id, title, |ui, _| {
+        action = show_color_picker_content(ui, scheme, picker, picker_id);
+    });
     if should_close && action.is_none() {
         action = Some(CourseEditAction::PickerCancel);
     }
     action
+}
+
+/// 课程编辑和设置弹窗共用取色内容，宽度由宿主提供。
+/// 面板及按钮的交互状态均归属传入的 picker_id。
+pub fn show_color_picker_content(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    picker: &mut crate::screens::edit::color_picker::ColorPickerState,
+    picker_id: egui::Id,
+) -> Option<CourseEditAction> {
+    ui.push_id(picker_id, |ui| {
+        let mut action = None;
+        let content_width = ui.available_width();
+        ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
+        // SV 面板: 横=饱和度, 纵=明度(背景=当前色相), height(200.dp)(:108)。
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(content_width, COLOR_PICKER_SV_HEIGHT_DP),
+            egui::Sense::hover(),
+        );
+        let resp = ui.interact(
+            rect,
+            picker_id.with("color-picker-sv"),
+            egui::Sense::click_and_drag(),
+        );
+        let painter = ui.painter_at(rect);
+        paint_sv_panel_gradient(&painter, rect, picker.hue);
+        paint_rounded_corner_masks(
+            &painter,
+            rect,
+            corner_radius(ShapeToken::Large),
+            scheme.surface_container_high,
+        );
+        // 指示器(:195-202): 白圆 r10 + 黑 hairline 描边 r10 / 2。
+        let indicator = egui::pos2(
+            rect.left() + picker.saturation * rect.width(),
+            rect.top() + (1.0 - picker.value) * rect.height(),
+        );
+        painter.circle_filled(indicator, 10.0, egui::Color32::WHITE);
+        painter.circle_stroke(
+            indicator,
+            10.0,
+            egui::Stroke::new(
+                2.0,
+                egui::Color32::from_black_alpha(
+                    (crate::theme::mode::alpha::HAIRLINE * 255.0).round() as u8,
+                ),
+            ),
+        );
+        // 面板除拖动外, 单击也取色(安卓 detectTapGestures :160-166)。
+        if resp.dragged() || resp.clicked() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                picker.set_sv(
+                    ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0),
+                    (1.0 - (p.y - rect.top()) / rect.height()).clamp(0.0, 1.0),
+                );
+            }
+        }
+        // 色相滑条 height(48.dp)(:120)。
+        let (r, _) = ui.allocate_exact_size(
+            egui::vec2(content_width, COLOR_PICKER_HUE_HEIGHT_DP),
+            egui::Sense::hover(),
+        );
+        let slider = ui.interact(
+            r,
+            picker_id.with("color-picker-hue"),
+            egui::Sense::click_and_drag(),
+        );
+        let painter = ui.painter_at(r);
+        paint_hue_strip_gradient(&painter, r);
+        // 指示器(:262-270): 白圆 r10 + 当前色相圆 r8, cy = height/2。
+        let thumb = egui::pos2(r.left() + picker.hue / 360.0 * r.width(), r.center().y);
+        painter.circle_filled(thumb, 10.0, egui::Color32::WHITE);
+        painter.circle_filled(
+            thumb,
+            8.0,
+            crate::theme::custom::CustomSchemeDeriver::hsv_to_color(picker.hue, 1.0, 1.0),
+        );
+        // 幽灵(:272-293): 基线刻度处满高双描条 — 黑 0.85 描边(宽 2+2*1) + 白 0.95 芯(宽 2)。
+        if picker.ghost_visible() {
+            let gx = r.left() + picker.hue_baseline.clamp(0.0, 360.0) / 360.0 * r.width();
+            painter.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(gx - 2.0, r.top()),
+                    egui::pos2(gx + 2.0, r.bottom()),
+                ),
+                0.0,
+                egui::Color32::from_black_alpha(217),
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(gx - 1.0, r.top()),
+                    egui::pos2(gx + 1.0, r.bottom()),
+                ),
+                0.0,
+                egui::Color32::from_white_alpha(242),
+            );
+        }
+        if slider.dragged() || slider.clicked() {
+            if let Some(p) = slider.interact_pointer_pos() {
+                picker.set_hue(360.0 * ((p.x - r.left()) / r.width()).clamp(0.0, 1.0));
+            }
+        }
+        // 预览 + hex + 幽灵基线标记。
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = COLOR_PICKER_PREVIEW_GAP_DP;
+            // 预览 Box size(40.dp) clip(CircleShape)(:131-132)。
+            let (preview, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+            ui.painter()
+                .circle_filled(preview.center(), 20.0, picker.current_color());
+            // hex 文本 labelLarge + onSurfaceVariant(:136-140)。
+            let mut hex_format = text_format(TypeToken::LabelLarge);
+            hex_format.color = scheme.on_surface_variant;
+            ui.label(egui::text::LayoutJob::single_section(
+                picker.current_hex(),
+                hex_format,
+            ));
+        });
+        let cancel_label = resolve_string("cancel");
+        let confirm_label = resolve_string("ok");
+        let spec = DialogActionSpec {
+            dismiss: Some(cancel_label.as_str()),
+            third: None,
+            confirm: &confirm_label,
+            destructive: false,
+            third_destructive: false,
+        };
+        if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
+            action = Some(match choice {
+                DialogActionChoice::Confirm => CourseEditAction::PickerConfirm,
+                DialogActionChoice::Dismiss | DialogActionChoice::Third => {
+                    CourseEditAction::PickerCancel
+                }
+            });
+        }
+        action
+    })
+    .inner
 }
 
 /// SV 面板高度(:108 `.height(200.dp)`)。

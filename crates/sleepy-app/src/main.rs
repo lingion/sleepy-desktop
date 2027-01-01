@@ -864,6 +864,8 @@ struct ShellApp {
     /// V09(M-156/I18N-07): 语言行下拉选择会话态, 跨帧记录展开/关闭阶段。
     general_language_menu: ChoiceSession,
     table_reminder: route_seam::table_reminder::PageState,
+    custom_theme_editor: Option<route_seam::custom_theme_editor::PageState>,
+    header_settings: Option<route_seam::header_settings::PageState>,
     widget_colorless: bool,
     widget_separator: bool,
     widget_vert_punct: bool,
@@ -1366,6 +1368,8 @@ impl ShellApp {
             general_undo_state,
             general_language_menu: ChoiceSession::idle(),
             table_reminder: Default::default(),
+            custom_theme_editor: None,
+            header_settings: None,
             widget_colorless: false,
             widget_separator: false,
             widget_vert_punct: false,
@@ -3331,7 +3335,11 @@ impl ShellApp {
         {
             return true;
         }
-        if self.subpages.last() == Some(&Subpage::EditTable) {
+        if self.subpages.last() == Some(&Subpage::CustomThemeEditor) {
+            route_seam::custom_theme_editor::back(self);
+        } else if self.subpages.last() == Some(&Subpage::HeaderSettings) {
+            route_seam::header_settings::back(self);
+        } else if self.subpages.last() == Some(&Subpage::EditTable) {
             self.handle_edit_table_back();
         } else if self.subpages.last() == Some(&Subpage::PeriodEdit) {
             self.handle_period_edit_back();
@@ -5242,10 +5250,16 @@ impl ShellApp {
         // school-select-look 批: 选校页列表自带独立竖向滚动区(搜索框/计数行
         // 固定、列表单独滚, 见 `render::school_select::show_school_select`),
         // 这里不能再套一层整页 `ScrollArea`——两层嵌套会让索引栏的跳转
-        // 偏移失去统一的滚动坐标系。其余子页仍走外层整页滚动, 行为不变。
+        // 偏移失去统一的滚动坐标系。自绘完整外壳的设置页也在外层滚动前分派。
         if page == Subpage::SchoolSelect {
             self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
             return;
+        }
+        if page == Subpage::CustomThemeEditor {
+            return route_seam::custom_theme_editor::paint(self, ui, scheme, settings_style);
+        }
+        if page == Subpage::HeaderSettings {
+            return route_seam::header_settings::paint(self, ui, scheme, settings_style);
         }
         let scroll = match page {
             Subpage::WidgetEdit(id) => egui::ScrollArea::vertical().id_salt(("widget_edit", id)),
@@ -5257,8 +5271,9 @@ impl ShellApp {
     }
 
     /// `paint_subpage` 的实际绘制体(返回键/标题行 + 按子页分发): 抽出来是
-    /// 为了让 `Subpage::SchoolSelect` 跳过外层整页 `ScrollArea`、其余子页
-    /// 继续套用的同时, 两条路径共用同一份绘制逻辑、不重复。
+    /// 为了让 `Subpage::SchoolSelect` 跳过外层整页 `ScrollArea`、普通子页
+    /// 继续套用的同时, 两条路径共用同一份绘制逻辑、不重复。主题编辑和
+    /// 表头设置在 `paint_subpage` 提前分派, 不会进入本绘制体。
     fn paint_subpage_body(
         &mut self,
         ui: &mut egui::Ui,
@@ -5364,9 +5379,13 @@ impl ShellApp {
                 route_seam::table_reminder::paint(self, ui, scheme, settings_style)
             }
             Subpage::Holiday => route_seam::holiday_page::paint(self, ui, scheme, settings_style),
-            Subpage::CustomThemeEditor => route_seam::custom_theme_editor::paint(self, ui, scheme),
+            Subpage::CustomThemeEditor => {
+                route_seam::custom_theme_editor::paint(self, ui, scheme, settings_style)
+            }
             Subpage::PeriodEdit => route_seam::period_edit::paint(self, ui, scheme, core_ui_style),
-            Subpage::HeaderSettings => route_seam::header_settings::paint(self, ui, scheme),
+            Subpage::HeaderSettings => {
+                route_seam::header_settings::paint(self, ui, scheme, settings_style)
+            }
             Subpage::WidgetSettings => route_seam::widget_settings::paint(self, ui, scheme),
             Subpage::TableHoliday(table_id) => {
                 route_seam::table_holiday::paint(self, ui, scheme, settings_style, table_id)
@@ -8876,9 +8895,9 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::Export => "导出",
         Subpage::TableReminder => "settings_table_reminder_scope",
         Subpage::Holiday => "节假日与调休",
-        Subpage::CustomThemeEditor => "自定义主题",
+        Subpage::CustomThemeEditor => "theme_custom_edit",
         Subpage::PeriodEdit => "period_table_edit_title",
-        Subpage::HeaderSettings => "节次表头设置",
+        Subpage::HeaderSettings => "appearance_period_header",
         Subpage::WidgetSettings => "小组件设置",
         Subpage::TableHoliday(_) => "节假日与调休",
         Subpage::CreatePeriodTable => "period_tables_title",
