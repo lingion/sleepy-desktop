@@ -341,3 +341,51 @@ fn today_compact_grid_and_wide_grid_paint_current_weekdays() {
         });
     }
 }
+
+#[test]
+fn holiday_mapping_card_repaints_source_and_target_weekdays() {
+    use sleepy_app::render::strings::resolve_string;
+    use sleepy_app::screens::mine::settings::{
+        holiday::{ExpansionState, TransferCard, TransferCardRow},
+        holiday_transfer_card::paint_transfer_card,
+        layout::SettingsStyle,
+    };
+    let source = chrono::NaiveDate::from_ymd_opt(2026, 9, 9).unwrap();
+    let target = chrono::NaiveDate::from_ymd_opt(2026, 9, 12).unwrap();
+    let card = TransferCard {
+        title: "User holiday".into(),
+        subtitle: "9/9".into(),
+        rows: vec![TransferCardRow {
+            date: source,
+            target_date: Some(target),
+        }],
+    };
+    for glass in [false, true] {
+        let mut expansion = ExpansionState::default();
+        expansion.toggle("transfer");
+        assert_painted_roundtrip(
+            &["9/9 (周三)", "9/12 (周六)"],
+            &["9/9 (Wed)", "9/12 (Sat)"],
+            &[
+                "day_names",
+                "holiday_makeup_unset",
+                "holiday_transfer_pick_other",
+            ],
+            |ui| {
+                paint_transfer_card(
+                    ui,
+                    &light_scheme(),
+                    SettingsStyle::resolve(glass, glass),
+                    &resolve_string,
+                    &mut expansion,
+                    "transfer",
+                    &card,
+                    &[target],
+                    |_, _| panic!("语言切换不写调休映射"),
+                )
+            },
+        );
+    }
+    assert_eq!(card.rows[0].date, source);
+    assert_eq!(card.rows[0].target_date, Some(target));
+}
