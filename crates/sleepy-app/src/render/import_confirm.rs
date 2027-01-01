@@ -8,7 +8,9 @@ use crate::render::dialog_actions::{
 use crate::render::dialog_shell::{dismiss_requested, themed_dialog, DialogTheme};
 use crate::render::filled_text_field::{filled_text_field, FilledTextFieldOptions};
 use crate::render::strings::resolve_string;
-use crate::screens::manage::edit_table::{EditTableForm, TimeSlotEditorUiState};
+use crate::screens::manage::edit_table::{
+    EditTableForm, TimeSlotEditorMode, TimeSlotEditorUiState,
+};
 use crate::shell::nav::UiStyle;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
@@ -526,19 +528,24 @@ pub fn show_new_table_confirm_dialog(
                                 .id_salt("p05_confirm_slot_width")
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
-                                    ui.set_min_width(360.0);
-                                    if let Some(
-                                        crate::render::manage::EditTableAction::SelectPeriodBind(
-                                            id,
-                                        ),
-                                    ) = crate::render::manage::show_time_slot_editor(
+                                    if state.editor.mode != TimeSlotEditorMode::PeriodTable {
+                                        ui.set_min_width(360.0);
+                                    }
+                                    let action = crate::render::manage::show_time_slot_editor(
                                         ui,
                                         scheme,
                                         &mut state.form,
                                         &mut state.editor,
                                         &options,
                                         state.selected_bind,
-                                    ) {
+                                    );
+                                    ui.add_space(ui.spacing().scroll.bar_width);
+                                    if let Some(
+                                        crate::render::manage::EditTableAction::SelectPeriodBind(
+                                            id,
+                                        ),
+                                    ) = action
+                                    {
                                         state.selected_bind = id;
                                     }
                                 });
