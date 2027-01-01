@@ -120,6 +120,15 @@ def write_png_rgba(path: Path, w: int, h: int, rows: list[bytearray], channels: 
                      + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+def single_color_png(path: Path) -> list[int] | None:
+    """返回整张纯色 PNG 的通道值；任一像素的任一通道不同就返回 None。"""
+    width, _height, rows = read_png_rgba(path)
+    channels = len(rows[0]) // width
+    color = rows[0][:channels]
+    expected_row = color * width
+    return list(color) if all(row == expected_row for row in rows) else None
+
+
 # ---- 区域容差比对 ----
 
 def rel_rect_pixels(rect, w: int, h: int) -> tuple[int, int, int, int]:
@@ -237,31 +246,46 @@ def main() -> int:
     ap.add_argument("--policy", type=Path, default=root / "tolerance_policy.json")
     ap.add_argument("--report", type=Path, default=root / "golden_report.json")
     ap.add_argument("--calibrate", action="store_true",
-                    help="基线标定首跑: 零基线时放行并打印待标定清单; 已有基线仍照常比对")
+                    help="基线标定首跑: 零基线时打印待标定清单; 纯色图仍判红，已有基线照常比对")
     args = ap.parse_args()
     policy = json.loads(args.policy.read_text(encoding="utf-8"))
     results, failures, missing, missing_baseline = [], [], [], []
     baselines = sorted(args.baseline.rglob("*.png"))
+    actuals = sorted(args.actual.rglob("*.png")) if args.actual.is_dir() else []
+    # 在零基线与标定的早退之前检查全部 actual。纯色图即使已有同色基线，
+    # 或尚无对应基线，也必须单独判红；不使用亮度阈值、容差或场景豁免。
+    single_colors = {}
+    for actual_png in actuals:
+        color = single_color_png(actual_png)
+        if color is not None:
+            target_id = actual_png.relative_to(args.actual).as_posix()
+            single_colors[target_id] = {
+                "id": target_id, "status": "single_color", "color": color,
+            }
+    single_color_ids = list(single_colors)
     # verify-2 D2 零基线守卫: 基线目录为空时旧实现 total 0 → exit 0,
     # 撤 continue-on-error 后金像门在标定前恒绿。零基线一律判红,
     # 只有显式 --calibrate (控制器标定首跑) 放行并打印标定清单。
     if not baselines:
-        inventory = sorted(
-            p.relative_to(args.actual).as_posix()
-            for p in args.actual.rglob("*.png")
-        ) if args.actual.is_dir() else []
+        inventory = [p.relative_to(args.actual).as_posix() for p in actuals]
         if args.calibrate:
             report = {"status": "calibration", "total": len(inventory),
                       "calibration_targets": inventory,
-                      "failures": [], "missing_actual": [], "results": []}
+                      "failures": single_color_ids, "missing_actual": [],
+                      "single_color": single_color_ids,
+                      "results": list(single_colors.values())}
             args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
             print(json.dumps({"status": "calibration",
-                              "calibration_targets": inventory}, ensure_ascii=False))
-            return 0
+                              "calibration_targets": inventory,
+                              "single_color": single_color_ids}, ensure_ascii=False))
+            return 1 if single_color_ids else 0
         report = {"status": "no_baselines", "total": 0,
-                  "failures": [], "missing_actual": [], "results": []}
+                  "failures": single_color_ids, "missing_actual": [],
+                  "single_color": single_color_ids,
+                  "results": list(single_colors.values())}
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps({"status": "no_baselines", "total": 0,
+                          "single_color": single_color_ids,
                           "hint": "基线为空判红; 标定首跑用 --calibrate 显式放行"},
                          ensure_ascii=False))
         return 1
@@ -271,6 +295,10 @@ def main() -> int:
         if not actual.is_file():
             missing.append(target_id)
             results.append({"id": target_id, "status": "missing_actual"})
+            continue
+        if target_id in single_colors:
+            failures.append(target_id)
+            results.append(single_colors[target_id])
             continue
         outcome, diff_rows, w, h = compare_pair(baseline, actual, policy, target_id,
                                                 diff_dir=args.diff)
@@ -283,19 +311,24 @@ def main() -> int:
     # 旧实现只正向遍历 baselines, 这类截图完全不出现在报告里, 静默通过。
     # 这里单列 missing_baseline 一类并计入失败, 使比较退出码非零。
     baseline_ids = {p.relative_to(args.baseline).as_posix() for p in baselines}
-    actuals = sorted(args.actual.rglob("*.png")) if args.actual.is_dir() else []
     for actual_png in actuals:
         target_id = actual_png.relative_to(args.actual).as_posix()
         if target_id not in baseline_ids:
             missing_baseline.append(target_id)
-            results.append({"id": target_id, "status": "missing_baseline"})
+            if target_id in single_colors:
+                failures.append(target_id)
+                results.append(dict(single_colors[target_id], missing_baseline=True))
+            else:
+                results.append({"id": target_id, "status": "missing_baseline"})
     report = {"status": "calibration" if args.calibrate else "compare",
               "total": len(results), "failures": failures,
               "missing_actual": missing, "missing_baseline": missing_baseline,
+              "single_color": single_color_ids,
               "results": results}
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"total": len(results), "failed": len(failures),
                       "missing": len(missing),
+                      "single_color": single_color_ids,
                       "missing_baseline": len(missing_baseline)}, ensure_ascii=False))
     return 1 if failures or missing or missing_baseline else 0
 
