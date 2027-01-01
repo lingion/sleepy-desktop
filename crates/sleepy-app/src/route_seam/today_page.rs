@@ -7,22 +7,14 @@ use sleepy_app::theme::course_color::pick_course_color_int;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use std::collections::HashMap;
 
+mod notification_navigation;
+
 /// Consume an absolute-date click on the UI thread; native callbacks only enqueue.
 pub(crate) fn poll_notification_click(app: &mut ShellApp, ctx: &egui::Context) {
-    use sleepy_app::desktop::platform::notify::take_agenda_notification_date;
-    use sleepy_app::shell::tabs::Tab;
-    if let Some(date) = take_agenda_notification_date(ctx) {
-        app.notification_agenda_date = Some(date);
-        app.subpages.clear();
-        app.host.session_mut().pop_subpage();
-        app.host.session_mut().select(Tab::Today);
-        app.detail_sheet = None;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-    } else if app.host.session().selected() != Tab::Today {
-        app.notification_agenda_date = None;
-    }
+    use sleepy_app::desktop::platform::notify::take_agenda_notification_action;
+    let action = take_agenda_notification_action(ctx);
+    let now = app.production_clock.now_epoch_ms();
+    notification_navigation::poll(app, ctx, action, now);
 }
 
 pub(crate) fn paint_today(

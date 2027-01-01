@@ -843,6 +843,8 @@ struct ShellApp {
     subpages: Vec<Subpage>,
     today_override: bool,
     notification_agenda_date: Option<chrono::NaiveDate>,
+    pending_notification_agenda:
+        Option<sleepy_app::desktop::platform::notify::AgendaNotificationAction>,
     detail_sheet: Option<CourseDetailSheet>,
     /// P2-1: 详情弹层来源 — true = 今日页(TodayScreen.kt:209-218 不传
     /// onDefaultTopChanged, radio 纯持久化); false = 课表页(:565-572
@@ -1350,6 +1352,7 @@ impl ShellApp {
             subpages: Vec::new(),
             today_override: false,
             notification_agenda_date: None,
+            pending_notification_agenda: None,
             detail_sheet: None,
             detail_from_today: false,
             detail_schedule_inputs: None,

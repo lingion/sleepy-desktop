@@ -38,8 +38,14 @@ struct ClickInbox {
 }
 
 impl ClickInbox {
+    fn take_action(&mut self, now_epoch_ms: i64) -> Option<AgendaNotificationAction> {
+        let action = self.pending.take()?;
+        action.date_for_action(None, now_epoch_ms)?;
+        Some(action)
+    }
+
     fn take(&mut self, now_epoch_ms: i64) -> Option<NaiveDate> {
-        self.pending.take()?.date_for_action(None, now_epoch_ms)
+        self.take_action(now_epoch_ms).map(|action| action.date)
     }
 }
 
@@ -53,6 +59,13 @@ pub fn take_agenda_notification_date(ctx: &egui::Context) -> Option<NaiveDate> {
     let mut inbox = inbox().lock().unwrap();
     inbox.repaint = Some(ctx.clone());
     inbox.take(chrono::Local::now().timestamp_millis())
+}
+
+/// Keep the original expiry when navigation has to wait for an editor to close.
+pub fn take_agenda_notification_action(ctx: &egui::Context) -> Option<AgendaNotificationAction> {
+    let mut inbox = inbox().lock().unwrap();
+    inbox.repaint = Some(ctx.clone());
+    inbox.take_action(chrono::Local::now().timestamp_millis())
 }
 
 #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
@@ -251,5 +264,21 @@ mod tests {
         });
         assert_eq!(poll_until(never_completes, || polls.get() > 0), None);
         assert_eq!(polls.get(), 1);
+    }
+
+    #[test]
+    fn receiver_preserves_the_original_deadline_for_deferred_navigation() {
+        let action = AgendaNotificationAction {
+            date: NaiveDate::from_ymd_opt(2027, 1, 2).unwrap(),
+            expires_at_epoch_ms: 2000,
+        };
+        let mut inbox = ClickInbox {
+            pending: Some(action),
+            ..Default::default()
+        };
+        assert_eq!(inbox.take_action(1000), Some(action));
+        assert_eq!(inbox.take_action(1001), None);
+        inbox.pending = Some(action);
+        assert_eq!(inbox.take_action(2000), None);
     }
 }
