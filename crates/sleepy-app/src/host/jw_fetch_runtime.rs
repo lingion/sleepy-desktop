@@ -19,7 +19,7 @@ use sleepy_jw::parsers::sg_bridge::interaction::SgInteraction;
 
 use crate::host::jw_fetch::{scope_jw_fetch_script, JwFetchBudget};
 use crate::jw_login::frames::{FrameCaptureResult, FrameCaptureStatus};
-use crate::render::strings::resolve_string;
+use crate::render::strings::{resolve_string, resolve_string_locale};
 
 /// sleepy-jw interaction.rs 的 ack.error 缺省兜底字面量(与基线
 /// jw_fetch_format_error 资源中文取值逐字一致), 宿主侧据此识别缺省态。
@@ -153,6 +153,16 @@ impl<F: Fn() -> i64 + Clone> JwFetchRuntime<F> {
         let raw = self.interaction.error_text();
         if raw == SG_INTERACTION_FALLBACK_ERROR_TEXT_ZH {
             resolve_string("jw_fetch_format_error")
+        } else {
+            raw.to_owned()
+        }
+    }
+
+    /// 原生交互由登录页当前语言绘制，不依赖线程上的缺省语言。
+    pub fn sg_interaction_error_text_for_locale(&self, locale: &str) -> String {
+        let raw = self.interaction.error_text();
+        if raw == SG_INTERACTION_FALLBACK_ERROR_TEXT_ZH {
+            resolve_string_locale("jw_fetch_format_error", locale)
         } else {
             raw.to_owned()
         }

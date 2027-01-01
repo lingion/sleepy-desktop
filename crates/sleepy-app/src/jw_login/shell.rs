@@ -79,7 +79,7 @@ pub fn user_agent_for(desktop_ua: bool) -> Option<&'static str> {
     }
 }
 
-/// 页面加载事件处理决策 (纯函数, 可测): Finished 且 URL 非空 →
+/// 页面加载事件处理决策 (纯函数, 可测): Finished 的非 null URL（含空串）→
 /// 立即注入 viewport JS (桌面模式) + 300ms 重注入; Started → 无注入。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageLoadAction {
@@ -93,8 +93,7 @@ pub enum PageLoadAction {
 }
 
 pub fn page_load_action(finished: bool, url: &str, desktop_ua: bool) -> PageLoadAction {
-    let url_opt = if url.is_empty() { None } else { Some(url) };
-    if finished && should_inject_viewport(desktop_ua, url_opt) {
+    if finished && should_inject_viewport(desktop_ua, Some(url)) {
         PageLoadAction::InjectViewportTwice {
             js: DESKTOP_VIEWPORT_JS,
             reinject_delay: Duration::from_millis(VIEWPORT_REINJECT_DELAY_MS),
@@ -331,6 +330,8 @@ pub enum LoginShellEvent {
     PageFinished(String),
     /// 下载开始 (url, 建议保存路径)。
     DownloadStarted(String, PathBuf),
+    /// 已取得下载页 UA 的原生计划；Debug 不展开 Cookie 或 URL。
+    NativeDownloadReady(super::cookies::DownloadFetchPlan),
     /// 下载完成 (url, 实际路径, 是否成功)。
     DownloadCompleted(String, Option<PathBuf>, bool),
     /// 多帧捕获 JSON 回传 (evaluate_script_with_callback 原文) + 发起时的
@@ -455,15 +456,9 @@ pub fn open_login_webview<W: wry::raw_window_handle::HasWindowHandle>(
                 if let Ok(mut sink) = events.lock() {
                     sink.push(LoginShellEvent::DownloadStarted(url, path.clone()));
                 }
-                true
-            }
-        })
-        .with_download_completed_handler({
-            let events = events.clone();
-            move |url, path, success| {
-                if let Ok(mut sink) = events.lock() {
-                    sink.push(LoginShellEvent::DownloadCompleted(url, path, success));
-                }
+                // 由 LoginHost 提取目标 URL 的 WebView Cookie，交原生预算执行。
+                // 取消内核默认保存，避免绕过预算及写入建议路径。
+                false
             }
         })
         // M-071 批次 A: __sleepyBridge 常驻桥 — 安卓 addJavascriptInterface 的对位。
