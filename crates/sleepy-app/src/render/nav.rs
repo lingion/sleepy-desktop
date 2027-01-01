@@ -509,6 +509,7 @@ fn show_glass_dock(
         carrier.min,
     );
     // 沉底底盘(:594-616): lift<1 时选中指示由沉底色块承担。
+    let platter_slot = ui.painter().add(egui::Shape::Noop);
     let resting_slot = ui.painter().add(egui::Shape::Noop);
     // DestinationsRow(:968-1060): padding(horizontal=layout.inset) + weight(1f)。
     let (_, layout) = dock_content_geometry(
@@ -600,7 +601,14 @@ fn show_glass_dock(
         );
     }
     let glyphs = crate::glass_host::dock_frame::glyph_capture_shapes(&glyph_shapes, carrier.min);
-    crate::glass_host::dock_frame::paint_dock_frame(ui.painter(), input, frame, scene, glyphs);
+    crate::glass_host::dock_frame::paint_dock_frame(
+        ui.painter(),
+        platter_slot,
+        input,
+        frame,
+        scene,
+        glyphs,
+    );
     // egui-wgpu 0.38 只有 new_paint_callback 一个入口(lib.rs:33), 执行器
     // 搭载体矩形 paint callback 进场(prepare 做捕获/合成/platter pass,
     // paint 画 lens/lensContent — 排在字形之后, 层3/4 覆盖层2 同基线)。
@@ -1114,16 +1122,16 @@ pub fn resting_platter_paint(input: &DockFrameInput) -> Option<RestingPlatterPai
     );
     let rect = Rect::from_min_size(
         Pos2::new(
-            input.carrier_rect.min.x + BAR_PADDING * d + (layout.inset + r.left) * d,
-            input.carrier_rect.min.y + DOCK_SHADOW_ROOM_DP * d + BAR_PADDING * d + r.top * d,
+            input.carrier_rect.min.x + BAR_PADDING + (layout.inset + r.left),
+            input.carrier_rect.min.y + DOCK_SHADOW_ROOM_DP + BAR_PADDING + r.top,
         ),
-        Vec2::new(r.width() * d, r.height() * d),
+        Vec2::new(r.width(), r.height()),
     );
     let base = input.scheme.secondary_container;
     let alpha = base.a() as f32 / 255.0 * (1.0 - input.lift.clamp(0.0, 1.0));
     Some(RestingPlatterPaint {
         rect,
-        radius: r.height() * d / 2.0,
+        radius: r.height() / 2.0,
         color: crate::render::theme::with_alpha(base, alpha),
     })
 }
