@@ -259,13 +259,90 @@ fn disabled(color: Color32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
 }
 
-/// 月份标题文本：`yyyy年M月`（zh-CN 日期格式化）。
+/// 月份标题文本，随界面语种显示。
 pub fn month_label(state: &DatePickerState) -> String {
-    format!("{}年{}月", state.displayed_year, state.displayed_month)
+    month_year_text(
+        state.displayed_year,
+        state.displayed_month,
+        &crate::render::strings::current_ui_locale(),
+    )
 }
 
-/// 星期表头（周一..周日，`TextStyle.NARROW_STANDALONE`，`:355`）。
-pub const WEEKDAY_HEADERS: [&str; 7] = ["一", "二", "三", "四", "五", "六", "日"];
+const ENGLISH_MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+const ENGLISH_MONTH_ABBRS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+const SPANISH_MONTH_NAMES: [&str; 12] = [
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+];
+
+const SPANISH_MONTH_ABBRS: [&str; 12] = [
+    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
+];
+
+fn month_year_text(year: i32, month: u32, locale: &str) -> String {
+    let index = month as usize - 1;
+    match locale {
+        "zh-CN" | "zh-TW" | "ja" => format!("{year}年{month}月"),
+        "es" => format!("{} de {year}", SPANISH_MONTH_NAMES[index]),
+        _ => format!("{} {year}", ENGLISH_MONTH_NAMES[index]),
+    }
+}
+
+fn headline_date_text(date: NaiveDate, locale: &str) -> String {
+    let index = date.month() as usize - 1;
+    match locale {
+        "zh-CN" | "zh-TW" | "ja" => format!("{}年{}月{}日", date.year(), date.month(), date.day()),
+        "es" => format!(
+            "{} {} {}",
+            date.day(),
+            SPANISH_MONTH_ABBRS[index],
+            date.year()
+        ),
+        _ => format!(
+            "{} {}, {}",
+            ENGLISH_MONTH_ABBRS[index],
+            date.day(),
+            date.year()
+        ),
+    }
+}
+
+/// 星期表头（周一..周日，窄体），随界面语种显示。
+fn narrow_weekday_headers(locale: &str) -> [&'static str; 7] {
+    match locale {
+        "zh-CN" | "zh-TW" => ["一", "二", "三", "四", "五", "六", "日"],
+        "ja" => ["月", "火", "水", "木", "金", "土", "日"],
+        "es" => ["L", "M", "X", "J", "V", "S", "D"],
+        _ => ["M", "T", "W", "T", "F", "S", "S"],
+    }
+}
 
 /// 弹窗容器圆角：经典 `extraLarge` 28dp，玻璃态 `FlClashGlassShape(34)` 折算 28dp 连续曲率。
 pub fn dialog_corner() -> f32 {
@@ -382,18 +459,10 @@ fn paint_date_panel_impl(
         title_galley,
         scheme.on_surface_variant,
     );
+    let locale = crate::render::strings::current_ui_locale();
     let headline = state
         .selected
-        .map(|d| {
-            if glass {
-                crate::render::strings::format_string(
-                    "date_long_format",
-                    &[&d.month().to_string(), &d.day().to_string()],
-                )
-            } else {
-                format!("{}年{}月{}日", d.year(), d.month(), d.day())
-            }
-        })
+        .map(|d| headline_date_text(d, &locale))
         .unwrap_or_else(|| resolve_string("select_date"));
     let headline_galley = painter.layout_no_wrap(
         headline,
@@ -461,11 +530,7 @@ fn paint_date_panel_impl(
     let nav = Rect::from_min_size(ui.cursor().min, egui::vec2(panel_w, NAV_ROW_DP));
     let painter = ui.painter();
     let month_galley = painter.layout_no_wrap(
-        if glass {
-            format!("{:04}-{:02}", state.displayed_year, state.displayed_month)
-        } else {
-            month_label(state)
-        },
+        month_label(state),
         text_format(TypeToken::LabelLarge).font_id,
         scheme.on_surface,
     );
@@ -542,7 +607,7 @@ fn paint_date_panel_impl(
     }
     ui.allocate_rect(nav, egui::Sense::hover());
 
-    paint_month_grid(ui, scheme, state, panel_w, selectable, glass);
+    paint_month_grid(ui, scheme, state, panel_w, selectable);
 }
 
 fn paint_month_grid(
@@ -551,24 +616,20 @@ fn paint_month_grid(
     state: &mut DatePickerState,
     panel_w: f32,
     selectable: &dyn Fn(NaiveDate) -> bool,
-    glass: bool,
 ) {
     let left = ui.cursor().min.x + 12.0;
     let width = panel_w - 24.0;
     let col_w = width / 7.0;
     let top = ui.cursor().min.y;
     // 星期行 48dp（`:352-364`）。
-    for (i, label) in WEEKDAY_HEADERS.iter().enumerate() {
+    let weekday_headers = narrow_weekday_headers(&crate::render::strings::current_ui_locale());
+    for (i, label) in weekday_headers.iter().enumerate() {
         let cell = Rect::from_min_size(
             Pos2::new(left + col_w * i as f32, top),
             egui::vec2(col_w, WEEKDAY_ROW_DP),
         );
         let galley = ui.painter().layout_no_wrap(
-            if glass {
-                resolve_string(&format!("reminder_preview_weekday_{}", i + 1))
-            } else {
-                label.to_string()
-            },
+            label.to_string(),
             text_format(TypeToken::BodyLarge).font_id,
             scheme.on_surface,
         );
@@ -1173,5 +1234,52 @@ mod tests {
         assert!(cancel_rect.max.x <= ok_rect.min.x);
         assert!((cancel_rect.center().y - ok_rect.center().y).abs() < 0.5);
         assert!((title_rect.min.x - (origin.x + 24.0)).abs() < 0.5);
+    }
+
+    #[test]
+    fn headline_and_month_text_follow_ui_locale() {
+        let date = d(2026, 12, 7);
+        assert_eq!(headline_date_text(date, "zh-CN"), "2026年12月7日");
+        assert_eq!(headline_date_text(date, "zh-TW"), "2026年12月7日");
+        assert_eq!(headline_date_text(date, "ja"), "2026年12月7日");
+        assert_eq!(headline_date_text(date, "en"), "Dec 7, 2026");
+        assert_eq!(headline_date_text(date, "es"), "7 dic 2026");
+        assert_eq!(month_year_text(2026, 12, "zh-CN"), "2026年12月");
+        assert_eq!(month_year_text(2026, 12, "zh-TW"), "2026年12月");
+        assert_eq!(month_year_text(2026, 12, "ja"), "2026年12月");
+        assert_eq!(month_year_text(2026, 12, "en"), "December 2026");
+        assert_eq!(month_year_text(2026, 12, "es"), "diciembre de 2026");
+    }
+
+    #[test]
+    fn narrow_weekday_headers_follow_ui_locale() {
+        assert_eq!(
+            narrow_weekday_headers("zh-CN"),
+            ["一", "二", "三", "四", "五", "六", "日"]
+        );
+        assert_eq!(
+            narrow_weekday_headers("zh-TW"),
+            ["一", "二", "三", "四", "五", "六", "日"]
+        );
+        assert_eq!(
+            narrow_weekday_headers("ja"),
+            ["月", "火", "水", "木", "金", "土", "日"]
+        );
+        assert_eq!(
+            narrow_weekday_headers("en"),
+            ["M", "T", "W", "T", "F", "S", "S"]
+        );
+        assert_eq!(
+            narrow_weekday_headers("es"),
+            ["L", "M", "X", "J", "V", "S", "D"]
+        );
+    }
+
+    #[test]
+    fn unknown_locale_falls_back_to_english() {
+        let date = d(2026, 12, 7);
+        assert_eq!(headline_date_text(date, "fr"), "Dec 7, 2026");
+        assert_eq!(month_year_text(2026, 12, "fr"), "December 2026");
+        assert_eq!(narrow_weekday_headers("fr"), narrow_weekday_headers("en"));
     }
 }
