@@ -12,6 +12,7 @@ use sleepy_glass::fallback::{
     CPU_HAIRLINE_WIDTH_DP, DOCK_ALPHA_DARK, DOCK_ALPHA_LIGHT, DOCK_BORDER_WIDTH_DP,
     VIBRANCY_SATURATION,
 };
+use sleepy_glass::pipeline::decide::PipelineTier;
 
 #[test]
 fn vibrancy_saturation_is_one_point_five() {
@@ -128,4 +129,66 @@ fn dock_border_is_one_dp_white12_or_black1f() {
     let light = dock_border_color(false);
     assert_eq!(light[0..3], [0.0, 0.0, 0.0]);
     assert_eq!(light[3].to_bits(), (31.0f32 / 255.0).to_bits());
+}
+
+#[test]
+fn fallback_rim_interpolates_all_six_stops_without_changing_the_wire_size() {
+    use sleepy_glass::fallback::{fallback_border_at, with_hairline_gradient};
+    use sleepy_glass::material::LiquidGlassRim;
+    use sleepy_glass::pipeline::wire::{fallback_uniform, fallback_uniform_bytes, FallbackInput};
+
+    for density in [1.0, 2.0, 2.75] {
+        let input = FallbackInput {
+            origin_px: [0.0; 2],
+            density,
+            sampling: [0.0; 8],
+            atlas_size_px: [160.0 * density, 80.0 * density],
+            pane_size_dp: [160.0, 80.0],
+            tint: [1.0, 1.0, 1.0, 0.5],
+            corners_dp: [24.0; 4],
+            border: [0.0, 0.0, 0.0, 0.09],
+        };
+        for tier in [PipelineTier::BlurVibrancy, PipelineTier::TintOnly] {
+            let plain = fallback_uniform(&input, tier);
+            let f = with_hairline_gradient(plain, &LiquidGlassRim::menu(false), 24.0);
+            for (x, alpha) in [
+                (-1.0, 0.25),
+                (0.0, 0.25),
+                (3.0, 0.20),
+                (6.0, 0.15),
+                (15.0, 0.12),
+                (24.0, 0.09),
+                (80.0, 0.09),
+                (136.0, 0.09),
+                (154.0, 0.15),
+                (160.0, 0.25),
+                (161.0, 0.25),
+            ] {
+                let got = fallback_border_at(&f, x);
+                assert_eq!(&got[..3], &[0.0; 3]);
+                assert!((got[3] - alpha).abs() < 1e-6, "x={x}: {got:?}");
+                assert_eq!(fallback_border_at(&plain, x), input.border);
+            }
+            let bytes = fallback_uniform_bytes(&f);
+            assert_eq!(bytes.len(), 128);
+            for (offset, value) in [
+                (100, 0.25f32),
+                (104, 0.15),
+                (108, 0.09),
+                (120, 0.15),
+                (124, 1.0),
+            ] {
+                assert_eq!(&bytes[offset..offset + 4], &value.to_le_bytes());
+            }
+            assert_eq!(f.tint, plain.tint);
+            assert_eq!(&f.params[..2], &plain.params[..2]);
+            let square = with_hairline_gradient(plain, &LiquidGlassRim::menu(false), 0.0);
+            assert_eq!(fallback_border_at(&square, 80.0)[3], 0.09);
+            let capped = with_hairline_gradient(plain, &LiquidGlassRim::menu(false), 400.0);
+            assert_eq!(
+                capped.params[2], 0.25,
+                "radius is capped at half the short side"
+            );
+        }
+    }
 }

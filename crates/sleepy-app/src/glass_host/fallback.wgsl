@@ -4,8 +4,8 @@
 // kyant ColorFilter.kt:41-75 vibrancy 矩阵(brightness=0,contrast=1,saturation=1.5,
 // 系数 0.213/0.715/0.072 与 shader kLuma 不同源,逐字保留);
 // GlassControlModifier.kt:266-278 CPU 0.5dp 发丝 + tint。
-// 渐变发丝的 side/corner/flat alpha 来自材质 rim(形状批消费面),本 pass 画
-// 实色发丝,宽度 params.y(px)。TintOnly 档走纯 CPU 色块绘制
+// 渐变发丝的 side/corner/flat alpha 来自材质 rim,宽度 params.y(px)。
+// params.w=1 选择渐变,零值保留原始单色边框。TintOnly 档走纯 CPU 色块绘制
 // (pipeline.rs tint_only_pane_shape),不进本 shader;params.x=0 仅保留
 // 数据装配语义(wire::fallback_uniform)。
 
@@ -16,8 +16,8 @@ struct FallbackUniforms {
   size_shape: vec4f,  // xy=纹理 px 尺寸, zw=pane dp 尺寸
   tint: vec4f,        // 直 alpha
   corners: vec4f,     // TL/TR/BR/BL(dp)
-  border: vec4f,      // 直 alpha 发丝色
-  params: vec4f,      // x=blurEnabled(1/0), y=hairlinePx, zw 保留
+  border: vec4f,      // 单色:直 RGBA;渐变:(0,side,corner,flat)
+  params: vec4f,      // x=blurEnabled, y=hairlinePx, z=across, w=gradientMode
 }
 
 @group(0) @binding(0) var<uniform> f: FallbackUniforms;
@@ -49,6 +49,27 @@ fn rounded_sdf(p: vec2f, size: vec2f, corners: vec4f) -> f32 {
   return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - r;
 }
 
+// Six stops: 0, across/4, across and their mirrors. The folded horizontal
+// coordinate keeps both sides symmetric, including pane-exterior coverage.
+fn hairline_border(x_dp: f32) -> vec4f {
+  if (f.params.w <= 0.5) {
+    return f.border;
+  }
+  let x = clamp(x_dp / f.size_shape.z, 0.0, 1.0);
+  let distance = min(x, 1.0 - x);
+  let across = f.params.z;
+  let quarter = across * 0.25;
+  var alpha = f.border.a;
+  if (across > 0.0 && distance < across) {
+    if (distance < quarter) {
+      alpha = mix(f.border.y, f.border.z, distance / quarter);
+    } else {
+      alpha = mix(f.border.z, f.border.a, (distance - quarter) / (across - quarter));
+    }
+  }
+  return vec4f(0.0, 0.0, 0.0, alpha);
+}
+
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
   let dp = frag_coord.xy * f.frame.zw + f.frame.xy;
@@ -75,15 +96,16 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     fill_rgb = f.tint.rgb * f.tint.a + sat * (1.0 - f.tint.a);
     fill_alpha = cover;
   }
-  // 0.5dp 发丝(实色,渐变 alpha 属形状批):Stroke 中心线语义
+  // 0.5dp 发丝:Stroke 中心线语义
   // (GlassControlModifier.kt:266-272 Stroke(width=0.5f*density)),
   // |sdf| < hairlinePx 折 dp 的一半,跨轮廓内外各 0.25dp。
   // N1:发丝合成必须在预乘域 SRC_OVER——填充 rgb 先乘 fill_alpha 再被
   // 覆盖。外半带 fill_alpha=0,输出恰为 border.rgb*ha / ha(纯发丝色),
   // 零 alpha 填充色不得污染外环。与 wire::fallback_hairline_over 同式。
   let hair_coverage = clamp(0.5 - (abs(sdf) - hair_dp * 0.5), 0.0, 1.0);
-  let ha = f.border.a * hair_coverage;
-  let out_rgb = f.border.rgb * ha + fill_rgb * fill_alpha * (1.0 - ha);
+  let border = hairline_border(dp.x);
+  let ha = border.a * hair_coverage;
+  let out_rgb = border.rgb * ha + fill_rgb * fill_alpha * (1.0 - ha);
   let out_alpha = ha + fill_alpha * (1.0 - ha);
   // 预乘输出(egui/wgpu One,OneMinusSrcAlpha 契约;rgb/alpha 均已在预乘域)。
   return vec4f(out_rgb, out_alpha);
