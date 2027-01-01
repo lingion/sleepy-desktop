@@ -369,3 +369,15 @@ fn m201_new_slot_uses_shared_shell_and_preserves_entered_times() {
     assert_eq!(editor.new_slot_target.as_ref().unwrap().1.start, "07:00");
     assert_eq!(editor.new_slot_target.as_ref().unwrap().1.end, "07:45");
 }
+
+#[test]
+fn m202_edit_slot_uses_shared_shell_and_preserves_entered_times() {
+    let mut editor =
+        sleepy_app::screens::edit::course_editor::CourseEditor::new(None, None, None, 12);
+    editor.slot_edit_target = Some((0, "07:00".into(), "07:45".into()));
+    let title = sleepy_app::render::strings::resolve_string("irregular_slot_edit_title")
+        .replace("%1$d", "0");
+    assert_glass_editor_panel(&context(), &mut editor, &title);
+    assert_eq!(editor.slot_edit_target.as_ref().unwrap().1, "07:00");
+    assert_eq!(editor.slot_edit_target.as_ref().unwrap().2, "07:45");
+}

@@ -1452,60 +1452,66 @@ pub fn show_course_editor(
     // 槽位默认时间编辑对话框(SlotEditDialog :2087-2134)。
     if let Some((node, start, end)) = editor.slot_edit_target.as_mut() {
         let node_val = *node;
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_slot_edit").with(node_val),
-            &resolve_string("irregular_slot_edit_title").replace("%1$d", &node_val.to_string()),
-            |ui, content_width| {
-                time_field_with_dialog(
-                    ui,
-                    scheme,
-                    egui::Id::unique("course_edit_slot_edit_start").with(node_val),
-                    start,
-                    &resolve_string("edge_insert_start_label"),
-                    content_width,
-                    false,
-                );
-                ui.add_space(12.0);
-                time_field_with_dialog(
-                    ui,
-                    scheme,
-                    egui::Id::unique("course_edit_slot_edit_end").with(node_val),
-                    end,
-                    &resolve_string("edge_insert_end_label"),
-                    content_width,
-                    false,
-                );
-                let valid = parse_ok(start) && parse_ok(end);
-                course_edit_modal_buttons(ui, content_width, |ui| {
-                    if ui
-                        .add_enabled(
-                            valid,
-                            primary_dialog_button(scheme, &resolve_string("edge_insert_ok")),
-                        )
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::ConfirmSlotEdit(
-                            node_val,
-                            start.clone(),
-                            end.clone(),
-                        ));
-                    }
-                    if ui
-                        .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::CancelSlotEdit);
-                    }
-                });
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelSlotEdit);
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            actions.extend(show_glass_slot_dialog(
+                ui, scheme, theme, node_val, start, end, false,
+            ));
+        } else {
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_slot_edit").with(node_val),
+                &resolve_string("irregular_slot_edit_title").replace("%1$d", &node_val.to_string()),
+                |ui, content_width| {
+                    time_field_with_dialog(
+                        ui,
+                        scheme,
+                        egui::Id::unique("course_edit_slot_edit_start").with(node_val),
+                        start,
+                        &resolve_string("edge_insert_start_label"),
+                        content_width,
+                        false,
+                    );
+                    ui.add_space(12.0);
+                    time_field_with_dialog(
+                        ui,
+                        scheme,
+                        egui::Id::unique("course_edit_slot_edit_end").with(node_val),
+                        end,
+                        &resolve_string("edge_insert_end_label"),
+                        content_width,
+                        false,
+                    );
+                    let valid = parse_ok(start) && parse_ok(end);
+                    course_edit_modal_buttons(ui, content_width, |ui| {
+                        if ui
+                            .add_enabled(
+                                valid,
+                                primary_dialog_button(scheme, &resolve_string("edge_insert_ok")),
+                            )
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::ConfirmSlotEdit(
+                                node_val,
+                                start.clone(),
+                                end.clone(),
+                            ));
+                        }
+                        if ui
+                            .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::CancelSlotEdit);
+                        }
+                    });
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelSlotEdit);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     actions
 }
