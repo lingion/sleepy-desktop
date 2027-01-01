@@ -771,3 +771,17 @@ fn two_day_widget_titles_repaint_in_current_language() {
         ui.label(two_day_column_title(tomorrow.succ_opt().unwrap(), 3, today));
     });
 }
+
+#[test]
+fn retained_theme_presets_resolve_names_when_painted() {
+    let presets = sleepy_app::theme::palette::all();
+    assert_locale_roundtrip(
+        &[],
+        &["淡紫", "春绿", "海蓝", "蜜桃粉", "石板灰"],
+        |ui| {
+            for preset in &presets {
+                ui.label(resolve_string(preset.name));
+            }
+        },
+    );
+}

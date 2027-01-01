@@ -466,7 +466,10 @@ fn preset_keys_and_names_match_source() {
     assert_eq!(all.len(), 5);
     let keys: Vec<&str> = all.iter().map(|p| p.key).collect();
     assert_eq!(keys, ["default", "spring", "ocean", "peach", "slate"]);
-    let names: Vec<&str> = all.iter().map(|p| p.name).collect();
+    let names: Vec<String> = all
+        .iter()
+        .map(|p| sleepy_app::render::strings::resolve_string(p.name))
+        .collect();
     assert_eq!(names, ["淡紫", "春绿", "海蓝", "蜜桃粉", "石板灰"]);
 }
 
