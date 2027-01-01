@@ -2366,6 +2366,7 @@ fn paint_period_page_frame(
                             ui,
                             scheme,
                             ui_style,
+                            ui_style == UiStyle::LiquidGlass,
                             &pending,
                             &mut pending_path,
                             &status,

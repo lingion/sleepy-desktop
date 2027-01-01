@@ -85,40 +85,39 @@ fn sheet_entries_lock_order_and_strings_byte_for_byte() {
     let entries = share_entries();
     let got: Vec<(ShareFormat, &str, &str)> = entries
         .iter()
-        .map(|e| (e.format, e.title, e.subtitle))
+        .map(|e| (e.format, e.title_key, e.subtitle_key))
         .collect();
     assert_eq!(
         vec![
             (
                 ShareFormat::WebLink,
-                "分享网页预览链接",
-                "生成加密链接，打开即在 Sleepy Web 预览课表"
+                "export_web_link_title",
+                "export_web_link_subtitle"
             ),
             (
                 ShareFormat::Native,
-                "Sleepy 原生格式",
-                "完整备份·体积最小·推荐迁移分享"
+                "export_native_title",
+                "export_native_subtitle"
             ),
             (
                 ShareFormat::ShareText,
-                "分享文本",
-                "短文本格式，可粘贴到任何聊天工具"
+                "export_share_title",
+                "export_share_subtitle"
             ),
             (
                 ShareFormat::WakeUpJson,
-                "WakeUp 兼容 JSON",
-                "完整课表结构，可被 WakeUp 课表等同类 App 直接导入"
+                "export_json_title",
+                "export_json_subtitle"
             ),
-            (
-                ShareFormat::Ics,
-                "ICS 日历",
-                "标准 iCalendar 格式，可导入系统日历 / Google / Apple Calendar"
-            ),
+            (ShareFormat::Ics, "export_ics_title", "export_ics_subtitle"),
         ],
         got,
         "五入口顺序锁(不变量: 每次展开都按此顺序)"
     );
-    assert_eq!("分享课表", SHARE_SHEET_TITLE);
+    assert_eq!(
+        "分享课表",
+        sleepy_app::render::strings::resolve_string("share_sheet_title")
+    );
 }
 
 #[test]

@@ -39,6 +39,7 @@ pub mod sdf_direction;
 pub mod segmented;
 pub mod settings;
 pub mod sg_interaction_dialog;
+pub mod sheet_shell;
 pub mod sheets;
 pub mod strings;
 pub mod strings_arrays;

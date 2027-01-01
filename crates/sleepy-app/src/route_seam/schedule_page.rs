@@ -207,7 +207,7 @@ pub(crate) fn paint_schedule(
         paint_populated_schedule(app, ui, scheme, dark, neutral);
     }
     let ui_style = app.repo.prefs().get_ui_style();
-    app.paint_share_sheet(ui, scheme, ui_style);
+    app.paint_share_sheet(ui, scheme, ui_style, dark);
 }
 
 // ScheduleScreen.kt:1031–1156。无表卡片居中，有表无课卡片靠上。

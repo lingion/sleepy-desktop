@@ -41,7 +41,8 @@ use crate::screens::manage::periods::{
     prepare_period_save, PeriodBackDecision, PeriodCopyCheck, PeriodDeleteDialog,
     PeriodPreviewDisplay, PeriodPreviewPending,
 };
-use crate::theme::fonts::medium_family;
+use crate::screens::mine::settings::layout::SettingsStyle;
+use crate::theme::fonts::bold_family;
 use crate::theme::metrics::REGULAR_BUTTON_HEIGHT_DP;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
@@ -706,16 +707,19 @@ pub fn draw_period_share_sheet(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: UiStyle,
+    glass_host_present: bool,
     pending: &Option<PendingShareExport>,
     pending_path: &mut String,
     status: &Option<String>,
 ) -> Option<ShareSheetAction> {
     let mut action = None;
+    let original_item_spacing_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     egui::Frame::NONE
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
             let mut format = text_format(TypeToken::TitleMedium);
-            format.font_id.family = medium_family();
+            format.font_id.family = bold_family();
             format.color = scheme.on_surface;
             let job = egui::text::LayoutJob::single_section(
                 resolve_string("period_table_share_sheet_title"),
@@ -723,54 +727,85 @@ pub fn draw_period_share_sheet(
             );
             ui.add(egui::Label::new(job));
         });
+    let settings_style = SettingsStyle::resolve(style == UiStyle::LiquidGlass, glass_host_present);
     for (idx, entry) in PeriodTableExportEntry::ORDER.into_iter().enumerate() {
         if idx > 0 {
             paint_item_divider(ui, scheme);
         }
         let text = entry.text();
-        if paint_item_row(ui, scheme, style, entry.icon(), &text.title, &text.subtitle) {
+        // 条目绘制复用课表分享面板(`render::sheets`)上一步改好的函数, 图标
+        // 换传 `PeriodTableExportEntry::icon()`, 不另画一份。
+        let clicked = if settings_style.is_glasmio() {
+            crate::render::sheets::paint_share_entry_glasmio(
+                ui,
+                scheme,
+                entry.icon(),
+                idx,
+                &text.title,
+                &text.subtitle,
+            )
+        } else {
+            crate::render::sheets::paint_share_entry_classic(
+                ui,
+                scheme,
+                style,
+                entry.icon(),
+                idx,
+                &text.title,
+                &text.subtitle,
+            )
+        };
+        if clicked {
             action = Some(ShareSheetAction::Generate(entry));
         }
     }
-    if let Some(pending) = pending {
-        ui.add_space(8.0);
-        egui::Frame::NONE
-            .fill(scheme.surface_container_high)
-            .corner_radius(12.0)
-            .inner_margin(egui::Margin::same(12))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let generated_text = resolve_string("desktop_export_generated_file")
-                    .replacen("%1$s", &pending.file_name, 1)
-                    .replacen("%2$d", &pending.content.len().to_string(), 1);
-                ui.label(generated_text);
-                filled_text_field(
-                    ui,
-                    scheme,
-                    pending_path,
-                    FilledTextFieldOptions {
-                        label: Some(&resolve_string("desktop_save_path")),
-                        width: Some(360.0),
-                        ..Default::default()
-                    },
-                );
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(resolve_string("desktop_export_write_file"))
-                        .clicked()
-                    {
-                        action = Some(ShareSheetAction::Write);
-                    }
-                    if ui.button(resolve_string("cancel")).clicked() {
-                        action = Some(ShareSheetAction::CancelPending);
-                    }
-                });
-            });
-    }
-    if let Some(status) = status {
-        ui.add_space(8.0);
-        ui.label(status);
-    }
+    ui.add_space(24.0); // 与课表分享面板(render/sheets.rs::show_share_sheet)同口径: 条目区底部 24。
+                        // 桌面特有的待导出内容区(安卓无此区, 路径输入/写入/取消/状态提示);
+                        // 左右内边距 16, 与条目区同一水平基线。
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(16, 0))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = original_item_spacing_y;
+            if let Some(pending) = pending {
+                egui::Frame::NONE
+                    .fill(scheme.surface_container_high)
+                    .corner_radius(12.0)
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let generated_text = resolve_string("desktop_export_generated_file")
+                            .replacen("%1$s", &pending.file_name, 1)
+                            .replacen("%2$d", &pending.content.len().to_string(), 1);
+                        ui.label(generated_text);
+                        filled_text_field(
+                            ui,
+                            scheme,
+                            pending_path,
+                            FilledTextFieldOptions {
+                                label: Some(&resolve_string("desktop_save_path")),
+                                width: Some(360.0),
+                                ..Default::default()
+                            },
+                        );
+                        ui.horizontal(|ui| {
+                            if ui
+                                .button(resolve_string("desktop_export_write_file"))
+                                .clicked()
+                            {
+                                action = Some(ShareSheetAction::Write);
+                            }
+                            if ui.button(resolve_string("cancel")).clicked() {
+                                action = Some(ShareSheetAction::CancelPending);
+                            }
+                        });
+                    });
+                ui.add_space(8.0);
+            }
+            if let Some(status) = status {
+                ui.label(status);
+                ui.add_space(8.0);
+            }
+        });
     action
 }
 
