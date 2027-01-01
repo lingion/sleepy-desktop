@@ -6935,98 +6935,40 @@ impl ShellApp {
         self.import_parsed = None;
     }
 
-    /// 纯作息命名框(:599-676): 标题/说明/名输入/撞名红字/确认(唯一名闸)。
+    /// 纯作息命名框(:599-676): 画法在公共函数 show_pure_period_dialog, 这里分派确认与取消。
     fn paint_pure_period_dialog(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        let mut confirm = false;
-        let mut dismiss = false;
-        let enabled = self.pure_period_confirm_enabled();
-        let candidate = self.pure_period_name.trim().to_string();
-        let course_names: Vec<String> = self
+        use sleepy_app::render::import_confirm::{show_pure_period_dialog, ImportConfirmAction};
+        let ctx = ui.ctx().clone();
+        let theme = self.dialog_theme(&ctx);
+        // 查重范围是课表名与作息表名的并集。
+        let mut existing_names: Vec<String> = self
             .repo
             .get_all_tables()
             .iter()
             .map(|t| t.name.clone())
             .collect();
-        let period_names: Vec<String> = self
-            .repo
-            .get_all_period_tables()
-            .iter()
-            .map(|p| p.name.clone())
-            .collect();
-        let taken = !sleepy_core::format::kotlin_is_blank(&candidate)
-            && sleepy_jw::pipeline::import_policy::is_table_name_taken(
-                &candidate,
-                &course_names,
-                &period_names,
-            );
-        let dismiss_allowed = self
+        existing_names.extend(
+            self.repo
+                .get_all_period_tables()
+                .iter()
+                .map(|p| p.name.clone()),
+        );
+        let applying = self
             .import_state
             .as_ref()
-            .map(|s| s.dismiss_allowed())
-            .unwrap_or(true);
-        egui::Area::new(egui::Id::unique("import_pure_period_dialog"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(scheme.surface_container)
-                    .corner_radius(16.0)
-                    .inner_margin(egui::Margin::same(20))
-                    .show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 12.0;
-                            styled_label(
-                                ui,
-                                &resolve_string("period_table_import_title"),
-                                TypeToken::TitleMedium,
-                                scheme.on_surface,
-                            );
-                            styled_label(
-                                ui,
-                                &resolve_string("period_table_import_body"),
-                                TypeToken::BodyMedium,
-                                scheme.on_surface_variant,
-                            );
-                            let outlined_label = resolve_string("period_table_name_label");
-                            let taken_text = resolve_string("period_table_name_taken");
-                            sleepy_app::render::filled_text_field::filled_text_field(
-                                ui,
-                                scheme,
-                                &mut self.pure_period_name,
-                                sleepy_app::render::filled_text_field::FilledTextFieldOptions {
-                                    label: Some(&outlined_label),
-                                    error: taken,
-                                    supporting_text: if taken { Some(&taken_text) } else { None },
-                                    ..Default::default()
-                                },
-                            );
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add_enabled(
-                                        enabled,
-                                        egui::Button::new(resolve_string(
-                                            "period_table_import_confirm",
-                                        )),
-                                    )
-                                    .clicked()
-                                {
-                                    confirm = true;
-                                }
-                                if ui
-                                    .add_enabled(
-                                        dismiss_allowed,
-                                        egui::Button::new(resolve_string("cancel")),
-                                    )
-                                    .clicked()
-                                {
-                                    dismiss = true;
-                                }
-                            });
-                        });
-                    });
-            });
-        if confirm {
+            .is_some_and(|s| !s.apply_allowed());
+        let action = show_pure_period_dialog(
+            &ctx,
+            scheme,
+            theme,
+            &mut self.pure_period_name,
+            &existing_names,
+            applying,
+        );
+        // 提交前再过一次唯一名闸, 与按钮启用条件同一判据。
+        if action == Some(ImportConfirmAction::Confirm) && self.pure_period_confirm_enabled() {
             self.handle_pure_period_confirm();
-        } else if dismiss {
+        } else if action == Some(ImportConfirmAction::Dismiss) {
             self.import_preview = None;
         }
     }
@@ -16789,6 +16731,113 @@ mod host_import_preview_wiring {
         assert!(!app.pure_period_confirm_enabled(), "空白禁点");
         app.pure_period_name = "新作息".to_owned();
         assert!(app.pure_period_confirm_enabled());
+    }
+
+    fn paint_pure_period_frame(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            app.paint_pure_period_dialog(ui, &scheme);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    #[test]
+    fn pure_period_dialog_confirm_click_saves_period_table() {
+        let mut app = import_app();
+        let text = "#sleepy-v1\nP作息表|5|2\nPn1|08:00|08:45\nPn2|08:55|09:40";
+        app.push_import_entry(false);
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        assert!(app.import_preview.is_some());
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        for _ in 0..2 {
+            paint_pure_period_frame(&ctx, &mut app, Vec::new());
+        }
+        let out = paint_pure_period_frame(&ctx, &mut app, Vec::new());
+        let confirm_center = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.primary && (r.rect.height() - 40.0).abs() < 1.0 =>
+                {
+                    Some(r.rect.center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("确认键矩形(primary 底, 高 40)应上屏"));
+        paint_pure_period_frame(
+            &ctx,
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(confirm_center),
+                egui::Event::PointerButton {
+                    pos: confirm_center,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+            ],
+        );
+        paint_pure_period_frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerButton {
+                pos: confirm_center,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
+        );
+        let periods = app.repo.get_all_period_tables();
+        assert_eq!(1, periods.len());
+        assert_eq!("作息表", periods[0].name);
+        assert!(app.import_preview.is_none());
+    }
+
+    #[test]
+    fn pure_period_dialog_escape_closes_without_saving() {
+        let mut app = import_app();
+        let text = "#sleepy-v1\nP作息表|5|2\nPn1|08:00|08:45\nPn2|08:55|09:40";
+        app.push_import_entry(false);
+        app.import_text = text.to_owned();
+        app.run_import_parse(&NoNet);
+        assert!(app.import_preview.is_some());
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        for _ in 0..3 {
+            paint_pure_period_frame(&ctx, &mut app, Vec::new());
+        }
+        paint_pure_period_frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+        );
+        assert!(app.import_preview.is_none());
+        assert!(app.repo.get_all_period_tables().is_empty());
     }
 }
 
