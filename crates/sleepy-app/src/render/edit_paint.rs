@@ -1271,54 +1271,111 @@ pub fn show_course_editor(
     // 已有槽位显示默认时间, 新建候选点击进 NewEdgeSlotDialog。三弹窗共用
     // `course_edit_modal` 外壳(带遮罩, 点遮罩/Esc 取消)。
     if let Some(block_id) = editor.edge_pick_target {
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_edge_pick").with(block_id),
-            &resolve_string("irregular_node_pick"),
-            |ui, content_width| {
-                // 预留高度推导见 `EDGE_PICK_SCROLL_RESERVED_DP` 注释。
-                let scroll_limit = crate::render::scroll_limit::scroll_area_height_limit(
-                    360.0,
-                    ui.ctx().content_rect().height(),
-                    EDGE_PICK_SCROLL_RESERVED_DP,
-                );
-                egui::ScrollArea::vertical()
-                    .max_height(scroll_limit)
-                    .min_scrolled_height(scroll_limit)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 8.0;
-                        for c in &candidates {
-                            let label = if c.exists {
-                                fill("edge_node_range", &[&c.node.to_string(), &c.start, &c.end])
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            actions.extend(glass_editor_dialog(
+                ui,
+                scheme,
+                theme,
+                egui::Id::unique("course_edit_edge_pick").with(block_id),
+                &resolve_string("irregular_node_pick"),
+                |ui, _| {
+                    let mut answer = None;
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    for candidate in &candidates {
+                        let label = if candidate.exists {
+                            fill(
+                                "edge_node_range",
+                                &[
+                                    &candidate.node.to_string(),
+                                    &candidate.start,
+                                    &candidate.end,
+                                ],
+                            )
+                        } else {
+                            fill("irregular_node_new", &[&candidate.node.to_string()])
+                        };
+                        if edge_candidate_row(ui, scheme, &label, candidate.exists).clicked() {
+                            answer = Some(if candidate.exists {
+                                CourseEditAction::PickExistingEdge(candidate.node)
                             } else {
-                                fill("irregular_node_new", &[&c.node.to_string()])
-                            };
-                            if edge_candidate_row(ui, scheme, &label, c.exists).clicked() {
-                                answer = Some(if c.exists {
-                                    CourseEditAction::PickExistingEdge(c.node)
+                                CourseEditAction::OpenNewSlot(block_id, candidate.node)
+                            });
+                        }
+                    }
+                    answer
+                },
+                |ui, width, answer| {
+                    let cancel = resolve_string("cancel");
+                    let cancelled = show_dialog_actions(
+                        ui,
+                        scheme,
+                        &DialogActionSpec {
+                            dismiss: None,
+                            third: None,
+                            confirm: &cancel,
+                            destructive: false,
+                            third_destructive: false,
+                        },
+                        width,
+                    )
+                    .is_some();
+                    answer.or_else(|| cancelled.then_some(CourseEditAction::CancelEdgePick))
+                },
+                CourseEditAction::CancelEdgePick,
+            ));
+        } else {
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_edge_pick").with(block_id),
+                &resolve_string("irregular_node_pick"),
+                |ui, content_width| {
+                    // 预留高度推导见 `EDGE_PICK_SCROLL_RESERVED_DP` 注释。
+                    let scroll_limit = crate::render::scroll_limit::scroll_area_height_limit(
+                        360.0,
+                        ui.ctx().content_rect().height(),
+                        EDGE_PICK_SCROLL_RESERVED_DP,
+                    );
+                    egui::ScrollArea::vertical()
+                        .max_height(scroll_limit)
+                        .min_scrolled_height(scroll_limit)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 8.0;
+                            for c in &candidates {
+                                let label = if c.exists {
+                                    fill(
+                                        "edge_node_range",
+                                        &[&c.node.to_string(), &c.start, &c.end],
+                                    )
                                 } else {
-                                    CourseEditAction::OpenNewSlot(block_id, c.node)
-                                });
+                                    fill("irregular_node_new", &[&c.node.to_string()])
+                                };
+                                if edge_candidate_row(ui, scheme, &label, c.exists).clicked() {
+                                    answer = Some(if c.exists {
+                                        CourseEditAction::PickExistingEdge(c.node)
+                                    } else {
+                                        CourseEditAction::OpenNewSlot(block_id, c.node)
+                                    });
+                                }
                             }
+                        });
+                    course_edit_modal_buttons(ui, content_width, |ui| {
+                        if ui
+                            .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::CancelEdgePick);
                         }
                     });
-                course_edit_modal_buttons(ui, content_width, |ui| {
-                    if ui
-                        .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::CancelEdgePick);
-                    }
-                });
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelEdgePick);
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelEdgePick);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     // 新建槽位对话框(NewEdgeSlotDialog :2038-2083): 起止时间两输入 + 添加。
     // 直接在 `candidate.start`/`candidate.end`(来自 `editor.new_slot_target`

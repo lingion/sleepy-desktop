@@ -337,3 +337,15 @@ fn m208_delete_course_uses_shared_glass_shell() {
         &sleepy_app::render::strings::resolve_string("confirm_delete"),
     );
 }
+
+#[test]
+fn m200_candidate_picker_uses_shared_glass_shell() {
+    let mut editor =
+        sleepy_app::screens::edit::course_editor::CourseEditor::new(None, None, None, 12);
+    editor.edge_pick_target = Some(editor.blocks[0].id);
+    assert_glass_editor_panel(
+        &context(),
+        &mut editor,
+        &sleepy_app::render::strings::resolve_string("irregular_node_pick"),
+    );
+}
