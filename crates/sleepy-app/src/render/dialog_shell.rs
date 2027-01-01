@@ -730,9 +730,12 @@ fn glass_shell(
                         .inner_margin(Margin::same(GLASS_BUTTON_PAD))
                         .show(ui, |ui| {
                             ui.set_width(button_width);
+                            let actions_max_height =
+                                (ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0);
                             ScrollArea::vertical()
                                 .id_salt(panel_id.with("actions_scroll"))
-                                .max_height((ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0))
+                                .max_height(actions_max_height)
+                                .min_scrolled_height(actions_max_height)
                                 .auto_shrink([false, true])
                                 .show(ui, |ui| {
                                     with_glass_actions(ui, |ui| buttons(ui, button_width))
@@ -1498,6 +1501,51 @@ mod tests {
     #[test]
     fn glass_many_lines_panel_and_button_stay_within_viewport() {
         panel_and_button_stay_within_viewport(UiStyle::LiquidGlass);
+    }
+
+    #[test]
+    fn glass_tall_actions_are_fully_visible_after_layout_settles() {
+        let ctx = app_ctx();
+        let mut panel = None;
+        let mut action_block = None;
+        for frame in 0..4 {
+            let mut raw = base_input(600.0, 960.0);
+            raw.time = Some(f64::from(frame) * 0.1);
+            let mut output = ctx.run_ui(raw, |ui| {
+                let (response, ()) = themed_dialog(
+                    ui.ctx(),
+                    &scheme(),
+                    DialogTheme {
+                        style: UiStyle::LiquidGlass,
+                        dark: false,
+                        tier: None,
+                    },
+                    Id::unique("tall_actions_contract"),
+                    "title",
+                    |ui, width| {
+                        let _ = ui.allocate_exact_size(egui::vec2(width, 400.0), Sense::hover());
+                    },
+                    |ui, width, ()| {
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(width, 220.0), Sense::hover());
+                        action_block = Some((rect, ui.clip_rect()));
+                    },
+                );
+                panel = Some(response.rect);
+            });
+            output.textures_delta.clear();
+        }
+        let (rect, clip) = action_block.expect("actions must be laid out");
+        assert_eq!(rect.height(), 220.0);
+        assert!(
+            clip.contains_rect(rect),
+            "the complete action block {rect:?} must fit inside its clip {clip:?}"
+        );
+        let panel = panel.expect("panel must be laid out");
+        assert!(
+            panel.bottom() <= 960.0,
+            "the panel {panel:?} must stay above the viewport bottom"
+        );
     }
 
     /// 正文只有一行时, 面板高度不应被 `max_height`/`min_scrolled_height`
