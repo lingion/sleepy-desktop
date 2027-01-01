@@ -83,6 +83,60 @@ const BODY_MAX_HEIGHT_MIN_DP: f32 = 48.0;
 /// 不写回也不 `request_repaint`, 避免每帧因为浮点抖动一直重绘。
 const CHROME_HEIGHT_EPSILON_DP: f32 = 0.5;
 
+/// 页面接缝提供的主题快照，作用域结束后恢复，避免污染其它页面。
+#[derive(Debug, Clone, Copy)]
+pub struct DialogTheme {
+    pub style: UiStyle,
+    pub dark: bool,
+    pub tier: Option<PipelineTier>,
+}
+
+pub fn current_dialog_theme(ctx: &egui::Context) -> Option<DialogTheme> {
+    ctx.data_mut(|data| data.get_temp(Id::unique("dialog_theme_scope")))
+}
+
+pub fn with_dialog_theme<R>(
+    ctx: &egui::Context,
+    theme: DialogTheme,
+    draw: impl FnOnce() -> R,
+) -> R {
+    let id = Id::unique("dialog_theme_scope");
+    let previous = current_dialog_theme(ctx);
+    ctx.data_mut(|data| data.insert_temp(id, theme));
+    let result = draw();
+    ctx.data_mut(|data| {
+        if let Some(previous) = previous {
+            data.insert_temp(id, previous);
+        } else {
+            data.remove::<DialogTheme>(id);
+        }
+    });
+    result
+}
+
+/// 只在玻璃外壳的动作槽开启；正文内的其它按钮不会使用弹窗动作样式。
+pub fn glass_actions_active(ui: &egui::Ui) -> bool {
+    ui.ctx()
+        .data_mut(|data| data.get_temp::<LayerId>(Id::unique("glass_alert_action_scope")))
+        == Some(ui.layer_id())
+}
+
+fn with_glass_actions<R>(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let id = Id::unique("glass_alert_action_scope");
+    let previous = ui.ctx().data_mut(|data| data.get_temp::<LayerId>(id));
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(id, ui.layer_id()));
+    let result = draw(ui);
+    ui.ctx().data_mut(|data| {
+        if let Some(previous) = previous {
+            data.insert_temp(id, previous);
+        } else {
+            data.remove::<LayerId>(id);
+        }
+    });
+    result
+}
+
 fn chrome_height_id(dialog_id: &str) -> Id {
     Id::unique("dialog_shell_chrome_height").with(dialog_id)
 }
@@ -362,7 +416,7 @@ fn glass_shell(
                         .inner_margin(Margin::same(GLASS_BUTTON_PAD))
                         .show(ui, |ui| {
                             ui.set_width(button_width);
-                            buttons(ui, button_width);
+                            with_glass_actions(ui, |ui| buttons(ui, button_width));
                         });
                 });
             panel_height = panel_response.response.rect.height();
@@ -459,6 +513,51 @@ pub fn dialog_shell(
 mod tests {
     use super::*;
     use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+
+    #[test]
+    fn g096_action_scope_excludes_body_and_restores_parent_theme() {
+        let ctx = app_ctx();
+        let _ = ctx.run_ui(base_input(900.0, 700.0), |ui| {
+            assert!(!glass_actions_active(ui));
+            dialog_shell(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::LiquidGlass,
+                false,
+                None,
+                "action_scope_contract",
+                "title",
+                |ui, _| assert!(!glass_actions_active(ui)),
+                |ui, _| assert!(glass_actions_active(ui)),
+            );
+            assert!(!glass_actions_active(ui));
+            assert!(current_dialog_theme(ui.ctx()).is_none());
+            with_dialog_theme(
+                ui.ctx(),
+                DialogTheme {
+                    style: UiStyle::LiquidGlass,
+                    dark: true,
+                    tier: None,
+                },
+                || {
+                    assert!(current_dialog_theme(ui.ctx()).unwrap().dark);
+                    with_dialog_theme(
+                        ui.ctx(),
+                        DialogTheme {
+                            style: UiStyle::Classic,
+                            dark: false,
+                            tier: None,
+                        },
+                        || {
+                            assert!(!current_dialog_theme(ui.ctx()).unwrap().dark);
+                        },
+                    );
+                    assert!(current_dialog_theme(ui.ctx()).unwrap().dark);
+                },
+            );
+            assert!(current_dialog_theme(ui.ctx()).is_none());
+        });
+    }
 
     fn scheme() -> WakeUpColorScheme {
         crate::theme::palette::light_scheme()
