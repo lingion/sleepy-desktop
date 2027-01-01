@@ -625,7 +625,14 @@ pub fn show_segmented_at<T: Clone + PartialEq>(
     let mut newly_selected: Option<T> = None;
     for (index, option) in options.iter().enumerate() {
         let seg_rect = metrics.segment_rect(seat, count, index);
-        let response: Response = ui.interact(seg_rect, id.with(index), Sense::click());
+        let response: Response = ui.interact(
+            seg_rect,
+            segment_response_id(&id_salt, index),
+            Sense::click(),
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::RadioButton, true, &option.label)
+        });
         if response.clicked() && index != selected_index {
             newly_selected = Some(option.value.clone());
         }
@@ -640,6 +647,11 @@ pub fn show_segmented_at<T: Clone + PartialEq>(
     }
 
     newly_selected
+}
+
+/// Stable control identity for hosts that need the actual painted segment response.
+pub fn segment_response_id(id_salt: impl std::hash::Hash, index: usize) -> Id {
+    Id::unique(("sleepy_segmented", id_salt.hash_u64())).with(index)
 }
 
 /// 画一段的文字与可选徽标: 文字按逐字符覆盖率在未选中/选中色之间插值
