@@ -1,18 +1,15 @@
-//! C05a: 教务直连选校页渲染 (SchoolSelectScreen.kt 主干子集直译,
-//! baseline b356e2349)。范围见 `crate::screens::import::school_select`
-//! 模块文档——同城推荐卡与自定义 URL 直连行不在本批移植范围内。
+//! 教务选校页渲染，对照 SchoolSelectScreen.kt（baseline b356e2349）。
+//! 同城推荐使用桌面城市选择，目录及来源等待状态由页面状态控制。
 //!
 //! school-select-look 批: 补齐搜索框/计数行/分组标题/字母索引栏的像素面
 //! (:230-300 索引栏显示条件与换算、:350-400 搜索框与计数行、:430-540 列表
-//! 与索引栏横排、:1010-1090 SectionHeader/AlphabetIndexBar)。本批固定范围:
-//! 不碰同城推荐卡、自定义教务网址入口与学校行外观——后两块已分别在
-//! school-select-look-row 批与网址直连批补齐, 同城推荐卡仍留给后续批次。
+//! 与索引栏横排、:1010-1090 SectionHeader/AlphabetIndexBar)。
 //!
 //! school-select-look-row 批: 补学校行外观与最近学校卡(:556-586
 //! RecentSchoolsCard、:1095-1172 SchoolRow、:1188-1222 SchoolStatusBadge、
 //! :507-525 分组/索引栏列表外壳)、修点击拦截(对位 `isClickable` 语义)。
 //! 自定义教务网址入口已在之后的网址直连批补齐(见 show_classic_url_direct_row)。
-//! 仍不碰: 同城推荐卡。
+//! 推荐卡位于最近学校与自定义网址之间，搜索时收起。
 
 use egui::{Color32, FontId, Margin, Rect, Sense, Vec2};
 
@@ -28,8 +25,9 @@ use crate::render::settings::show_settings_list_row;
 use crate::render::strings::resolve_string;
 use crate::render::theme::with_alpha;
 use crate::screens::import::school_select::{
-    current_letter_for_offset, filtered_schools, letter_index_from_ratio, recent_schools,
-    sections_for, SchoolSelectAction, SchoolSelectStage, SchoolSelectState,
+    available_cities, current_letter_for_offset, filtered_schools, letter_index_from_ratio,
+    recent_schools, recommended_schools, sections_for, SchoolSelectAction, SchoolSelectStage,
+    SchoolSelectState,
 };
 use crate::screens::mine::settings::layout::{group_corner_dp, SettingsStyle};
 use crate::theme::fonts::{bold_family, medium_family};
@@ -452,6 +450,77 @@ fn show_glasmio_recent_card(
             for (index, school) in recent.iter().enumerate() {
                 if show_glasmio_school_row(ui, scheme, style, school, index > 0, true) {
                     action = Some(SchoolSelectAction::SchoolSelected(school.clone()));
+                }
+            }
+        });
+    ui.add_space(8.0);
+    action
+}
+
+fn city_picker_text() -> &'static str {
+    match crate::render::strings::ui_locale_tag(&crate::render::strings::current_ui_locale()) {
+        "en" => "Select city",
+        "es" => "Seleccionar ciudad",
+        "ja" => "都市を選択",
+        "zh-TW" => "選擇城市",
+        _ => "选择城市",
+    }
+}
+
+/// 桌面的显式城市选择对位定位完成后的 Ready(city)，学校仍走同一个选择动作。
+fn show_possible_schools_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &mut SchoolSelectState,
+    schools: &[School],
+) -> Option<SchoolSelectAction> {
+    let mut action = None;
+    ui.add_space(8.0);
+    egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(group_corner_dp(style))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let mut title = text_format(TypeToken::TitleMedium);
+            title.color = scheme.primary;
+            ui.label(egui::text::LayoutJob::single_section(
+                resolve_string("possible_schools"),
+                title,
+            ));
+            egui::ComboBox::from_id_salt("school_select_city")
+                .selected_text(state.selected_city.as_deref().unwrap_or(city_picker_text()))
+                .width(ui.available_width().min(280.0))
+                .height(240.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut state.selected_city, None, city_picker_text());
+                    for city in available_cities(schools) {
+                        ui.selectable_value(&mut state.selected_city, Some(city.clone()), city);
+                    }
+                });
+            let recommended = recommended_schools(state.selected_city.as_deref(), schools);
+            if let Some(city) = state.selected_city.as_deref() {
+                let key = if recommended.len() == 1 {
+                    "school_location_city_one"
+                } else {
+                    "school_location_city"
+                };
+                let summary = crate::render::strings::format_string(
+                    key,
+                    &[city, &recommended.len().to_string()],
+                );
+                ui.label(egui::RichText::new(summary).color(scheme.on_surface_variant));
+                for school in recommended.iter().take(5) {
+                    let clicked = ui
+                        .push_id(("possible_school", school.stable_key()), |ui| {
+                            show_school_row(ui, scheme, style, school, true, true, true)
+                        })
+                        .inner;
+                    if clicked {
+                        action = Some(SchoolSelectAction::SchoolSelected(school.clone()));
+                    }
                 }
             }
         });
@@ -1142,6 +1211,14 @@ pub fn show_school_select(
                         }
                     }
 
+                    if query_blank {
+                        if let Some(selected) =
+                            show_possible_schools_card(ui, scheme, style, state, schools)
+                        {
+                            action = Some(selected);
+                        }
+                    }
+
                     ui.spacing_mut().item_spacing.y = item_gap;
                     // 自定义教务链接入口行(school-select-look-custom-url 批):
                     // 最近学校卡后、首个字母分组前恒显示, 有无搜索词都显示
@@ -1207,6 +1284,38 @@ mod tests {
     use crate::screens::mine::settings::layout::SettingsStyle;
     use crate::theme::palette::light_scheme;
     use sleepy_jw::catalog::School;
+
+    #[test]
+    fn recommendation_card_follows_recent_schools_and_precedes_url_and_letters() {
+        let schools = five_section_schools();
+        let recent = vec![schools[0].stable_key()];
+        for style in [
+            SettingsStyle::resolve(false, false),
+            SettingsStyle::resolve(true, true),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState::new();
+            let output = run_frame_capture(&ctx, 480.0, 1200.0, vec![], |ui| {
+                show_school_select(ui, &scheme(), style, &mut state, &schools, &recent);
+            });
+            let recent_y = find_text_pos(&output.shapes, &resolve_string("recent_import_schools"))
+                .unwrap()
+                .y;
+            let possible_y = find_text_pos(&output.shapes, &resolve_string("possible_schools"))
+                .expect("空搜索必须显示同城推荐区")
+                .y;
+            let url_y = find_text_pos(&output.shapes, &resolve_string("custom_url_entry"))
+                .unwrap()
+                .y;
+            let section_y = find_text_pos(&output.shapes, "A").unwrap().y;
+            assert!(recent_y < possible_y && possible_y < url_y && url_y < section_y);
+            state.query = "A1".to_owned();
+            let output = run_frame_capture(&ctx, 480.0, 1200.0, vec![], |ui| {
+                show_school_select(ui, &scheme(), style, &mut state, &schools, &recent);
+            });
+            assert!(find_text_pos(&output.shapes, &resolve_string("possible_schools")).is_none());
+        }
+    }
 
     #[test]
     fn completed_empty_catalog_does_not_wait_forever() {
