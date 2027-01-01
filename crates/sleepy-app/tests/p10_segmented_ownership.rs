@@ -6,6 +6,14 @@ use sleepy_app::render::segmented::{show_segmented, SegmentOption};
 
 #[test]
 fn glass_segment_press_owns_vertical_drag_until_release_inside_scroll_area() {
+    assert!(
+        vertical_drag_offset(false) > 50.0,
+        "the control fixture must actually let the parent capture a background drag"
+    );
+    assert_eq!(vertical_drag_offset(true), 0.0);
+}
+
+fn vertical_drag_offset(with_segment: bool) -> f32 {
     let ctx = egui::Context::default();
     sleepy_app::theme::fonts::install_fonts(&ctx);
     let options = vec![
@@ -51,32 +59,47 @@ fn glass_segment_press_owns_vertical_drag_until_release_inside_scroll_area() {
                 ..Default::default()
             },
             |ui| {
-                let out = egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_space(120.0);
-                    let before = ui.cursor().top();
-                    picked = show_segmented(
-                        ui,
-                        &sleepy_app::theme::palette::light_scheme(),
-                        true,
-                        "ownership",
-                        &options,
-                        &0,
-                    );
-                    if phase == 0 {
-                        seat = Rect::from_min_max(
-                            egui::pos2(ui.max_rect().left(), before),
-                            egui::pos2(ui.max_rect().right(), ui.cursor().top()),
-                        );
-                    }
-                    ui.add_space(900.0);
-                });
+                let out = egui::ScrollArea::vertical()
+                    .scroll_source(egui::scroll_area::ScrollSource {
+                        drag: egui::scroll_area::DragScroll::Always,
+                        ..Default::default()
+                    })
+                    .show(ui, |ui| {
+                        ui.add_space(120.0);
+                        let before = ui.cursor().top();
+                        if with_segment {
+                            picked = show_segmented(
+                                ui,
+                                &sleepy_app::theme::palette::light_scheme(),
+                                true,
+                                "ownership",
+                                &options,
+                                &0,
+                            );
+                        } else {
+                            ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 40.0),
+                                egui::Sense::hover(),
+                            );
+                        }
+                        if phase == 0 {
+                            seat = Rect::from_min_max(
+                                egui::pos2(ui.max_rect().left(), before),
+                                egui::pos2(ui.max_rect().right(), ui.cursor().top()),
+                            );
+                        }
+                        ui.add_space(900.0);
+                    });
                 offset = out.state.offset.y;
             },
         );
         assert!(picked.is_none(), "a drag must not select a segment");
-        assert_eq!(
-            offset, 0.0,
-            "the parent must not capture the child's held gesture"
-        );
+        if with_segment {
+            assert_eq!(
+                offset, 0.0,
+                "the parent must not capture the child's held gesture"
+            );
+        }
     }
+    offset
 }
