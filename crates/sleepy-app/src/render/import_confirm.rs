@@ -384,10 +384,11 @@ pub fn show_new_table_confirm_dialog(
                 ),
                 scheme.on_surface_variant,
             );
+            // 预留标题、课程数、按钮与外壳留白, 600 高的窗口里按钮也要完整可见。
             let limit = crate::render::scroll_limit::scroll_area_height_limit(
                 360.0,
                 ctx.content_rect().height(),
-                220.0,
+                264.0,
             );
             egui::ScrollArea::vertical()
                 .id_salt("p05_confirm_body")
