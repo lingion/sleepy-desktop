@@ -1998,7 +1998,7 @@ fn paint_format_help_body(
     let array_locale = crate::render::strings::ui_locale_tag(locale);
     let specs = resolve_array(format.spec_array_key(), array_locale).unwrap_or_default();
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = FORMAT_HELP_BULLET_GAP;
+        ui.spacing_mut().item_spacing.y = FORMAT_HELP_ITEM_GAP;
         for item in &specs {
             paint_help_bullet(ui, item, scheme);
         }
@@ -2103,11 +2103,7 @@ fn paint_ai_prompt_block(
                         prompt_text,
                         monospace_format(
                             text_format(TypeToken::LabelSmall).font_id.size,
-                            if glass {
-                                scheme.on_primary_container
-                            } else {
-                                scheme.on_surface
-                            },
+                            scheme.on_primary_container,
                         ),
                     );
                     ui.add(egui::Label::new(job).wrap());
