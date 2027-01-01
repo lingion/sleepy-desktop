@@ -788,7 +788,7 @@ fn p07_glass_foreground_alpha_follows_lift_and_recovers_after_pointer_release() 
     assert_eq!(glass_control_content_alpha(0.8, 1.0), 0.8);
     let ctx = Context::default();
     let pos = egui::pos2(30.0, 30.0);
-    let mut frame = |time, events| {
+    let frame = |time, events| {
         let mut alpha = 0.0;
         let mut out = ctx.run_ui(
             RawInput {
