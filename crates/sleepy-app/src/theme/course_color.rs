@@ -730,13 +730,25 @@ fn parse_hex_hue(hex: Option<&str>) -> f32 {
 
 /// CourseColorDao 对位 trait (data/dao/CourseColorDao.kt)。
 /// 安卓 suspend + Room 事务; 桌面纯逻辑层以同步 trait 注入, IO 实现归 db/wiring 批。
-/// getHueMap 返回保序键值对(Room Map 查询序), 失败语义由实现方以 panic/Result 上层承接。
+/// getHueMap 返回保序键值对(Room Map 查询序)，读取失败时回空。
+/// try_get_hue_map 保留失败信息，供快照回落与写侧跳过补色使用。
 pub trait CourseColorDao {
     fn upsert_all(&mut self, rows: &[CourseColor]);
     fn upsert(&mut self, row: CourseColor);
     fn get_hue_map(&mut self, table_key: &str) -> Vec<(String, f32)>;
+    fn try_get_hue_map(&mut self, table_key: &str) -> Result<Vec<(String, f32)>, String> {
+        Ok(self.get_hue_map(table_key))
+    }
     fn get_hue(&mut self, table_key: &str, group_id: &str) -> Option<f32>;
     fn clear(&mut self, table_key: &str);
+}
+
+/// 安卓 CourseHueStore.refresh 的整表失败回落；每次失败只记一次，不保留部分结果。
+pub(crate) fn hue_map_or_empty(result: Result<Vec<(String, f32)>, String>) -> Vec<(String, f32)> {
+    result.unwrap_or_else(|error| {
+        eprintln!("[course-color] hue read failed; using default colors: {error}");
+        Vec::new()
+    })
 }
 
 /// FakeDao 对位 (CourseColorRecalcTest.kt:21-30, 追加读计数供 CLASSIC 零读断言)。
@@ -814,7 +826,14 @@ impl WriteGlue {
             return Vec::new();
         };
         let table_key = CourseColor::GLOBAL_TABLE_KEY;
-        let persisted = dao.get_hue_map(table_key);
+        let persisted = match dao.try_get_hue_map(table_key) {
+            Ok(persisted) => persisted,
+            Err(error) => {
+                // 无法判定哪些组已有色相，禁止把空回落当作缺失数据覆盖原记录。
+                eprintln!("[course-color] hue read failed; skipping hue writes: {error}");
+                return Vec::new();
+            }
+        };
         let mut new_gids: Vec<String> = Vec::new();
         for e in entities {
             let gid = &e.group_id;
@@ -923,12 +942,12 @@ impl CourseHueStore {
         std::mem::take(&mut self.invalidate_pending)
     }
 
-    /// refresh (:82-93): CLASSIC → 空快照; 否则直读全局表。
+    /// refresh (:82-93): CLASSIC → 空快照；否则读全局表，失败也用空快照。
     pub fn refresh(&mut self, mode: i32, dao: &mut dyn CourseColorDao) {
         self.hue_map = if mode == COURSE_COLOR_MODE_CLASSIC {
             Vec::new()
         } else {
-            dao.get_hue_map(CourseColor::GLOBAL_TABLE_KEY)
+            hue_map_or_empty(dao.try_get_hue_map(CourseColor::GLOBAL_TABLE_KEY))
         };
     }
 }

@@ -411,12 +411,16 @@ pub struct AppPrefs<S: PrefsStore> {
 
 impl<S: PrefsStore> AppPrefs<S> {
     pub fn new(store: S) -> Self {
-        Self {
+        let mut prefs = Self {
             store,
             caches: MemoryCaches::default(),
             conflict_default_top: IndexMap::new(),
             bus: ChangeBus::default(),
-        }
+        };
+        // 与安卓 conflictDefaultTopFlow 一样，先装载磁盘快照再交给详情与网格。
+        // prime 只读，不广播变更，也不把缺失或损坏的内容写回原文件。
+        prefs.prime_conflict_default_top();
+        prefs
     }
 
     pub fn store(&self) -> &S {
@@ -867,8 +871,15 @@ impl<S: PrefsStore> AppPrefs<S> {
     /// 否则逐键 `optLong(k, Long.MIN_VALUE)`, 非整数项 (Bool/Null/容器/不可转 String)
     /// 或恰为 Long.MIN_VALUE 的项跳过该键, 数值字符串经 Double.parseDouble 强转保留。
     pub fn prime_conflict_default_top(&mut self) {
-        let text = self.store.get_string(KEY_CONFLICT_DEFAULT_TOP, "{}");
-        let disk = decode_conflict_default_top(&text);
+        // 恢复缓存时也容忍损坏的类型信封，避免启动时强类型 getter 抛出异常。
+        // 只读原值，不改变 PrefsStore 强类型 getter 的既有契约。
+        let disk = self
+            .store
+            .all()
+            .get(KEY_CONFLICT_DEFAULT_TOP)
+            .filter(|value| value.kind == PrefType::STRING)
+            .map(|value| decode_conflict_default_top(&value.string))
+            .unwrap_or_default();
         if self.conflict_default_top != disk {
             self.conflict_default_top = disk;
         }
