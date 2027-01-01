@@ -140,6 +140,22 @@ pub fn format_string_locale(key: &str, locale: &str, args: &[&str]) -> String {
 /// 未知键在任意 locale 原样返回(数据面课程名/表名不误伤)。
 pub fn resolve_string_locale(key: &str, locale: &str) -> String {
     let file_text = match (key, ui_locale_tag(locale)) {
+        ("desktop_export_file_exists", "en") => {
+            Some("The file already exists. Choose another file name.")
+        }
+        ("desktop_export_file_exists", "es") => {
+            Some("El archivo ya existe. Elige otro nombre de archivo.")
+        }
+        ("desktop_export_file_exists", "ja") => {
+            Some("ファイルは既に存在します。別のファイル名を選んでください。")
+        }
+        ("desktop_export_file_exists", "zh-TW") => Some("檔案已存在，請選擇其他檔案名稱。"),
+        ("desktop_export_file_exists", _) => Some("文件已存在，请选择其他文件名。"),
+        ("desktop_export_absolute_path", "en") => Some("Enter a complete file path."),
+        ("desktop_export_absolute_path", "es") => Some("Introduce una ruta de archivo completa."),
+        ("desktop_export_absolute_path", "ja") => Some("完全なファイルパスを入力してください。"),
+        ("desktop_export_absolute_path", "zh-TW") => Some("請輸入完整檔案路徑。"),
+        ("desktop_export_absolute_path", _) => Some("请输入完整文件路径。"),
         ("desktop_save_to_file", "en") => Some("Save to file"),
         ("desktop_save_to_file", "es") => Some("Guardar en archivo"),
         ("desktop_save_to_file", "ja") => Some("ファイルに保存"),

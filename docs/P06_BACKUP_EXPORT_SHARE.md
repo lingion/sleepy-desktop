@@ -40,6 +40,31 @@ tests/desktop_diagnostic_files.rs 覆盖保存后定位、重复名称、取消�
 
 当前生产入口仍调用原 save_dump_to，且 build_zip 的 netlog、console、HTML 等路径尚未接统一边界。G06-06f 的文件服务和回归已交付，生产文件定位、覆盖保护及完整 ZIP 无凭据保证仍等待上述接线，不能报告为全部完成。
 
+## G10-050 管理页导出入口
+
+安卓 MainActivity.kt 第 349 至 355 行把管理页 onExportRequested 接到 navigator.openExport。ui/screen/mine/ExportScreen.kt 第 108 至 132 行将导出选择保留为页面本地状态，第 173 至 177 行只在课表和作息表都不存在时显示空态。第 637 至 667 行的 exportAndShare 在保存成功后才使用 ACTION_SEND 交付文件。
+
+当前 wave25 基线已经修正路由：route_seam/manage_page.rs 第 32 行打开 Subpage::Export，main.rs 第 5403 行分派到 route_seam::export::paint。已有 manage_export_card_opens_export_and_back_returns_to_manage_without_writes 检查从管理卡片进入并返回管理标签。没有重复修改该路由，也没有给我的页增加入口。
+
+新增 route_seam/export_entry_tests.rs 中的 manage_export_empty_state_remains_reachable_without_a_schedule_or_period_table 和 manage_export_period_only_target_keeps_both_export_formats_reachable，分别从真实管理卡片进入空页和仅作息表场景，并验证后者两种导出格式和全局选择不变。
+
+检查导出写入时发现共用 write_export_file 使用 File::create，能够在没有替换确认时截断已有用户文件。现改为调用 desktop/file_picker.rs 的 write_new_file，同目录临时文件完成后才以不覆盖方式发布。重名保留现有内容和待保存请求，显示五语种资源提示，用户可以换名重试；该共用函数也被作息表编辑页分享面板消费。manage_export_preserves_existing_file_then_saves_to_a_new_name 从真实管理入口验证重名保护和重新保存。没有改作息表编辑页和共享渲染文件。
+
+G10-050 的管理路由在当前基线已存在，本包补强回归和写入保护。课程导出仍沿用已有保存路径界面；它不会覆盖已存在文件。原生保存接口可确认替换，但当前课程路径界面没有调用它。桌面文件保存替代安卓分享面板，属于平台差异。
+
+## 要求与实现核对
+
+| 要求 | 本包行为 | 剩余事项 |
+| --- | --- | --- |
+| 保存及打开备份选择器 | 原生保存和打开接口、异步完成状态、恢复卡入口 | 创建备份和跨页结果的 main.rs 接线 |
+| 已有文件保护 | 选择器确认后临时文件替换；普通路径只允许创建新文件 | 旧诊断生产入口改用新文件服务 |
+| 排查包不带密码、Cookie、令牌 | 统一文本边界及各来源哨兵回归 | ZIP 构建器消费、动态条目名检查和最终整包验证 |
+| 取消不是失败 | 备份及排查包接口都返回 Cancelled，不生成错误提示 | main.rs 必须保留这一结果类别 |
+| 文案走资源键 | 所有本包新增文案覆盖简体、繁体、英语、西语、日语 | 原生系统控件文案由操作系统提供 |
+| 独立提交和回归 | 三个条目分别提交，包含各自回归和交付记录 | 编译及回归执行留给线上检查 |
+
+本次改变文件操作行为，没有改页面布局。原生对话框和文件管理器不能用现有离屏金像替代实机核对，因此没有新增截图场景，没有改基线图；现有管理页与恢复行行为由交互回归覆盖。
+
 ## 验证状态
 
 没有在本机编译或运行测试，没有生成或更新基线图。测试执行和三端原生对话框实机核对留给线上检查。verify 只记录实际执行的格式和源码检查。
