@@ -13,6 +13,27 @@ fn format_hm(time: NaiveTime) -> String {
     format!("{:02}:{:02}", time.hour(), time.minute())
 }
 
+/// Java LocalTime.toString: omit zero seconds; fractions use 3, 6 or 9 digits.
+/// Kept within agenda formatting so timetable grids retain their own time format.
+fn format_agenda_time(time: NaiveTime) -> String {
+    use chrono::Timelike;
+    let mut text = format!("{:02}:{:02}", time.hour(), time.minute());
+    let nanos = time.nanosecond();
+    if time.second() != 0 || nanos != 0 {
+        text.push_str(&format!(":{:02}", time.second()));
+        if nanos != 0 {
+            if nanos.is_multiple_of(1_000_000) {
+                text.push_str(&format!(".{:03}", nanos / 1_000_000));
+            } else if nanos.is_multiple_of(1_000) {
+                text.push_str(&format!(".{:06}", nanos / 1_000));
+            } else {
+                text.push_str(&format!(".{nanos:09}"));
+            }
+        }
+    }
+    text
+}
+
 /// Kotlin Char.isWhitespace — core-5 收敛后表名 trim 消费 core 公共谓词单点
 /// (真源 = sleepy_core::format, JDK17 oracle 冻结表), 本地副本已删。
 use sleepy_core::format::kotlin_char_is_whitespace;
@@ -96,9 +117,9 @@ impl DailyAgendaItem {
         match self.first().start_time {
             Some(start) => format!(
                 "{}{}",
-                format_hm(start),
+                format_agenda_time(start),
                 self.end_time
-                    .map(|e| format!("–{}", format_hm(e)))
+                    .map(|e| format!("–{}", format_agenda_time(e)))
                     .unwrap_or_default()
             ),
             None => unknown_time.to_string(),
