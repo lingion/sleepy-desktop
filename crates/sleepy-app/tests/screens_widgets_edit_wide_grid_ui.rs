@@ -123,6 +123,19 @@ fn text_shapes(output: &mut egui::FullOutput) -> Vec<String> {
         .collect()
 }
 
+/// egui 0.38 context.rs:1686-1724 返回上个完整帧实际参与命中的控件矩形。
+/// 用文字是否落入可交互控件区分单选行和普通预览说明。
+fn label_is_interactive(ctx: &Context, output: &egui::FullOutput, label: &str) -> bool {
+    let rects = ctx.interactive_rects_last_pass();
+    output.shapes.iter().any(|shape| match &shape.shape {
+        Shape::Text(text) if text.galley.job.text == label => {
+            let center = text.pos + text.galley.size() / 2.0;
+            rects.iter().any(|rect| rect.contains(center))
+        }
+        _ => false,
+    })
+}
+
 #[test]
 fn vertical_wide_grid_has_no_shape_or_side_rows() {
     let c = ctx();
@@ -133,12 +146,18 @@ fn vertical_wide_grid_has_no_shape_or_side_rows() {
         let _ = show_edit_page(ui, &scheme, style(), &state, &sections, None);
     });
     let texts = text_shapes(&mut output);
-    assert!(
-        !texts
-            .iter()
-            .any(|t| t == "竖向七天，逐节推进" || t == "横向三天，逐日推进"),
-        "纵向不该出现竖/横形态单选行文案: {texts:?}"
+    // 安卓 WidgetEditWideGridSection.kt:108-123: 固定模式说明恒在预览卡内。
+    assert_eq!(
+        texts.iter().filter(|t| *t == "竖向七天，逐节推进").count(),
+        1,
+        "纵向预览应恰有一条固定模式说明: {texts:?}"
     );
+    for label in ["竖向七天，逐节推进", "横向三天，逐日推进"] {
+        assert!(
+            !label_is_interactive(&c, &output, label),
+            "纵向不该出现竖/横形态单选行: {label}"
+        );
+    }
     assert!(
         !texts
             .iter()
@@ -167,6 +186,13 @@ fn horizontal_wide_grid_click_right_emits_label_side_right() {
         let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
     });
     probe.textures_delta.clear();
+    // 正向对照保证采样器识别实际单选行, 而不是恒返回 false。
+    for label in ["星期标签放左侧", "星期标签放右侧"] {
+        assert!(
+            label_is_interactive(&c, &probe, label),
+            "应画出可交互的侧位行: {label}"
+        );
+    }
     let right_center = probe
         .shapes
         .iter()
@@ -237,22 +263,94 @@ fn no_table_shows_create_schedule_message() {
 
 #[test]
 fn ready_preview_paints_course_name() {
-    let c = ctx();
-    let scheme = light_scheme();
-    let state = edit_state(WeekGridWideMode::Vertical, WeekGridWideLabelSide::Left);
-    let sections = build_edit_sections(state.receiver_simple_name.as_deref());
-    let prefs = JsonFilePrefs::in_memory();
-    let preview = preview_with_course(&prefs, WeekGridWideMode::Vertical);
-    let mut output = c.run_ui(base_input(), |ui| {
-        let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
-    });
-    let texts = text_shapes(&mut output);
-    assert!(
-        texts.iter().any(|t| t.contains('数') && t.contains('学')),
-        "有课时预览里应能找到课程名文字: {texts:?}"
-    );
-    assert!(
-        !texts.iter().any(|t| t == "请先创建课表"),
-        "有真实预览帧时不该再显示无帧文案: {texts:?}"
-    );
+    // 安卓 WeekGridWidePreviewLoader.kt:90-97 以 300×160 绘制,
+    // WeekGridWideRenderer.kt:62-69/101-136 给本例两字标题留有一行宽度。
+    for (mode, side) in [
+        (WeekGridWideMode::Vertical, WeekGridWideLabelSide::Left),
+        (WeekGridWideMode::Horizontal, WeekGridWideLabelSide::Left),
+        (WeekGridWideMode::Horizontal, WeekGridWideLabelSide::Right),
+    ] {
+        let c = ctx();
+        let scheme = light_scheme();
+        let state = edit_state(mode, side);
+        let sections = build_edit_sections(state.receiver_simple_name.as_deref());
+        let prefs = JsonFilePrefs::in_memory();
+        let preview = preview_with_course(&prefs, mode);
+        let mut output = c.run_ui(base_input(), |ui| {
+            let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
+        });
+        let texts = text_shapes(&mut output);
+        assert!(
+            texts.iter().any(|t| t.contains('数') && t.contains('学')),
+            "{mode:?}/{side:?} 有课时预览里应能找到课程名文字: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|t| t == "请先创建课表"),
+            "有真实预览帧时不该再显示无帧文案: {texts:?}"
+        );
+        // :154-162 仅横向绘制星期标签, 标签侧位来自正在编辑的设置。
+        if mode == WeekGridWideMode::Vertical {
+            assert!(!texts.iter().any(|t| t == "周一"), "纵向宽网格没有星期表头");
+        } else {
+            let text_x = |label: &str| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        Shape::Text(text) if text.galley.job.text == label => Some(text.pos.x),
+                        _ => None,
+                    })
+                    .expect(label)
+            };
+            let header_x = text_x("周一");
+            let course_x = text_x("数学");
+            match side {
+                WeekGridWideLabelSide::Left => assert!(header_x < course_x),
+                WeekGridWideLabelSide::Right => assert!(header_x > course_x),
+            }
+        }
+    }
+}
+
+#[test]
+fn ready_preview_keeps_appearance_background_alpha() {
+    // 安卓 WeekGridWideRenderer.kt:144-149: 背景直接使用外观派生的 ARGB。
+    // TodayWidgetAppearance.kt:12: (255 * opacity + 50) / 100。
+    for (opacity, expected_alpha) in [(37, 94), (100, 255)] {
+        let c = ctx();
+        let scheme = light_scheme();
+        let mut state = edit_state(WeekGridWideMode::Vertical, WeekGridWideLabelSide::Left);
+        state.appearance.opacity = opacity;
+        let sections = build_edit_sections(state.receiver_simple_name.as_deref());
+        let prefs = JsonFilePrefs::in_memory();
+        let mut preview = preview_with_course(&prefs, WeekGridWideMode::Vertical);
+        preview.week.appearance = Some(state.appearance.clone());
+        let mut output = c.run_ui(base_input(), |ui| {
+            let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
+        });
+        output.textures_delta.clear();
+        let backgrounds: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Rect(rect)
+                    if rect.rect.width() > 300.0
+                        && (rect.rect.aspect_ratio() - 300.0 / 160.0).abs() < 0.001 =>
+                {
+                    Some(rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            backgrounds.len(),
+            1,
+            "必须画出唯一的 300:160 宽网格预览背景"
+        );
+        assert_eq!(
+            i32::from(backgrounds[0].fill.to_srgba_unmultiplied()[3]),
+            expected_alpha,
+            "宽网格预览必须保留正在编辑的背景透明度"
+        );
+    }
 }
