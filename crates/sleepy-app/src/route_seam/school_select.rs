@@ -13,6 +13,8 @@ pub(crate) fn paint(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     settings_style: SettingsStyle,
+    ui_style: sleepy_app::shell::nav::UiStyle,
+    dark: bool,
 ) {
     if app.school_select_state.is_none() {
         app.school_select_state = Some(SchoolSelectState::new());
@@ -60,5 +62,5 @@ pub(crate) fn paint(
     // catalogNotice 弹窗是本页(选校页)之上的覆盖层, 未通过准入时停在
     // 本页原地, 所以绘制点也落在本页(对位 :1325 `catalogNotice?.let` 与
     // `SelectSchool` 同一个 Compose 作用域下)。
-    app.paint_jw_catalog_notice(ui, scheme);
+    app.paint_jw_catalog_notice(ui, scheme, ui_style, dark);
 }

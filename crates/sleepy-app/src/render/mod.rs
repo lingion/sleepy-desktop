@@ -6,6 +6,7 @@ pub mod choice_menu;
 pub mod conflict_paint;
 pub mod conflict_picker;
 pub mod date_time_pickers;
+pub mod dialog_shell;
 pub mod easing;
 pub mod edit_paint;
 pub mod expandable_card;

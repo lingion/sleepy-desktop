@@ -10,32 +10,29 @@
 //! - 取消键: 固定可用, 产出 `Cancelled`; 点弹框外部与取消同一落点
 //!   (与 `jw_shsmu_start_date.rs`/`jw_catalog_notice.rs` 同一写法)。
 //!
-//! 遮罩/圆角/按钮样式照搬 `render::jw_shsmu_start_date`(同一套
-//! `Area`+`Frame`+两键骨架), 不复用 `import::dialog_action_buttons`——
-//! 该函数没有禁用态入口, 这里确认键的禁用态改走本地按钮绘制,
-//! 用 `Button::sense(Sense::hover())` 只让它在可点时接收点击(不用
-//! `add_enabled_ui`, 那会在本已调淡的禁用色上再乘一层
+//! dialog-glass-shell 批: 外壳改接 `render::dialog_shell::dialog_shell`,
+//! 不再自画 `Area`+`Frame`——原先"遮罩/圆角/按钮样式照搬
+//! `render::jw_shsmu_start_date`"的说法随之作废, 两者现在共用同一个
+//! 外壳函数。按钮区仍不复用 `import::dialog_action_buttons`(该函数没有
+//! 禁用态入口), 本文件保留 `confirm_action_buttons`/`block_button` 自行
+//! 绘制确认键禁用态, 用 `Button::sense(Sense::hover())` 只让它在可点时
+//! 接收点击(不用 `add_enabled_ui`, 那会在本已调淡的禁用色上再乘一层
 //! `multiply_opacity`, 对位的安卓 `enabled = false` 只有一层禁用色)。
 //!
-//! 本批只新增组件, 不接入调用方(`host`/`main.rs` 尚未接住这个弹框)。
+//! 本批只新增/改造组件本身, 不新接入调用方(`main.rs` 尚未接住这个
+//! 弹框, 与改造前状态一致)。
 
-use egui::{Align2, Area, Color32, Frame, Margin, Sense};
+use egui::{Color32, Sense};
 
+use crate::render::dialog_shell::{dialog_body_label, dialog_shell};
 use crate::render::strings::resolve_string_locale;
 use crate::render::theme::with_alpha;
+use crate::shell::nav::UiStyle;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{text_format, TypeToken};
 use sleepy_jw::pipeline::update::CourseUpdateDiff;
 
-const DIALOG_MIN_WIDTH_DP: f32 = 280.0;
-const DIALOG_MAX_WIDTH_DP: f32 = 560.0;
-const DIALOG_PADDING_DP: f32 = 24.0;
-const DIALOG_TITLE_BOTTOM_DP: f32 = 16.0;
-/// 正文(含「没有变化」追加行)与按钮行之间的间距, 对位安卓 AlertDialog
-/// 正文接按钮的 24dp(与 `jw_shsmu_start_date.rs` 的 `DIALOG_BUTTON_TOP_DP`
-/// 同值同口径)。
-const DIALOG_BUTTON_TOP_DP: f32 = 24.0;
 /// 正文与「没有变化」追加行之间的间距, 对位安卓 `Column(spacedBy(8.dp))`
 /// 包住 summary 文本与追加行(:782-786)。
 const DIALOG_NO_CHANGES_GAP_DP: f32 = 8.0;
@@ -65,13 +62,6 @@ pub enum JwUpdateConfirmAction {
     Confirmed,
     /// 「取消」或点弹框外部(对位 `dismissButton`/`onDismissRequest`)。
     Cancelled,
-}
-
-fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
-    let mut format = text_format(token);
-    format.color = color;
-    let job = egui::text::LayoutJob::single_section(text.to_string(), format);
-    ui.add(egui::Label::new(job));
 }
 
 /// java String.format 位置占位填充(%1$d/%2$d/%3$d), 与
@@ -181,10 +171,15 @@ fn confirm_action_buttons(
 
 /// 绘制 + 动作消费。`diff` 取三个数量(`added.len()`/`changed.len()`/
 /// `removed.len()`), `is_applying` 为真时确认键禁用(对位 :789
-/// `enabled = !isApplying && hasChanges`)。
+/// `enabled = !isApplying && hasChanges`)。`ui_style`/`dark` 对位安卓
+/// `LocalUiStyle.current`/`LocalDarkTheme.current`, 只决定外壳几何与
+/// 挡板深浅。
 pub fn show_jw_update_confirm(
     ctx: &egui::Context,
     scheme: &WakeUpColorScheme,
+    ui_style: UiStyle,
+    dark: bool,
+    glass_tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
     diff: &CourseUpdateDiff,
     is_applying: bool,
     locale: &str,
@@ -196,56 +191,40 @@ pub fn show_jw_update_confirm(
     let confirm_enabled = !is_applying && has_changes;
 
     let mut action = JwUpdateConfirmAction::None;
-    let dialog_width = ctx
-        .viewport_rect()
-        .width()
-        .clamp(DIALOG_MIN_WIDTH_DP, DIALOG_MAX_WIDTH_DP);
-    let content_width = dialog_width - 2.0 * DIALOG_PADDING_DP;
-    let area_response = Area::new(egui::Id::unique("jw_update_confirm"))
-        .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-        .show(ctx, |ui| {
-            Frame::new()
-                .fill(scheme.surface_container_high)
-                .corner_radius(corner_radius(ShapeToken::ExtraLarge))
-                .inner_margin(Margin::same(DIALOG_PADDING_DP as i8))
-                .show(ui, |ui| {
-                    ui.set_width(content_width);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let title = resolve_string_locale("update_from_jw_title", locale);
-                    styled_label(ui, &title, TypeToken::HeadlineSmall, scheme.on_surface);
-                    ui.add_space(DIALOG_TITLE_BOTTOM_DP);
-                    let summary_template = resolve_string_locale("update_from_jw_summary", locale);
-                    let summary = format_summary(&summary_template, added, changed, removed);
-                    styled_label(
-                        ui,
-                        &summary,
-                        TypeToken::BodyMedium,
-                        scheme.on_surface_variant,
-                    );
-                    if !has_changes {
-                        ui.add_space(DIALOG_NO_CHANGES_GAP_DP);
-                        let no_changes = resolve_string_locale("update_from_jw_no_changes", locale);
-                        styled_label(
-                            ui,
-                            &no_changes,
-                            TypeToken::BodyMedium,
-                            scheme.on_surface_variant,
-                        );
-                    }
-                    ui.add_space(DIALOG_BUTTON_TOP_DP);
-                    let cancel = resolve_string_locale("update_cancel", locale);
-                    let confirm = resolve_string_locale("update_from_jw_confirm", locale);
-                    action = confirm_action_buttons(
-                        ui,
-                        scheme,
-                        &cancel,
-                        &confirm,
-                        confirm_enabled,
-                        content_width,
-                    );
-                });
-        });
-    if action == JwUpdateConfirmAction::None && area_response.response.clicked_elsewhere() {
+    let title = resolve_string_locale("update_from_jw_title", locale);
+    let summary_template = resolve_string_locale("update_from_jw_summary", locale);
+    let summary = format_summary(&summary_template, added, changed, removed);
+    let no_changes = resolve_string_locale("update_from_jw_no_changes", locale);
+    let cancel = resolve_string_locale("update_cancel", locale);
+    let confirm = resolve_string_locale("update_from_jw_confirm", locale);
+
+    let panel_response = dialog_shell(
+        ctx,
+        scheme,
+        ui_style,
+        dark,
+        glass_tier,
+        "jw_update_confirm",
+        &title,
+        |ui, _content_width| {
+            dialog_body_label(ui, ui_style, &summary, scheme.on_surface_variant);
+            if !has_changes {
+                ui.add_space(DIALOG_NO_CHANGES_GAP_DP);
+                dialog_body_label(ui, ui_style, &no_changes, scheme.on_surface_variant);
+            }
+        },
+        |ui, content_width| {
+            action = confirm_action_buttons(
+                ui,
+                scheme,
+                &cancel,
+                &confirm,
+                confirm_enabled,
+                content_width,
+            );
+        },
+    );
+    if action == JwUpdateConfirmAction::None && panel_response.clicked_elsewhere() {
         action = JwUpdateConfirmAction::Cancelled;
     }
     action
@@ -345,11 +324,29 @@ mod tests {
         is_applying: bool,
     ) -> egui::FullOutput {
         let mut primed = ctx.run_ui(base_input(), |ui| {
-            let _ = show_jw_update_confirm(ui.ctx(), &scheme(), diff, is_applying, "zh-CN");
+            let _ = show_jw_update_confirm(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::Classic,
+                false,
+                None,
+                diff,
+                is_applying,
+                "zh-CN",
+            );
         });
         primed.textures_delta.clear();
         let mut frame1 = ctx.run_ui(base_input(), |ui| {
-            let _ = show_jw_update_confirm(ui.ctx(), &scheme(), diff, is_applying, "zh-CN");
+            let _ = show_jw_update_confirm(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::Classic,
+                false,
+                None,
+                diff,
+                is_applying,
+                "zh-CN",
+            );
         });
         frame1.textures_delta.clear();
         frame1
@@ -365,7 +362,16 @@ mod tests {
 
         let mut action = JwUpdateConfirmAction::None;
         let mut frame2 = ctx.run_ui(click_at(confirm_center), |ui| {
-            action = show_jw_update_confirm(ui.ctx(), &scheme(), &diff, false, "zh-CN");
+            action = show_jw_update_confirm(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::Classic,
+                false,
+                None,
+                &diff,
+                false,
+                "zh-CN",
+            );
         });
         frame2.textures_delta.clear();
         assert_eq!(action, JwUpdateConfirmAction::Confirmed);
@@ -383,7 +389,16 @@ mod tests {
 
         let mut action = JwUpdateConfirmAction::None;
         let mut frame2 = ctx.run_ui(click_at(confirm_center), |ui| {
-            action = show_jw_update_confirm(ui.ctx(), &scheme(), &diff, false, "zh-CN");
+            action = show_jw_update_confirm(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::Classic,
+                false,
+                None,
+                &diff,
+                false,
+                "zh-CN",
+            );
         });
         frame2.textures_delta.clear();
         assert_eq!(action, JwUpdateConfirmAction::None);
@@ -398,7 +413,16 @@ mod tests {
 
         let mut action = JwUpdateConfirmAction::None;
         let mut frame2 = ctx.run_ui(click_at(confirm_center), |ui| {
-            action = show_jw_update_confirm(ui.ctx(), &scheme(), &diff, true, "zh-CN");
+            action = show_jw_update_confirm(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::Classic,
+                false,
+                None,
+                &diff,
+                true,
+                "zh-CN",
+            );
         });
         frame2.textures_delta.clear();
         assert_eq!(action, JwUpdateConfirmAction::None);
@@ -413,15 +437,25 @@ mod tests {
 
         let mut action = JwUpdateConfirmAction::None;
         let mut frame2 = ctx.run_ui(click_at(cancel_center), |ui| {
-            action = show_jw_update_confirm(ui.ctx(), &scheme(), &diff, false, "zh-CN");
+            action = show_jw_update_confirm(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::Classic,
+                false,
+                None,
+                &diff,
+                false,
+                "zh-CN",
+            );
         });
         frame2.textures_delta.clear();
         assert_eq!(action, JwUpdateConfirmAction::Cancelled);
     }
 
     /// 对位安卓 `onDismissRequest = { reply(null) }`——点弹框外部等同
-    /// 「取消」。视口 600x400, 弹框宽度被 `DIALOG_MAX_WIDTH_DP`(560) 夹到
-    /// 上限并居中, 左边界约在 x=20, 点击视口左上角必然落在外部。
+    /// 「取消」。视口 600x400, 弹框宽度被 `dialog_shell` 内部
+    /// `CLASSIC_MAX_WIDTH_DP`(560)夹到上限并居中, 左边界约在 x=20, 点击
+    /// 视口左上角必然落在外部。
     #[test]
     fn click_outside_produces_cancelled_action() {
         let ctx = app_ctx();
@@ -430,7 +464,16 @@ mod tests {
 
         let mut action = JwUpdateConfirmAction::None;
         let mut frame2 = ctx.run_ui(click_at(egui::pos2(5.0, 5.0)), |ui| {
-            action = show_jw_update_confirm(ui.ctx(), &scheme(), &diff, false, "zh-CN");
+            action = show_jw_update_confirm(
+                ui.ctx(),
+                &scheme(),
+                UiStyle::Classic,
+                false,
+                None,
+                &diff,
+                false,
+                "zh-CN",
+            );
         });
         frame2.textures_delta.clear();
         assert_eq!(action, JwUpdateConfirmAction::Cancelled);

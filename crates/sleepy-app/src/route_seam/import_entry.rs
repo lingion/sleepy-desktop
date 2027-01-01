@@ -9,6 +9,8 @@ pub(crate) fn paint_import_entry(
     app: &mut ShellApp,
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    ui_style: sleepy_app::shell::nav::UiStyle,
+    dark: bool,
 ) {
     // P2-4 (c): 帧首推进排查包作业; 多 pass 帧只在首 pass 推进, 防同帧
     // 连跳两相导致宣布帧不上屏。
@@ -118,7 +120,7 @@ pub(crate) fn paint_import_entry(
         app.show_import_message(resolve_string("import_ai_copied"));
     }
     // u11r: 预览三路弹窗 + 勾选界面(基线 :598-764 分支序)。
-    app.paint_import_dialogs(ui, scheme);
+    app.paint_import_dialogs(ui, scheme, ui_style, dark);
     // P2-4 (a): Activity 级错误弹窗(JwImportActivity.kt:1476-1557), 组合序
     // 在各弹窗之后(:1476 位于报告弹窗之后), 仅教务 Activity 路挂载。
     if app.import_from_jw_activity {
