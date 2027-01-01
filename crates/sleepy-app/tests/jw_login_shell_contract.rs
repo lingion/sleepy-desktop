@@ -43,7 +43,7 @@ fn page_finished_desktop_injects_viewport_twice_with_300ms() {
 }
 
 #[test]
-fn page_started_or_mobile_or_empty_url_tracks_only() {
+fn page_started_or_mobile_tracks_only() {
     assert_eq!(
         page_load_action(false, "https://x.edu/", true),
         PageLoadAction::TrackUrlOnly
@@ -52,10 +52,20 @@ fn page_started_or_mobile_or_empty_url_tracks_only() {
         page_load_action(true, "https://x.edu/", false),
         PageLoadAction::TrackUrlOnly
     );
+}
+
+#[test]
+fn page_finished_non_null_empty_url_injects_viewport_twice() {
     assert_eq!(
         page_load_action(true, "", true),
-        PageLoadAction::TrackUrlOnly
+        PageLoadAction::InjectViewportTwice {
+            js: DESKTOP_VIEWPORT_JS,
+            reinject_delay: Duration::from_millis(300),
+        }
     );
+    assert!(!sleepy_app::jw_login::config::should_inject_viewport(
+        true, None
+    ));
 }
 
 /// UA 切换 = 销毁重建 (recreate_key 递增), URL 与登录态 (WebContext) 保留 —
