@@ -7728,10 +7728,22 @@ impl ShellApp {
         }
     }
 
+    /// 解析结果没有课表名时的默认名。JwImportActivity.kt:1204-1206 用
+    /// jw_import_title 代入学校名; 文件入口与缺学校时用 default_table_name。
+    fn import_default_table_name(&self) -> String {
+        match self.import_school.as_ref() {
+            Some(school) if self.import_from_jw_activity => {
+                resolve_string("jw_import_title").replacen("%1$s", &school.name, 1)
+            }
+            _ => resolve_string("default_table_name"),
+        }
+    }
+
     /// commitPreview(:190-201): 四字段预填 + preview 就位。
     /// startDate.ifBlank 今天(AppClock 对位 data_now); tableName.ifBlank
-    /// default_table_name; timeJson=mergeMostComplete("", parse, required);
-    /// bind 重置 null; rows/error 随 timeJson 重建。
+    /// 教务来源用 jw_import_title 代入学校名, 其余用 default_table_name;
+    /// timeJson=mergeMostComplete("", parse, required);
+    /// bind 教务来源为 -1, 其余为 null; rows/error 随 timeJson 重建。
     fn commit_preview(&mut self, preview: sleepy_jw::pipeline::preview::ImportPreview) {
         let parsed = &preview.parse_result;
         self.confirmed_start_date = if sleepy_core::format::kotlin_is_blank(&parsed.start_date) {
@@ -7740,7 +7752,7 @@ impl ShellApp {
             parsed.start_date.clone()
         };
         self.confirmed_table_name = if sleepy_core::format::kotlin_is_blank(&parsed.table_name) {
-            resolve_string("default_table_name")
+            self.import_default_table_name()
         } else {
             parsed.table_name.clone()
         };
@@ -7754,7 +7766,8 @@ impl ShellApp {
             &parsed.time_json,
             sleepy_jw::pipeline::import_policy::required_nodes_for_import(parsed),
         );
-        self.confirmed_bind_period_id = None;
+        // 教务来源默认选"按本次作息新建"(-1); 文件来源默认课表内置(None)。
+        self.confirmed_bind_period_id = self.import_from_jw_activity.then_some(-1);
         self.confirm_rows =
             sleepy_core::time_table::parse_time_slot_rows(&self.confirmed_time_json);
         self.confirm_slot_editor =
@@ -16722,7 +16735,11 @@ mod host_import_preview_wiring {
         app.run_import_parse(&NoNet);
         app.confirmed_start_date = "2026-09-21".to_owned();
         app.confirmed_weeks_text = "16".to_owned();
-        app.confirmed_bind_period_id = Some(-1);
+        assert_eq!(
+            Some(-1),
+            app.confirmed_bind_period_id,
+            "教务来源默认新建作息表"
+        );
         app.handle_new_table_confirm();
         assert_eq!(None, app.confirm_error);
         let tables = app.repo.get_all_tables();
@@ -16730,6 +16747,29 @@ mod host_import_preview_wiring {
         assert!(
             tables[0].period_table_id.is_some_and(|id| id > 0),
             "课表应绑定新建的作息表编号"
+        );
+    }
+
+    /// 教务解析没给课表名时, 默认名为 jw_import_title 代入学校名; 缺学校时回落默认名。
+    #[test]
+    fn jw_import_blank_table_name_defaults_to_school_title() {
+        let mut app = import_app();
+        app.push_import_entry(false);
+        app.import_from_jw_activity = true;
+        app.import_text = NEW_TABLE_JSON.to_owned();
+        app.run_import_parse(&NoNet);
+        let mut preview = app.import_preview.clone().expect("教务解析须已装配预览");
+        preview.parse_result.table_name.clear();
+        app.commit_preview(preview.clone());
+        assert_eq!(
+            resolve_string("default_table_name"),
+            app.confirmed_table_name
+        );
+        app.import_school = Some(sleepy_jw::catalog::School::new("C", "测试大学", "", None));
+        app.commit_preview(preview);
+        assert_eq!(
+            resolve_string("jw_import_title").replacen("%1$s", "测试大学", 1),
+            app.confirmed_table_name
         );
     }
 
