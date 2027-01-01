@@ -440,7 +440,7 @@ mod tests {
             for hint in ["jw_nav_hint", "jw_nav_hint_thu", "jw_nav_hint_kingo_new"] {
                 let ctx = app_ctx();
                 let mut chrome = Default::default();
-                let output = ctx.run_ui(base_input(), |ui| {
+                let mut output = ctx.run_ui(base_input(), |ui| {
                     let _ = paint_jw_import_capture_bar_interactive(
                         ui,
                         &scheme(),
@@ -450,6 +450,7 @@ mod tests {
                         &mut chrome,
                     );
                 });
+                output.textures_delta.clear();
                 for key in [
                     "jw_after_login",
                     hint,

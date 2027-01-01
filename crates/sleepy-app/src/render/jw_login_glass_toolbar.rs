@@ -1118,7 +1118,7 @@ mod tests {
         let mut draft = String::new();
         let mut state = idle_state(&mut draft);
         let mut action = JwLoginToolbarAction::None;
-        let _ = ctx.run_ui(
+        let mut out = ctx.run_ui(
             RawInput {
                 time: Some(time),
                 events,
@@ -1137,6 +1137,7 @@ mod tests {
                 );
             },
         );
+        out.textures_delta.clear();
         action
     }
 

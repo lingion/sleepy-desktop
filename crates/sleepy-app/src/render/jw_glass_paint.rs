@@ -1273,7 +1273,7 @@ mod tests {
             Color32::from_white_alpha((0.65_f32 * 255.0).round() as u8),
         );
         let ctx = app_ctx();
-        let _ = ctx.run_ui(base_input(), |ui| {
+        let mut out = ctx.run_ui(base_input(), |ui| {
             let galley = ui.painter().layout_no_wrap(
                 "Shadow".into(),
                 egui::FontId::proportional(14.0),
@@ -1285,6 +1285,7 @@ mod tests {
                 floating_shadow_key(&lifted, Color32::WHITE),
             );
         });
+        out.textures_delta.clear();
     }
 
     fn capture_frame(
@@ -1308,7 +1309,7 @@ mod tests {
             events,
             ..base_input()
         };
-        let output = ctx.run_ui(input, |ui| {
+        let mut output = ctx.run_ui(input, |ui| {
             chrome.viewport = Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 240.0));
             result = Some(paint_jw_glass_capture_bar_interactive(
                 ui,
@@ -1321,6 +1322,7 @@ mod tests {
                 chrome,
             ));
         });
+        output.textures_delta.clear();
         let (action, rects) = result.unwrap();
         (output, action, rects)
     }
@@ -1521,7 +1523,7 @@ mod tests {
         let navigation =
             "Navigate to the timetable and select the current semester before importing. "
                 .repeat(5);
-        let _ = ctx.run_ui(base_input(), |ui| {
+        let mut out = ctx.run_ui(base_input(), |ui| {
             let content = capture_content(ui, &scheme, "en", true, Some(&navigation), 600.0, 1.0);
             assert!(content.hints[1].rows.len() > 1);
             let rect =
@@ -1557,6 +1559,7 @@ mod tests {
             let text_height: f32 = content.hints.iter().map(|galley| galley.size().y).sum();
             assert!((base.hint_card.height() - text_height - 24.0).abs() < 0.001);
         });
+        out.textures_delta.clear();
     }
 
     #[test]
