@@ -1341,26 +1341,53 @@ fn to_har_headers(map: Option<&AndroidValue>) -> AndroidValue {
     }
 }
 
-/// harQueryString(:404-415): Uri.parse(url).query 语义 = '#' 前 '?' 后段;
-/// '&' 切分, '=' limit 2, name/value orEmpty。
-fn har_query_string(url: &str) -> AndroidValue {
+/// 先保留编码分隔符的归属，再对每个名字和值作一次 URI 百分号解码。
+/// 与 Android Uri.query 同样保留 '+'；区别是安卓整段解码会把 %26 重新拆开。
+pub fn har_query_pairs(url: &str) -> Vec<(String, String)> {
     let before_fragment = url.split('#').next().unwrap_or("");
     let query = before_fragment
         .split_once('?')
         .map(|(_, q)| q)
         .unwrap_or("");
     if sleepy_core::format::kotlin_is_blank(query) {
-        return AndroidValue::Array(Vec::new());
+        return Vec::new();
     }
+    query
+        .split('&')
+        .map(|item| {
+            let mut parts = item.splitn(2, '=');
+            let name = parts.next().unwrap_or("");
+            let value = parts.next().unwrap_or("");
+            (uri_percent_decode(name), uri_percent_decode(value))
+        })
+        .collect()
+}
+
+fn uri_percent_decode(raw: &str) -> String {
+    let mut out = Vec::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn har_query_string(url: &str) -> AndroidValue {
     AndroidValue::Array(
-        query
-            .split('&')
-            .map(|item| {
-                let mut parts = item.splitn(2, '=');
-                let name = parts.next().unwrap_or("");
-                let value = parts.next().unwrap_or("");
-                jobj(vec![("name", jstr(name)), ("value", jstr(value))])
-            })
+        har_query_pairs(url)
+            .into_iter()
+            .map(|(name, value)| jobj(vec![("name", jstr(&name)), ("value", jstr(&value))]))
             .collect(),
     )
 }
