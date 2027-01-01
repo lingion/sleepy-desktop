@@ -255,7 +255,10 @@ impl ImportConfirmationState {
         options
     }
 
-    /// 确认后取出供现有落库管线消费的完整快照。日期课程须先由宿主重算到 content.preview。
+    /// 确认后取出完整快照。日期课程须先由宿主重算到 content.preview。
+    /// 绑定保留界面语义：None 为内置、-1 为新建、正数为已有作息。
+    /// 接线须等待 P01 数据入口支持这三态；当前 apply_new_table_import 将
+    /// 所有 Some 都按已有绑定处理，不能直接把 -1 交给该旧入口。
     pub fn confirmed_import(
         &mut self,
         content: &ImportConfirmationContent<'_>,
