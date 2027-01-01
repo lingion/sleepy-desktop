@@ -95,7 +95,8 @@ pub fn scrim_alpha_for(sdk_int: i32) -> f32 {
     }
 }
 
-/// floatBlurRadiusDp: 浮起且未拖拽 → 20dp, 其余 0。
+/// floatBlurRadiusDp: 宿主页浮起且未拖拽时网格内容层为 20dp, 其余 0。
+/// 目前仅有纯判据, 绘制层未接真实模糊, 见 docs/float-card-rest.md。
 pub fn float_blur_radius_dp(active: bool, dragging: bool) -> f32 {
     if active && !dragging {
         20.0

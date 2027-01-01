@@ -145,11 +145,10 @@ impl FloatReturnHost {
 /// 桌面无 Android SDK 版本概念, 取 scrim_alpha_for(31) 固定走 API 31+ 分支
 /// (0.12, 现代基线, CI 标定清单)。
 ///
-/// 基线高斯模糊(`gridFloatBlur`, 20dp, 经 graphicsLayer.renderEffect 糊网格内容
-/// 层)不随遮罩一并移植: egui/epaint 的 Painter 是即时模式矩形/文字图元管线,
-/// 没有 Compose graphicsLayer 那样的"内容层后处理/渲染效果"通道, 无法对已画
-/// 内容做事后高斯模糊。记为平台限制, 遵循"桌面不做比安卓多的行为", 以上面的
-/// 半透明遮罩近似代替模糊观感, 不新增与基线无关的模糊实现。
+/// 此处只绘制遮罩。安卓另外对宿主页的网格内容层应用 20dp 真模糊,
+/// 浮卡、菜单、遮罩均不进入该纹理。egui Painter 没有内容层过滤入口;
+/// sleepy-glass 已有高斯核和 haze 图谱 pass, 但尚无网格内容层的捕获与
+/// 中性合成执行器。该项仍未实现, 能力核对见 docs/float-card-rest.md。
 pub fn paint_float_scrim(
     painter: &egui::Painter,
     grid_rect: egui::Rect,
