@@ -14,7 +14,8 @@
 //! platter 左上, 采样像素与基线 paneOrigin=sourceOriginPx 路径逐像素一致。
 
 use sleepy_app::glass_host::dock_frame::{
-    execute_dock_steps, glyph_capture_shapes, plan_dock_capture_ids, DockCommand, DockGlyph,
+    execute_dock_steps, glyph_capture_shapes, paint_dock_frame, pane_for_target,
+    plan_dock_capture_ids, DockCommand, DockGlyph,
 };
 use sleepy_app::glass_host::plan::{plan_frame, CaptureRole, DrawTarget, PlanError, Step};
 use sleepy_app::render::nav::{
@@ -587,15 +588,15 @@ fn android_resting_platter_paint_gates_and_fades() {
     let paint = resting_platter_paint(&input).expect("lift<1 必画沉底");
     let (_, layout) = dock_content_geometry(756.0, 2.0, 4);
     let r = dock::lens_rect(1.0, 0.0, layout.pitch, layout.lens, 54.0, 0.25, None);
-    let left = (layout.inset + r.left) * 2.0;
-    let top = r.top * 2.0;
-    assert_eq!(paint.rect.min.x, 21.0 + BAR_PADDING * 2.0 + left);
+    let left = layout.inset + r.left;
+    let top = r.top;
+    assert_eq!(paint.rect.min.x, 21.0 + BAR_PADDING + left);
     assert_eq!(
         paint.rect.min.y,
-        706.0 + DOCK_SHADOW_ROOM_DP * 2.0 + BAR_PADDING * 2.0 + top
+        706.0 + DOCK_SHADOW_ROOM_DP + BAR_PADDING + top
     );
-    assert_eq!(paint.rect.width(), r.width() * 2.0);
-    assert_eq!(paint.radius, r.height() * 2.0 / 2.0);
+    assert_eq!(paint.rect.width(), r.width());
+    assert_eq!(paint.radius, r.height() / 2.0);
     let base = light_scheme().secondary_container;
     // Color32 预乘存储; Compose copy(alpha) 对位直 alpha 通道比较。
     let straight = paint.color.to_srgba_unmultiplied();
@@ -916,4 +917,82 @@ fn android_prepare_pass_mapping_fallback_semantics() {
         blur_frame.specs[blur_idx.unwrap()].kind(),
         DockLayerKind::Platter
     );
+}
+
+fn frame_origins(spec: &DockPaneSpec) -> ([f32; 4], [f32; 4]) {
+    match spec {
+        DockPaneSpec::Platter { uniforms, fallback }
+        | DockPaneSpec::Lens { uniforms, fallback }
+        | DockPaneSpec::LensContent { uniforms, fallback } => (uniforms.u_frame, fallback.frame),
+    }
+}
+
+#[test]
+fn screen_passes_subtract_carrier_origin() {
+    let input = sample_input();
+    let frame = assemble_dock_frame(&input);
+    let origin = input.carrier_rect.min;
+    for spec in &frame.specs {
+        let (before_uniform, before_fallback) = frame_origins(spec);
+        let (uniform, fallback) = frame_origins(&pane_for_target(spec, DrawTarget::Screen, origin));
+        assert!((before_uniform[0] - uniform[0] - 21.0).abs() < 1e-4);
+        assert!((before_uniform[1] - uniform[1] - 706.0).abs() < 1e-4);
+        assert_eq!(uniform[2], before_uniform[2]);
+        assert_eq!(uniform[3], before_uniform[3]);
+        assert!((before_fallback[0] - fallback[0] - 21.0).abs() < 1e-4);
+        assert!((before_fallback[1] - fallback[1] - 706.0).abs() < 1e-4);
+        assert_eq!(fallback[2], before_fallback[2]);
+        assert_eq!(fallback[3], before_fallback[3]);
+        let (captured_uniform, captured_fallback) = frame_origins(&pane_for_target(
+            spec,
+            DrawTarget::Capture(DOCK_PLATTER_ID),
+            origin,
+        ));
+        assert_eq!(captured_uniform, before_uniform);
+        assert_eq!(captured_fallback, before_fallback);
+    }
+}
+
+#[test]
+fn platter_paints_below_glyphs_and_lens_above() {
+    for lift in [0.0f32, 1.0] {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut input = sample_input();
+            input.lift = lift;
+            let frame = assemble_dock_frame(&input);
+            let platter_slot = ui.painter().add(egui::Shape::Noop);
+            ui.painter().text(
+                egui::pos2(0.0, 0.0),
+                egui::Align2::LEFT_TOP,
+                "glyph",
+                egui::FontId::proportional(12.0),
+                egui::Color32::BLACK,
+            );
+            paint_dock_frame(
+                ui.painter(),
+                platter_slot,
+                input,
+                frame,
+                Vec::new(),
+                Vec::new(),
+            );
+        });
+        output.textures_delta.clear();
+        let text_index = output
+            .shapes
+            .iter()
+            .position(|clipped| matches!(clipped.shape, egui::Shape::Text(_)))
+            .expect("glyph text painted");
+        let callbacks: Vec<usize> = output
+            .shapes
+            .iter()
+            .enumerate()
+            .filter(|(_, clipped)| matches!(clipped.shape, egui::Shape::Callback(_)))
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(callbacks.len(), 2);
+        assert!(callbacks[0] < text_index);
+        assert!(callbacks[callbacks.len() - 1] > text_index);
+    }
 }
