@@ -42,6 +42,26 @@ fn screen_frame(rect_dp: egui::Rect, density: f32) -> [f32; 4] {
     ]
 }
 
+/// 绘制范围可能被页面过渡平移或缩放(viewport 与 rect_dp 不同), 但座内坐标仍按原始 dp。
+/// 返回把屏幕像素映射到座内 dp 的 frame: 原点取 viewport 左上角, 缩放取 rect_dp 与 viewport 之比。
+fn screen_frame_in_viewport(rect_dp: egui::Rect, viewport: egui::Rect, density: f32) -> [f32; 4] {
+    let sx = rect_dp.width() / viewport.width();
+    let sy = rect_dp.height() / viewport.height();
+    [
+        -viewport.left() * sx,
+        -viewport.top() * sy,
+        sx / density,
+        sy / density,
+    ]
+}
+
+/// 座的绑定组与其 uniform buffer: prepare 产出, paint 在绘制前按实际视口重写 uniform。
+struct PreparedSeat {
+    bind_group: wgpu::BindGroup,
+    buffer: wgpu::Buffer,
+    queue: wgpu::Queue,
+}
+
 /// 单座光学执行器。prepare: RT 就绪 → 场景捕获 → 座 pane 的 uniform 上传;
 /// paint: 按 tier 画 Full/BlurVibrancy pane(TintOnly 走纯 CPU 色块, 不进本回调)。
 pub struct SeatFrameExecutor {
@@ -55,7 +75,7 @@ pub struct SeatFrameExecutor {
     /// 玻璃下方内容快照(载体本地; ui 期录, prepare 读不到本帧 graphics)。
     pub scene: Vec<egui::epaint::ClippedShape>,
     component: Option<(ComponentMaterial, [f32; 4], bool)>,
-    prepared: Mutex<Option<wgpu::BindGroup>>,
+    prepared: Mutex<Option<PreparedSeat>>,
 }
 
 impl SeatFrameExecutor {
@@ -225,6 +245,21 @@ impl SeatFrameExecutor {
         pane.fallback.frame = frame;
         pane
     }
+
+    /// 座 uniform 字节单点装配。frame 为 Some 时覆盖屏幕到座内的映射(视口与原始 rect 不同时)。
+    /// TintOnly 不上传 uniform, 返回 None。
+    fn uniform_upload(&self, frame: Option<[f32; 4]>) -> Option<Vec<u8>> {
+        let mut seat = self.pane();
+        if let Some(frame) = frame {
+            seat.uniforms.u_frame = frame;
+            seat.fallback.frame = frame;
+        }
+        match self.tier {
+            PipelineTier::Full => Some(uniform_bytes(&seat.uniforms).to_vec()),
+            PipelineTier::BlurVibrancy => Some(fallback_uniform_bytes(&seat.fallback).to_vec()),
+            PipelineTier::TintOnly => None,
+        }
+    }
 }
 
 impl CallbackTrait for SeatFrameExecutor {
@@ -276,11 +311,8 @@ impl CallbackTrait for SeatFrameExecutor {
             .render_capture(device, queue, encoder, capture_id, &primitives, &screen)
             .unwrap_or_else(|e| panic!("seat capture {capture_id} unresolved: {e:?}"));
         // 座 uniforms 装配(单点) + 上传(与 GlassPaneCallback::prepare 同式)。
-        let seat = self.pane();
-        let bytes = match self.tier {
-            PipelineTier::Full => uniform_bytes(&seat.uniforms).to_vec(),
-            PipelineTier::BlurVibrancy => fallback_uniform_bytes(&seat.fallback).to_vec(),
-            PipelineTier::TintOnly => return extra,
+        let Some(bytes) = self.uniform_upload(None) else {
+            return extra;
         };
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("seat-uniform"),
@@ -307,7 +339,11 @@ impl CallbackTrait for SeatFrameExecutor {
         };
         state.targets.remove(&capture_id);
         let bg = state.pipeline.bind_group(device, &buffer, &view);
-        *self.prepared.lock().unwrap() = Some(bg);
+        *self.prepared.lock().unwrap() = Some(PreparedSeat {
+            bind_group: bg,
+            buffer,
+            queue: queue.clone(),
+        });
         extra
     }
 
@@ -332,9 +368,17 @@ impl CallbackTrait for SeatFrameExecutor {
             vp.height_px as f32,
         ];
         let guard = self.prepared.lock().unwrap();
-        let bg = guard
+        let prepared = guard
             .as_ref()
             .expect("seat frame paint before prepare produced a bind group");
+        // 过渡中视口可能平移或缩放: 按实际绘制范围重写本座 uniform, 静止帧(两者相等)不写。
+        if info.viewport != self.rect_dp && info.viewport.is_positive() {
+            let frame = screen_frame_in_viewport(self.rect_dp, info.viewport, self.density);
+            if let Some(bytes) = self.uniform_upload(Some(frame)) {
+                prepared.queue.write_buffer(&prepared.buffer, 0, &bytes);
+            }
+        }
+        let bg = &prepared.bind_group;
         let pipeline = match self.tier {
             PipelineTier::Full => &state.pipeline.glass_pipeline,
             PipelineTier::BlurVibrancy => &state.pipeline.fallback_pipeline,
@@ -814,5 +858,69 @@ mod fallback_tests {
             };
             assert_eq!(callback.rect, rect);
         }
+    }
+}
+
+#[cfg(test)]
+mod viewport_frame_tests {
+    use super::*;
+
+    const DENSITY: f32 = 2.0;
+
+    fn seat_rect() -> egui::Rect {
+        egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(160.0, 80.0))
+    }
+
+    /// 与片元着色器同式: 屏幕像素乘缩放再加原点, 得到座内 dp。
+    fn pixel_to_local(frame: [f32; 4], px: egui::Pos2) -> egui::Pos2 {
+        egui::pos2(px.x * frame[2] + frame[0], px.y * frame[3] + frame[1])
+    }
+
+    fn assert_viewport_maps_to_seat(rect: egui::Rect, viewport: egui::Rect) {
+        let frame = screen_frame_in_viewport(rect, viewport, DENSITY);
+        let top_left = pixel_to_local(
+            frame,
+            egui::pos2(viewport.min.x * DENSITY, viewport.min.y * DENSITY),
+        );
+        let bottom_right = pixel_to_local(
+            frame,
+            egui::pos2(viewport.max.x * DENSITY, viewport.max.y * DENSITY),
+        );
+        assert!(
+            top_left.x.abs() < 1e-3 && top_left.y.abs() < 1e-3,
+            "{top_left:?}"
+        );
+        assert!(
+            (bottom_right.x - rect.width()).abs() < 1e-3,
+            "{bottom_right:?}"
+        );
+        assert!(
+            (bottom_right.y - rect.height()).abs() < 1e-3,
+            "{bottom_right:?}"
+        );
+    }
+
+    #[test]
+    fn viewport_equal_to_rect_matches_screen_frame() {
+        let rect = seat_rect();
+        let expected = screen_frame(rect, DENSITY);
+        let actual = screen_frame_in_viewport(rect, rect, DENSITY);
+        for (a, e) in actual.iter().zip(expected.iter()) {
+            assert!((a - e).abs() < 1e-6, "{actual:?} != {expected:?}");
+        }
+    }
+
+    #[test]
+    fn pan_only_viewport_maps_corners_to_seat_bounds() {
+        let rect = seat_rect();
+        assert_viewport_maps_to_seat(rect, rect.translate(egui::vec2(30.0, 12.0)));
+    }
+
+    #[test]
+    fn scaled_and_panned_viewport_maps_corners_to_seat_bounds() {
+        let rect = seat_rect();
+        let viewport =
+            egui::Rect::from_min_size(rect.min + egui::vec2(30.0, 12.0), rect.size() * 0.9);
+        assert_viewport_maps_to_seat(rect, viewport);
     }
 }
