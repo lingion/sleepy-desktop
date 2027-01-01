@@ -1,9 +1,12 @@
 //! ColorPickerDialog 绘制面几何锁。
 //! 基线 ColorPickerDialog.kt: SVPanel height 200dp(:106-110), HueSlider height 48dp(:117-121),
 //! 预览圆 size 40dp(:129-134), 内容列 spacedBy 12dp(:95)。
+//! 外壳改 `course_edit_modal`(带遮罩 egui::Modal)后: SV 面板/色相条改连续渐变
+//! Mesh(不再是定宽纯色矩形格), 按 Shape::Mesh 的包围盒高度定位, 不再靠
+//! 260/64 宽的矩形找。
 
-use egui::{Context, RawInput, Shape};
-use sleepy_app::render::edit_paint::show_color_picker;
+use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+use sleepy_app::render::edit_paint::{show_color_picker, CourseEditAction};
 use sleepy_app::screens::edit::color_picker::ColorPickerState;
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
@@ -18,7 +21,7 @@ fn input() -> RawInput {
     }
 }
 
-/// Window 首帧是尺寸测量帧, 取第二帧的绘制输出。
+/// `egui::Modal` 首帧不可交互(测量/淡入帧), 取第二帧的绘制输出。
 fn record_picker(picker: &mut ColorPickerState) -> egui::FullOutput {
     let c = Context::default();
     install_fonts(&c);
@@ -54,36 +57,43 @@ fn circles(out: &egui::FullOutput) -> Vec<(egui::Pos2, f32)> {
         .collect()
 }
 
+/// SV 面板/色相条渐变改画成 `egui::Mesh`(四角圆角遮罩补片也是小 Mesh), 取
+/// 每个 Mesh 的包围盒, 按高度区分: 面板高 200, 色相条高 48, 圆角补片远小于
+/// 两者(半径 16 量级)。
+fn mesh_bounds(out: &egui::FullOutput) -> Vec<egui::Rect> {
+    out.shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Mesh(m) => Some(m.calc_bounds()),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn hue_slider_is_48dp_tall() {
-    // HueSlider modifier .height(48.dp) (:120)。色相条由 64 段等宽矩形组成。
+    // HueSlider modifier .height(48.dp) (:120)。色相条现由一个横向渐变 Mesh 组成。
     let mut picker = ColorPickerState::new("#FF6750A4");
     let out = record_picker(&mut picker);
-    let strip = rects(&out)
+    let strip = mesh_bounds(&out)
         .into_iter()
-        .filter(|r| (r.width() - 260.0 / 64.0).abs() < 0.01)
         .map(|r| r.height())
-        .next()
+        .find(|h| (40.0..60.0).contains(h))
         .expect("色相条应被绘制");
     assert!((strip - 48.0).abs() < 0.01, "色相条高 48, 实际 {strip}");
 }
 
 #[test]
 fn sv_panel_is_200dp_tall() {
-    // SVPanel .height(200.dp) (:108)。SV 面板当前由 16 行色块组成。
+    // SVPanel .height(200.dp) (:108)。SV 面板现由一个渐变 Mesh 组成。
     let mut picker = ColorPickerState::new("#FF6750A4");
     let out = record_picker(&mut picker);
-    let cell = rects(&out)
+    let panel = mesh_bounds(&out)
         .into_iter()
-        .filter(|r| (r.width() - 260.0 / 16.0).abs() < 0.01)
         .map(|r| r.height())
-        .next()
+        .find(|h| *h > 150.0)
         .expect("SV 面板应被绘制");
-    assert!(
-        (cell * 16.0 - 200.0).abs() < 0.01,
-        "SV 面板高 200, 实际 {}",
-        cell * 16.0
-    );
+    assert!((panel - 200.0).abs() < 0.01, "SV 面板高 200, 实际 {panel}");
 }
 
 #[test]
@@ -105,11 +115,18 @@ fn preview_circle_is_40dp() {
 #[test]
 fn sv_panel_draws_indicator_at_saturation_value() {
     // SVPanel 指示器: cx = s*width, cy = (1-v)*height, 白圆 r10 + 黑 hairline 描边 r10(:195-202)。
+    // 面板宽=弹窗 content_width(随外壳布局决定, 不再是写死的 260), 从同一次
+    // 绘制的面板 Mesh 包围盒读出实际宽高, 不单独假定具体数值。
     let mut a = ColorPickerState::new("#FF6750A4");
     a.set_sv(0.0, 1.0);
+    let out_a = record_picker(&mut a);
+    let panel = mesh_bounds(&out_a)
+        .into_iter()
+        .find(|r| r.height() > 150.0)
+        .expect("SV 面板应被绘制");
     let mut b = ColorPickerState::new("#FF6750A4");
     b.set_sv(1.0, 0.0);
-    let pa = circles(&record_picker(&mut a))
+    let pa = circles(&out_a)
         .into_iter()
         .filter(|c| (c.1 - 10.0).abs() < 0.01)
         .collect::<Vec<_>>();
@@ -122,9 +139,11 @@ fn sv_panel_draws_indicator_at_saturation_value() {
         "SV 指示器应有白圆与描边两个 r10 圆"
     );
     assert!(
-        (pb[0].0.x - pa[0].0.x - 260.0).abs() < 0.01
-            && (pb[0].0.y - pa[0].0.y - 200.0).abs() < 0.01,
-        "s:0→1 / v:1→0 指示器应位移 (260, 200), 实际 {:?}",
+        (pb[0].0.x - pa[0].0.x - panel.width()).abs() < 0.01
+            && (pb[0].0.y - pa[0].0.y - panel.height()).abs() < 0.01,
+        "s:0→1 / v:1→0 指示器应位移 ({}, {}), 实际 {:?}",
+        panel.width(),
+        panel.height(),
         pb[0].0 - pa[0].0
     );
 }
@@ -132,20 +151,24 @@ fn sv_panel_draws_indicator_at_saturation_value() {
 #[test]
 fn hue_slider_draws_thumb_at_hue_fraction() {
     // HueSlider 指示器: cx = hue/360*width, cy = height/2, 白圆 r10 + 色相圆 r8(:262-270)。
+    // 色相条宽同样读自其 Mesh 包围盒, 不写死 260。
     let mut a = ColorPickerState::new("#FFFF0000");
     a.set_hue(0.0);
+    let out_a = record_picker(&mut a);
+    let strip = mesh_bounds(&out_a)
+        .into_iter()
+        .find(|r| (40.0..60.0).contains(&r.height()))
+        .expect("色相条应被绘制");
     let mut b = ColorPickerState::new("#FFFF0000");
     b.set_hue(180.0);
-    let find = |picker: &mut ColorPickerState| {
-        circles(&record_picker(picker))
-            .into_iter()
-            .find(|c| (c.1 - 8.0).abs() < 0.01)
-    };
-    let ca = find(&mut a).expect("色相指示器内圆 r8 应被绘制");
-    let cb = find(&mut b).expect("色相指示器内圆 r8 应被绘制");
+    let find_inner =
+        |out: &egui::FullOutput| circles(out).into_iter().find(|c| (c.1 - 8.0).abs() < 0.01);
+    let ca = find_inner(&out_a).expect("色相指示器内圆 r8 应被绘制");
+    let cb = find_inner(&record_picker(&mut b)).expect("色相指示器内圆 r8 应被绘制");
     assert!(
-        (cb.0.x - ca.0.x - 130.0).abs() < 0.01 && (cb.0.y - ca.0.y).abs() < 0.01,
-        "hue 0→180 指示器应右移 130, 实际 {:?}",
+        (cb.0.x - ca.0.x - strip.width() / 2.0).abs() < 0.01 && (cb.0.y - ca.0.y).abs() < 0.01,
+        "hue 0→180 指示器应右移 {}, 实际 {:?}",
+        strip.width() / 2.0,
         cb.0 - ca.0
     );
 }
@@ -196,5 +219,154 @@ fn hex_text_uses_label_large_style() {
         "hex 文本字距应为 labelLarge 的 {}, 实际 {}",
         expected.extra_letter_spacing,
         format.extra_letter_spacing
+    );
+}
+
+/// 移动→按下→抬起三帧点击(`egui::Modal` 首帧不可交互, 调用前应先空画过
+/// 若干帧); 返回最后一帧的绘制输出与动作。
+fn three_frame_click(
+    c: &Context,
+    scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+    picker: &mut ColorPickerState,
+    pos: egui::Pos2,
+) -> (egui::FullOutput, Option<CourseEditAction>) {
+    let mut action = None;
+    let mut out = c.run_ui(
+        RawInput {
+            events: vec![Event::PointerMoved(pos)],
+            ..input()
+        },
+        |ui| {
+            action = show_color_picker(ui, scheme, picker, "课程颜色");
+        },
+    );
+    out.textures_delta.clear();
+    out = c.run_ui(
+        RawInput {
+            events: vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            }],
+            ..input()
+        },
+        |ui| {
+            action = show_color_picker(ui, scheme, picker, "课程颜色");
+        },
+    );
+    out.textures_delta.clear();
+    out = c.run_ui(
+        RawInput {
+            events: vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            }],
+            ..input()
+        },
+        |ui| {
+            action = show_color_picker(ui, scheme, picker, "课程颜色");
+        },
+    );
+    out.textures_delta.clear();
+    (out, action)
+}
+
+#[test]
+fn clicking_sv_panel_center_sets_saturation_and_value_near_half() {
+    // 安卓 SVPanel 除拖动外还有 detectTapGestures(:160-166), 单击面板中心
+    // 应取 s≈0.5, v≈0.5(中心点)。
+    let c = Context::default();
+    install_fonts(&c);
+    let scheme = light_scheme();
+    let mut picker = ColorPickerState::new("#FF6750A4");
+    // 空画两帧(Modal 首帧不可交互, 第二帧起才能正常交互)。
+    for _ in 0..2 {
+        let mut out = c.run_ui(input(), |ui| {
+            show_color_picker(ui, &scheme, &mut picker, "课程颜色");
+        });
+        out.textures_delta.clear();
+    }
+    let warm = c.run_ui(input(), |ui| {
+        show_color_picker(ui, &scheme, &mut picker, "课程颜色");
+    });
+    let panel = mesh_bounds(&warm)
+        .into_iter()
+        .find(|r| r.height() > 150.0)
+        .expect("SV 面板应被绘制");
+    let center = panel.center();
+    let (_, action) = three_frame_click(&c, &scheme, &mut picker, center);
+    assert_eq!(action, None, "面板内点击不应产生弹窗级动作");
+    assert!(
+        (picker.saturation - 0.5).abs() < 0.05,
+        "点面板中心应取 saturation≈0.5, 实际 {}",
+        picker.saturation
+    );
+    assert!(
+        (picker.value - 0.5).abs() < 0.05,
+        "点面板中心应取 value≈0.5, 实际 {}",
+        picker.value
+    );
+}
+
+#[test]
+fn clicking_outside_modal_returns_picker_cancel() {
+    // 外壳换 course_edit_modal(带遮罩), 点遮罩等同安卓 onDismissRequest,
+    // 对应 PickerCancel。视口 900x700, 弹窗最大宽 560 居中, (4,4) 必在弹窗外。
+    let c = Context::default();
+    install_fonts(&c);
+    let scheme = light_scheme();
+    let mut picker = ColorPickerState::new("#FF6750A4");
+    for _ in 0..2 {
+        let mut out = c.run_ui(input(), |ui| {
+            show_color_picker(ui, &scheme, &mut picker, "课程颜色");
+        });
+        out.textures_delta.clear();
+    }
+    let outside = egui::pos2(4.0, 4.0);
+    let (_, action) = three_frame_click(&c, &scheme, &mut picker, outside);
+    assert_eq!(
+        action,
+        Some(CourseEditAction::PickerCancel),
+        "点遮罩应得到 PickerCancel"
+    );
+}
+
+#[test]
+fn cancel_button_is_left_of_confirm_and_both_48_tall() {
+    // show_dialog_actions 按钮高 48(`DIALOG_ACTION_HEIGHT_DP`), 取消在左、
+    // 确定在右(对位安卓 AlertDialog dismissButton 左 / confirmButton 右)。
+    let mut picker = ColorPickerState::new("#FF6750A4");
+    let out = record_picker(&mut picker);
+    use sleepy_app::render::strings::resolve_string;
+    let cancel = resolve_string("cancel");
+    let confirm = resolve_string("ok");
+    let find_button_rect = |label: &str| -> egui::Rect {
+        let text_center = out
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Text(t) if t.galley.job.text == label => Some(t.pos + t.galley.size() / 2.0),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("按钮文字 {label} 应被绘制"));
+        rects(&out)
+            .into_iter()
+            .find(|r| (r.height() - 48.0).abs() < 0.01 && r.contains(text_center))
+            .unwrap_or_else(|| panic!("按钮 {label} 的高 48 底色矩形应被绘制"))
+    };
+    let cancel_rect = find_button_rect(&cancel);
+    let confirm_rect = find_button_rect(&confirm);
+    assert!(
+        (cancel_rect.height() - 48.0).abs() < 0.01 && (confirm_rect.height() - 48.0).abs() < 0.01,
+        "两键高都应为 48, 实际取消 {} 确定 {}",
+        cancel_rect.height(),
+        confirm_rect.height()
+    );
+    assert!(
+        cancel_rect.right() <= confirm_rect.left() + 0.01,
+        "取消键应在确定键左边, 取消 {cancel_rect:?} 确定 {confirm_rect:?}"
     );
 }

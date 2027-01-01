@@ -857,6 +857,17 @@ fn block_color_switch_and_custom_picker_flow() {
     assert!(ed.blocks[0].color.starts_with("#FF"));
 }
 
+/// 安卓 2264-2267: 切到 AUTO 同时清空本卡的固定色, 不留上一次 CUSTOM 的 hex。
+#[test]
+fn switching_block_to_auto_clears_custom_color() {
+    let mut ed = CourseEditor::new(None, None, None, 12);
+    ed.blocks[0].color_mode = course_color_mode::CUSTOM;
+    ed.blocks[0].color = "#FFAA0000".to_string();
+    ed.set_block_color_mode(1, course_color_mode::AUTO);
+    assert_eq!(ed.blocks[0].color_mode, course_color_mode::AUTO);
+    assert_eq!(ed.blocks[0].color, "", "切到自动应清空上一次的自定义色");
+}
+
 // ---- 修复轮 2 P3: 周次种子/toggle 域用课表 maxWeek(基线 :328/:1598/:1612), 非课程 end_week ----
 
 #[test]

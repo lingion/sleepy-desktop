@@ -4390,8 +4390,12 @@ impl eframe::App for ShellApp {
         // 编辑弹窗(OccurrenceEditor)绘制与动作回灌。
         if self.occurrence_editor.is_some() {
             let mut editor = self.occurrence_editor.take().unwrap();
-            let mut actions =
-                sleepy_app::render::edit_paint::show_occurrence_editor(ui, scheme, &mut editor);
+            let mut actions = sleepy_app::render::edit_paint::show_occurrence_editor(
+                ui,
+                scheme,
+                &mut editor,
+                ui_style == UiStyle::LiquidGlass,
+            );
             let dialog_action = editor
                 .dialogs
                 .question
@@ -5223,6 +5227,16 @@ impl ShellApp {
                     }
                 } else if page == Subpage::ImportEntry {
                     import_entry_subpage_title_key(self.import_adding_courses)
+                } else if page == Subpage::CourseEdit {
+                    // course-edit 批: 子页标题按编辑态在页内决定(render/edit_paint.rs
+                    // 不再自画标题, 避免与外壳标题重复)。简版表单(非全量编辑)取
+                    // occurrence_add_title, 有 editing_course 取 edit_course, 其余
+                    // (新建)取 create_course; 非 CourseEdit 子页不变。
+                    match self.course_editor.as_ref() {
+                        Some(editor) if !editor.show_full_editor => "occurrence_add_title",
+                        Some(editor) if editor.editing_course.is_some() => "edit_course",
+                        _ => "create_course",
+                    }
                 } else {
                     subpage_title(page)
                 };
