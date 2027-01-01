@@ -7,7 +7,7 @@ use sleepy_app::theme::palette::{dark_scheme, light_scheme};
 use sleepy_jw::pipeline::selection::{group_courses_for_import_selection, ImportCourseGroup};
 
 fn groups() -> Vec<ImportCourseGroup> {
-    let parsed = sleepy_core::format::schedule_parser::parse(r#"{"name":"Term","courses":[{"name":"Alpha","teacher":" 	","room":"A101","day":1,"startNode":1,"step":1,"startWeek":1,"endWeek":16,"type":0},{"name":"Alpha","teacher":" 	","room":"B202","day":2,"startNode":1,"step":1,"startWeek":1,"endWeek":16,"type":0},{"name":"Beta","teacher":"Teacher","room":"C303","day":3,"startNode":1,"step":1,"startWeek":1,"endWeek":16,"type":0}]}"#, 1, "#FF6750A4").unwrap();
+    let parsed = sleepy_core::format::schedule_parser::parse(r#"{"name":"Term","courses":[{"name":"Alpha","teacher":" \t","room":"A101","day":1,"startNode":1,"step":1,"startWeek":1,"endWeek":16,"type":0},{"name":"Alpha","teacher":" \t","room":"B202","day":2,"startNode":1,"step":1,"startWeek":1,"endWeek":16,"type":0},{"name":"Beta","teacher":"Teacher","room":"C303","day":3,"startNode":1,"step":1,"startWeek":1,"endWeek":16,"type":0}]}"#, 1, "#FF6750A4").unwrap();
     group_courses_for_import_selection(&parsed.courses)
 }
 
