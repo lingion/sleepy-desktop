@@ -2155,25 +2155,34 @@ impl ShellApp {
         }
     }
 
-    /// 义务 11: confirm_import 宿主装配 + 成功后重跑装载链与 prefs 重读
+    /// 义务 11: confirm_import 宿主装配 + 导入后重跑装载链与 prefs 重读
     /// (基线 StateFlow 自动重组的桌面显式对位)。
     fn run_backup_import(&mut self, mode: sleepy_core::migration::executor::ImportMode) {
-        let result = self
-            .backup_chain
-            .confirm_import(mode, &mut self.repo, &mut self.prefs_files);
-        if result.is_some() {
-            let _ = self.prefs_files.persist_all();
-            // 恢复链写的是 prefs_files 里那份独立 JsonFilePrefs 实例, 不经过
-            // self.repo.prefs() 的 put_*, 所以它的 dirty 哨兵不会被点亮——
-            // 这正是我们想要的: 帧末/退出落盘不会拿内存里的旧值把刚恢复的
-            // 内容覆盖回去。但 self.repo.prefs() 的内存态这时仍是恢复前的
-            // 旧值, 重读主文件追上磁盘, 否则这次恢复在 UI 和后续任何一次
-            // 真实改动都不可见/有被覆盖风险。
-            if let Err(e) = self.repo.prefs_mut().store_mut().reload() {
-                eprintln!("备份恢复后重读主偏好失败: {e}");
-            }
-            self.reload_data();
+        if let Err(e) = self.repo.prefs().store().persist_if_changed() {
+            eprintln!("恢复备份前落盘主偏好失败: {e}");
+            self.backup_chain.dismiss_import_dialog();
+            self.backup_chain.import_read_failed();
+            return;
         }
+        self.prefs_files.discard_cached();
+        let Some(outcome) =
+            self.backup_chain
+                .confirm_import(mode, &mut self.repo, &mut self.prefs_files)
+        else {
+            return;
+        };
+        if outcome.succeeded {
+            if let Err(e) = self.prefs_files.persist_all() {
+                eprintln!("备份恢复后落盘偏好失败: {e}");
+                self.backup_chain.import_read_failed();
+            }
+        }
+        // 导入失败时数据库也可能已部分更新；丢弃文档快照并刷新内存。
+        self.prefs_files.discard_cached();
+        if let Err(e) = self.repo.prefs_mut().reload_from_disk() {
+            eprintln!("备份恢复后重读主偏好失败: {e}");
+        }
+        self.reload_data();
     }
 
     /// app-closeout 义务 1: 时间戳素材(基线 SimpleDateFormat(Date()) 对位,
@@ -2654,6 +2663,10 @@ impl ShellApp {
             Some(true) => {
                 let stamp = self.webdav_stamp_parts();
                 let now_millis = self.data_now().and_utc().timestamp_millis();
+                if let Err(e) = self.repo.prefs().store().persist_if_changed() {
+                    eprintln!("WebDAV 上传前落盘主偏好失败: {e}");
+                }
+                self.prefs_files.discard_cached();
                 if let Some(host) = self.webdav.as_mut() {
                     host.confirm_upload(
                         &mut self.backup_chain,
@@ -12293,7 +12306,8 @@ mod host_backup_wiring {
         let toast = app
             .backup_chain
             .confirm_import(ImportMode::Merge, &mut app.repo, &mut prefs)
-            .expect("合并导入应执行");
+            .expect("合并导入应执行")
+            .message;
         assert_eq!("导入完成：1 张课表、0 门课程", toast);
         assert!(!app.backup_chain.show_import_dialog());
         assert!(app.backup_chain.pending_import_bytes().is_none());
@@ -13297,6 +13311,86 @@ mod prefs_frame_persist_fix {
             AppPrefs::new(after_real_change).is_update_check_enabled(),
             "恢复后的真实改动必须能正常落盘"
         );
+    }
+
+    #[test]
+    fn repeated_merge_restore_keeps_setting_absent_from_backup() {
+        use sleepy_app::host::backup_chain::BackupChain;
+        use sleepy_core::migration::executor::ImportMode;
+        use sleepy_core::prefs::keys::KEY_SHOW_DATE;
+
+        let data = TestDataDir::new();
+        let store = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let mut app = ShellApp::new(AppPrefs::new(store), None, Some(data.paths())).unwrap();
+        app.repo.prefs_mut().set_update_check_enabled(false);
+        app.persist_prefs_frame_end();
+        assert!(
+            !app.repo.prefs().store().contains(KEY_SHOW_DATE),
+            "导出前没有写过日期开关，备份不含这个键"
+        );
+        let backup =
+            BackupChain::export_complete_backup(&app.repo, &app.prefs_files, 1_700_000_000_000)
+                .expect("导出成功");
+
+        app.backup_chain.stage_import_bytes(backup.clone());
+        app.run_backup_import(ImportMode::Overwrite);
+        assert_eq!(app.backup_chain.refresh_widgets_requests(), 1);
+        app.repo.prefs_mut().set_show_date(false);
+        app.persist_prefs_frame_end();
+
+        app.backup_chain.stage_import_bytes(backup);
+        app.run_backup_import(ImportMode::Merge);
+        assert_eq!(app.backup_chain.refresh_widgets_requests(), 2);
+        assert!(
+            !app.repo.prefs().is_show_date(),
+            "第二次 Merge 必须保留两次恢复之间修改的本地设置"
+        );
+        app.persist_prefs_frame_end();
+        let on_disk = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        assert!(
+            !AppPrefs::new(on_disk).is_show_date(),
+            "备份里没有的设置在第二次恢复及帧末落盘后仍须保留"
+        );
+    }
+
+    #[test]
+    fn corrupt_restore_keeps_disk_contents_and_unpersisted_changes() {
+        use sleepy_app::host::backup_chain::BackupChain;
+        use sleepy_core::migration::executor::ImportMode;
+
+        let data = TestDataDir::new();
+        let store = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let mut app = ShellApp::new(AppPrefs::new(store), None, Some(data.paths())).unwrap();
+        app.repo.prefs_mut().set_update_check_enabled(false);
+        app.persist_prefs_frame_end();
+        let backup =
+            BackupChain::export_complete_backup(&app.repo, &app.prefs_files, 1_700_000_000_000)
+                .expect("导出成功");
+        app.backup_chain.stage_import_bytes(backup);
+        app.run_backup_import(ImportMode::Overwrite);
+        app.repo.prefs_mut().set_update_check_enabled(true);
+        app.persist_prefs_frame_end();
+        let before = std::fs::read(data.paths().prefs()).unwrap();
+
+        // 坏包不得把上次恢复的文档重新写盘。
+        app.backup_chain
+            .stage_import_bytes(b"not a backup package".to_vec());
+        app.run_backup_import(ImportMode::Overwrite);
+        assert_eq!(std::fs::read(data.paths().prefs()).unwrap(), before);
+        assert!(app.repo.prefs().is_update_check_enabled());
+
+        // 恢复入口必须先保存这一帧尚未落盘的设置，失败后仍能读到。
+        app.repo.prefs_mut().set_show_date(false);
+        assert!(app.repo.prefs().store().has_pending_changes());
+        app.backup_chain
+            .stage_import_bytes(b"not a backup package".to_vec());
+        app.run_backup_import(ImportMode::Merge);
+        assert!(!app.repo.prefs().is_show_date());
+        app.persist_prefs_frame_end();
+        let on_disk = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let reread = AppPrefs::new(on_disk);
+        assert!(!reread.is_show_date());
+        assert!(reread.is_update_check_enabled());
     }
 }
 
