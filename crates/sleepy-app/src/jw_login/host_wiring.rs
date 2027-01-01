@@ -2565,12 +2565,35 @@ mod tests {
             "宿主应仍可继续推进"
         );
 
-        // 第二次: 同一个 host 上重新发起抓取并成功。
-        host.request_capture("cap-2", "zh-CN")
-            .expect("cnu 协议无专用脚本, Frame 兜底分支无窗口不报错");
+        assert!(!host.is_capturing(), "超时预算应已清理");
+        assert!(host.session.runtime().budget().capture_id().is_none());
+        assert!(host.frame_host.is_none());
+        assert!(host.capture_record.is_none());
+
+        // 第二次仍只启动一次合成 Script 采集，与下方 WiseduResult 对应。
+        // 无窗口 CNU 的 request_capture 会走 Frame 并同步拒绝；先调用它
+        // 再直接启动 Script 预算会混合两条入口，留下尚未消费的宿主错误。
         host.session
             .runtime_mut()
             .evaluate_fetch_with_timeout("js", 5000, "cap-2", false);
+        assert_eq!(*host.result(), LoginHostResult::Pending);
+        assert_eq!(host.session.runtime().budget().capture_id(), Some("cap-2"));
+        assert!(host.frame_host.is_none());
+
+        // 上一轮迟到的空结果不能完成 cap-2，也不能触发空内容错误回退。
+        host.push_event_for_test(LoginShellEvent::WiseduResult(
+            serde_json::json!({
+                "ok": true,
+                "captureId": "cap-1",
+                "data": "",
+                "periods": [],
+            })
+            .to_string(),
+        ));
+        host.pump();
+        assert_eq!(*host.result(), LoginHostResult::Pending);
+        assert_eq!(host.session.runtime().budget().capture_id(), Some("cap-2"));
+        assert!(host.capture_record.is_none());
         let html = r#"<table><tbody><tr><td>节次</td><td><div class='curriculum-item'><div><span>课程甲</span></div><div>张</div><div>1-2周[1-2节]</div><div>A</div></div></td><td></td><td></td><td></td><td></td><td></td><td></td></tr></tbody></table>"#;
         let wisedu_json = serde_json::json!({
             "ok": true,
