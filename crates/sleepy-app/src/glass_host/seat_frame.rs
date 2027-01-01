@@ -184,17 +184,7 @@ impl SeatFrameExecutor {
                 pane.fallback =
                     sleepy_glass::fallback::with_hairline_gradient(pane.fallback, rim, radius);
             }
-            // Fragment positions remain in screen pixels after set_viewport.
-            // The captured scene and sampling fields are pane-local.
-            let frame = [
-                -self.rect_dp.left(),
-                -self.rect_dp.top(),
-                1.0 / self.density,
-                1.0 / self.density,
-            ];
-            pane.uniforms.u_frame = frame;
-            pane.fallback.frame = frame;
-            return pane;
+            return self.with_screen_origin(pane);
         }
         let side = 36.0 * self.seat_scale;
         let selected = material(
@@ -204,14 +194,31 @@ impl SeatFrameExecutor {
             self.tier,
         )
         .expect("regular controls always have a body");
-        component_pane(
+        self.with_screen_origin(component_pane(
             &selected,
             [side; 2],
             [side / 2.0; 4],
             true,
             self.density,
             self.tier,
-        )
+        ))
+    }
+
+    fn with_screen_origin(
+        &self,
+        mut pane: crate::render::nav::GlassControlSeat,
+    ) -> crate::render::nav::GlassControlSeat {
+        // Fragment positions remain in screen pixels after set_viewport.
+        // The captured scene and sampling fields are pane-local.
+        let frame = [
+            -self.rect_dp.left(),
+            -self.rect_dp.top(),
+            1.0 / self.density,
+            1.0 / self.density,
+        ];
+        pane.uniforms.u_frame = frame;
+        pane.fallback.frame = frame;
+        pane
     }
 }
 
@@ -621,6 +628,29 @@ mod fallback_tests {
                         _ => panic!("material selected the wrong rendering path"),
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn control_seat_maps_screen_pixels_to_local_dp() {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(36.0, 36.0));
+        for density in [1.0, 2.75] {
+            for tier in [PipelineTier::Full, PipelineTier::BlurVibrancy] {
+                let executor = SeatFrameExecutor::new(
+                    egui::Context::default(),
+                    rect,
+                    1.0,
+                    crate::theme::palette::light_scheme(),
+                    false,
+                    density,
+                    tier,
+                    Vec::new(),
+                );
+                let pane = executor.pane();
+                let expected = [-10.0, -20.0, 1.0 / density, 1.0 / density];
+                assert_eq!(pane.uniforms.u_frame, expected);
+                assert_eq!(pane.fallback.frame, expected);
             }
         }
     }
