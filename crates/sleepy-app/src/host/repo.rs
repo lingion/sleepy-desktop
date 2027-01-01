@@ -28,7 +28,7 @@ use sleepy_core::prefs::store::{AppPrefs, PrefsStore};
 use sleepy_core::undo::{UndoManager, UndoSnapshot};
 use sleepy_jw::pipeline::preview::ScheduleImportStore;
 
-use crate::theme::course_color::{CourseColorDao, WriteGlue};
+use crate::theme::course_color::{hue_map_or_empty, CourseColorDao, WriteGlue};
 use crate::theme::mode::{resolve_anchor_from_prefs, OsTheme};
 
 /// TableSelection.kt 全文: 新默认优先 → preserveSelection → default ?: first。
@@ -91,16 +91,21 @@ impl CourseColorDao for SqlCourseColorDao<'_> {
     }
 
     fn get_hue_map(&mut self, table_key: &str) -> Vec<(String, f32)> {
+        hue_map_or_empty(self.try_get_hue_map(table_key))
+    }
+
+    fn try_get_hue_map(&mut self, table_key: &str) -> Result<Vec<(String, f32)>, String> {
         let mut stmt = self
             .conn
             .prepare("SELECT groupId, hue FROM course_colors WHERE tableKey = ?1")
-            .expect("course_colors getHueMap prepare failed");
+            .map_err(|error| error.to_string())?;
         let rows = stmt
             .query_map([table_key], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, f32>(1)?))
             })
-            .expect("course_colors getHueMap failed");
-        rows.map(|r| r.expect("course_colors row failed")).collect()
+            .map_err(|error| error.to_string())?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|error| error.to_string())
     }
 
     fn get_hue(&mut self, table_key: &str, group_id: &str) -> Option<f32> {
@@ -112,7 +117,10 @@ impl CourseColorDao for SqlCourseColorDao<'_> {
                 |r| r.get(0),
             )
             .optional()
-            .expect("course_colors getHue failed")
+            .unwrap_or_else(|error| {
+                eprintln!("[course-color] hue read failed; using default color: {error}");
+                None
+            })
     }
 
     fn clear(&mut self, table_key: &str) {
