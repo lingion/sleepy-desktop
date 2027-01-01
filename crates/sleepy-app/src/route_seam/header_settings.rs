@@ -23,11 +23,12 @@ pub(crate) fn paint(
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
 ) {
-    if sleepy_app::render::subpage_shell::show_subpage_header(
+    if sleepy_app::render::subpage_shell::show_subpage_header_material(
         ui,
         scheme,
         style,
         "appearance_period_header",
+        app.glass_tier,
     )
     .clicked()
     {

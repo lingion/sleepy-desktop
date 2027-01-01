@@ -2070,6 +2070,7 @@ fn paint_component_frame(
                     scheme,
                     style,
                     "theme_appearance",
+                    glass.then_some(PipelineTier::Full),
                 );
             }
             ComponentFamily::JwImportCaptureBarIdle => {

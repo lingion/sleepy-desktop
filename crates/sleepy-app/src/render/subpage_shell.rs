@@ -423,6 +423,18 @@ pub fn paint_chrome_material(
     tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
     corners: [f32; 4],
 ) {
+    if let Some(executor) = chrome_material_executor(ui, rect, scheme, tier, corners) {
+        ui.painter().add(executor.into_shape());
+    }
+}
+
+fn chrome_material_executor(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    scheme: &WakeUpColorScheme,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    corners: [f32; 4],
+) -> Option<crate::glass_host::seat_frame::SeatFrameExecutor> {
     let theme = crate::theme::mode::ThemeResolution {
         scheme: *scheme,
         dark: ui.visuals().dark_mode,
@@ -430,7 +442,7 @@ pub fn paint_chrome_material(
     };
     let scene =
         crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &[ui.layer_id()], rect.min);
-    if let Some(executor) = crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+    crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
         ui.ctx().clone(),
         rect,
         &theme,
@@ -440,9 +452,7 @@ pub fn paint_chrome_material(
         corners,
         false,
         scene,
-    ) {
-        ui.painter().add(executor.into_shape());
-    }
+    )
 }
 
 /// GlassTopAppBar.kt:69-93. Scroll overlap is a state input, not a theme change.
@@ -766,23 +776,6 @@ const NAV_TITLE_GAP_DP: f32 = 16.0;
 /// - 内容区: 左右 16 内边距(SettingsLayout.pageInset)。
 ///
 /// 本函数只做外壳的组件级绘制(不接页面), 供 golden 组件场景消费。
-pub fn show_subpage_header(
-    ui: &mut egui::Ui,
-    scheme: &WakeUpColorScheme,
-    style: SettingsStyle,
-    title: &str,
-) -> egui::Response {
-    show_subpage_header_material(
-        ui,
-        scheme,
-        style,
-        title,
-        style
-            .is_glasmio()
-            .then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
-    )
-}
-
 pub fn show_subpage_header_material(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -882,8 +875,9 @@ pub fn paint_subpage_shell(
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
     title: &str,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
 ) {
-    let _ = show_subpage_header(ui, scheme, style, title);
+    let _ = show_subpage_header_material(ui, scheme, style, title, tier);
     let available = ui.available_rect_before_wrap();
     let content = available.shrink2(egui::vec2(content_horizontal_inset_dp(), 0.0));
     ui.allocate_rect(content, egui::Sense::hover());
@@ -892,6 +886,39 @@ pub fn paint_subpage_shell(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subpage_chrome_executor_keeps_explicit_fallback_tiers() {
+        use sleepy_glass::pipeline::decide::PipelineTier;
+        fn has_callback(shape: &egui::Shape) -> bool {
+            match shape {
+                egui::Shape::Callback(_) => true,
+                egui::Shape::Vec(shapes) => shapes.iter().any(has_callback),
+                _ => false,
+            }
+        }
+        let ctx = egui::Context::default();
+        for tier in [PipelineTier::BlurVibrancy, PipelineTier::TintOnly] {
+            let mut actual = None;
+            let mut callback = false;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let executor = chrome_material_executor(
+                    ui,
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 64.0)),
+                    &crate::theme::palette::light_scheme(),
+                    Some(tier),
+                    [0.0; 4],
+                )
+                .expect("explicit supported tier creates a material");
+                actual = Some(executor.tier);
+                callback = has_callback(&executor.into_shape());
+            });
+            output.textures_delta.clear();
+            assert_eq!(actual, Some(tier));
+            assert_ne!(actual, Some(PipelineTier::Full));
+            assert_eq!(callback, tier == PipelineTier::BlurVibrancy);
+        }
+    }
 
     fn style(liquid_glass: bool, glass_host_present: bool) -> SettingsStyle {
         SettingsStyle::resolve(liquid_glass, glass_host_present)
