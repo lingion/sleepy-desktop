@@ -201,3 +201,122 @@ fn g05_023_preview_pins_options_and_dispatches_the_selected_decision() {
         );
     }
 }
+
+#[test]
+fn g05_028_confirmation_uses_live_editor_and_rejects_incomplete_added_row() {
+    use sleepy_app::render::import_confirm::{
+        show_new_table_confirm_dialog, ImportConfirmationContent, ImportConfirmationState,
+    };
+    use sleepy_app::screens::manage::edit_table::TimeSlotEditorMode;
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        let ctx = context();
+        let scheme = light_scheme();
+        let preview = preview_fixture();
+        let content = ImportConfirmationContent {
+            preview: &preview,
+            period_tables: &[],
+            parser_warning: None,
+            dated_calendar: false,
+        };
+        let mut state = ImportConfirmationState::from_preview(&preview, false);
+        let output = warm(&ctx, |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        assert_eq!(state.form.rows.len(), 1);
+        assert!(
+            !output.shapes.iter().any(|shape| match &shape.shape {
+                Shape::Mesh(mesh) => mesh
+                    .vertices
+                    .iter()
+                    .any(|vertex| vertex.color == scheme.error),
+                _ => false,
+            }),
+            "a single row has no delete control"
+        );
+        click(&ctx, &output, &resolve_string("mode_auto"), |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        assert_eq!(state.editor.mode, TimeSlotEditorMode::Auto);
+        assert_eq!(
+            state.form.stored_config.as_ref().unwrap().derive(),
+            state.form.rows
+        );
+        let output = warm(&ctx, |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        click(&ctx, &output, &resolve_string("mode_manual"), |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        let output = warm(&ctx, |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        click(&ctx, &output, &resolve_string("add_period"), |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        assert_eq!(state.form.rows.len(), 2);
+        let output = warm(&ctx, |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        let (_, action) = click(&ctx, &output, &resolve_string("import_confirm"), |ui| {
+            show_new_table_confirm_dialog(
+                ui.ctx(),
+                &scheme,
+                theme(style),
+                &content,
+                &mut state,
+                false,
+            )
+        });
+        assert_eq!(action, None);
+        assert!(state.error.is_some());
+    }
+}

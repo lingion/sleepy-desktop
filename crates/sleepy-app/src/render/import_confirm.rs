@@ -8,9 +8,14 @@ use crate::render::dialog_actions::{
 use crate::render::dialog_shell::{dismiss_requested, themed_dialog, DialogTheme};
 use crate::render::filled_text_field::{filled_text_field, FilledTextFieldOptions};
 use crate::render::strings::resolve_string;
+use crate::screens::manage::edit_table::{EditTableForm, TimeSlotEditorUiState};
 use crate::shell::nav::UiStyle;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
+use sleepy_core::model::PeriodTable;
+use sleepy_core::time_table::{effective_rows_for_confirm, parse_time_slot_rows};
+use sleepy_jw::pipeline::preview::ImportPreview;
+use sleepy_jw::pipeline::smart_config::{resolve_auto_period_config, SmartPeriodConfig};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportConfirmAction {
@@ -183,4 +188,310 @@ pub fn show_pure_period_dialog(
     action.or_else(|| {
         (!applying && dismiss_requested(&response)).then_some(ImportConfirmAction::Dismiss)
     })
+}
+
+/// 确认草稿由宿主跨帧持有；编辑器及智能配置与管理页共用。
+pub struct ImportConfirmationState {
+    pub form: EditTableForm,
+    pub editor: TimeSlotEditorUiState,
+    pub selected_bind: Option<i64>,
+    pub error: Option<String>,
+    pub from_jw: bool,
+}
+
+impl ImportConfirmationState {
+    pub fn from_preview(preview: &ImportPreview, from_jw: bool) -> Self {
+        let parsed = &preview.parse_result;
+        let rows = parse_time_slot_rows(&parsed.time_json);
+        let config = resolve_auto_period_config(&rows, None).unwrap_or_else(|| SmartPeriodConfig {
+            total_periods: (rows.len() as i32).max(1),
+            start_time: rows
+                .first()
+                .map(|row| row.start.clone())
+                .filter(|time| !sleepy_core::format::kotlin_is_blank(time))
+                .unwrap_or_else(|| "08:00".into()),
+            ..Default::default()
+        });
+        Self {
+            form: EditTableForm {
+                name: parsed.table_name.clone(),
+                start_date: parsed.start_date.clone(),
+                max_week_text: parsed
+                    .max_week
+                    .max(parsed.courses.iter().map(|c| c.end_week).max().unwrap_or(0))
+                    .to_string(),
+                rows,
+                stored_config: Some(config),
+                baseline_time_json: parsed.time_json.clone(),
+                baseline_config_json: String::new(),
+            },
+            editor: TimeSlotEditorUiState::default(),
+            selected_bind: None,
+            error: None,
+            from_jw,
+        }
+    }
+
+    fn validate(&mut self, content: &ImportConfirmationContent<'_>) -> bool {
+        let result = (|| {
+            if self.from_jw {
+                let minimum = content
+                    .preview
+                    .parse_result
+                    .courses
+                    .iter()
+                    .map(|c| c.end_week)
+                    .max()
+                    .unwrap_or(0);
+                if !self
+                    .form
+                    .max_week_text
+                    .parse::<i32>()
+                    .ok()
+                    .is_some_and(|w| (minimum..=366).contains(&w))
+                {
+                    return Err(resolve_string("jw_invalid_semester_weeks").replacen(
+                        "%1$d",
+                        &minimum.to_string(),
+                        1,
+                    ));
+                }
+            }
+            let date = &self.form.start_date;
+            if sleepy_core::format::kotlin_is_blank(date) {
+                return Err(resolve_string("import_start_date_required"));
+            }
+            let shape = date.len() == 10
+                && date.as_bytes()[4] == b'-'
+                && date.as_bytes()[7] == b'-'
+                && date
+                    .bytes()
+                    .enumerate()
+                    .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit());
+            if !shape || chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err() {
+                return Err(resolve_string("start_date_format"));
+            }
+            let tables: Vec<_> = content
+                .period_tables
+                .iter()
+                .map(|p| (p.id, p.time_json.clone()))
+                .collect();
+            let rows = effective_rows_for_confirm(&self.form.rows, self.selected_bind, &tables);
+            if let Some(error) = sleepy_jw::pipeline::preview::import_period_validation_error(
+                &content.preview.parse_result.courses,
+                &rows,
+            ) {
+                return Err(error);
+            }
+            self.form.rows = rows;
+            Ok(())
+        })();
+        self.error = result.err();
+        self.error.is_none()
+    }
+}
+
+pub struct ImportConfirmationContent<'a> {
+    pub preview: &'a ImportPreview,
+    pub period_tables: &'a [PeriodTable],
+    pub parser_warning: Option<&'a str>,
+    pub dated_calendar: bool,
+}
+
+fn confirmation_field(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    key: &str,
+    value: &mut String,
+) {
+    filled_text_field(
+        ui,
+        scheme,
+        value,
+        FilledTextFieldOptions {
+            label: Some(&resolve_string(key)),
+            width: Some(ui.available_width()),
+            ..Default::default()
+        },
+    );
+}
+
+/// ImportSheet.kt:1805-1960 / JwImportActivity.kt:860-951。宿主负责持久化与日期课重算。
+pub fn show_new_table_confirm_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    content: &ImportConfirmationContent<'_>,
+    state: &mut ImportConfirmationState,
+    applying: bool,
+) -> Option<ImportConfirmAction> {
+    let glass = theme.style == UiStyle::LiquidGlass;
+    let confirm = resolve_string("import_confirm");
+    let title = resolve_string(if state.from_jw {
+        "jw_config_title"
+    } else {
+        "import_confirm_title"
+    });
+    let (response, action) = themed_dialog(
+        ctx,
+        scheme,
+        theme,
+        egui::Id::unique("p05_import_confirm"),
+        &title,
+        |ui, width| {
+            ui.spacing_mut().item_spacing.y = 12.0;
+            label(
+                ui,
+                &resolve_string("export_course_count").replacen(
+                    "%1$d",
+                    &content.preview.parse_result.courses.len().to_string(),
+                    1,
+                ),
+                scheme.on_surface_variant,
+            );
+            let limit = crate::render::scroll_limit::scroll_area_height_limit(
+                360.0,
+                ctx.content_rect().height(),
+                220.0,
+            );
+            egui::ScrollArea::vertical()
+                .id_salt("p05_confirm_body")
+                .max_height(limit)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 12.0;
+                    if let Some(warning) = content.parser_warning {
+                        egui::Frame::new()
+                            .fill(scheme.error_container)
+                            .inner_margin(12)
+                            .show(ui, |ui| {
+                                ui.set_width((width - 24.0).max(0.0));
+                                label(ui, warning, scheme.on_error_container);
+                            });
+                    }
+                    if !state.from_jw {
+                        let parsed = &content.preview.parse_result;
+                        if !parsed.dropped_lines.is_empty() {
+                            label(
+                                ui,
+                                &resolve_string("import_dropped_title").replacen(
+                                    "%1$d",
+                                    &parsed.dropped_lines.len().to_string(),
+                                    1,
+                                ),
+                                scheme.error,
+                            );
+                            for line in parsed.dropped_lines.iter().take(3) {
+                                label(ui, line, scheme.on_surface_variant);
+                            }
+                        }
+                        for warning in &parsed.warnings {
+                            label(ui, warning, scheme.on_surface_variant);
+                        }
+                        label(
+                            ui,
+                            &resolve_string("import_confirm_body"),
+                            scheme.on_surface_variant,
+                        );
+                    }
+                    ui.add_enabled_ui(!applying, |ui| {
+                        if !state.from_jw {
+                            confirmation_field(
+                                ui,
+                                scheme,
+                                "import_table_name",
+                                &mut state.form.name,
+                            );
+                        }
+                        confirmation_field(
+                            ui,
+                            scheme,
+                            "import_week_start",
+                            &mut state.form.start_date,
+                        );
+                        if content.dated_calendar {
+                            label(
+                                ui,
+                                &resolve_string("jw_dated_calendar_rebase_hint"),
+                                scheme.on_surface_variant,
+                            );
+                        }
+                        if state.from_jw {
+                            confirmation_field(
+                                ui,
+                                scheme,
+                                "edit_table_max_week",
+                                &mut state.form.max_week_text,
+                            );
+                            confirmation_field(
+                                ui,
+                                scheme,
+                                "jw_table_name_label",
+                                &mut state.form.name,
+                            );
+                        }
+                        if let Some(error) = &state.error {
+                            label(ui, error, scheme.error);
+                        }
+                        let options: Vec<_> = content
+                            .period_tables
+                            .iter()
+                            .map(|p| (p.id, p.name.clone(), p.nodes_per_day))
+                            .collect();
+                        let mut slots = |ui: &mut egui::Ui| {
+                            // 玻璃正文仅 260pt，公共手动编辑器保留可横向滚动的完整字段。
+                            egui::ScrollArea::horizontal()
+                                .id_salt("p05_confirm_slot_width")
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.set_min_width(360.0);
+                                    if let Some(
+                                        crate::render::manage::EditTableAction::SelectPeriodBind(
+                                            id,
+                                        ),
+                                    ) = crate::render::manage::show_time_slot_editor(
+                                        ui,
+                                        scheme,
+                                        &mut state.form,
+                                        &mut state.editor,
+                                        &options,
+                                        state.selected_bind,
+                                    ) {
+                                        state.selected_bind = id;
+                                    }
+                                });
+                        };
+                        if state.from_jw {
+                            slots(ui);
+                        } else {
+                            egui::ScrollArea::vertical()
+                                .id_salt("p05_confirm_slots")
+                                .max_height(320.0)
+                                .auto_shrink([false, true])
+                                .show(ui, slots);
+                        }
+                    });
+                });
+            if glass {
+                None
+            } else {
+                ui.add_space(12.0);
+                confirm_actions(ui, scheme, theme, width, &confirm, true, applying)
+            }
+        },
+        |ui, width, classic| {
+            if glass {
+                confirm_actions(ui, scheme, theme, width, &confirm, true, applying)
+            } else {
+                classic
+            }
+        },
+    );
+    let action = action.or_else(|| {
+        (!applying && dismiss_requested(&response)).then_some(ImportConfirmAction::Dismiss)
+    });
+    match action {
+        Some(ImportConfirmAction::Confirm) if !state.validate(content) => None,
+        other => other,
+    }
 }
