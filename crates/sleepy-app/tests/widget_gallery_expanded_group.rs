@@ -258,15 +258,42 @@ fn expanded_group_odd_variant_last_row_width_matches_previous_row() {
     // 纹理矩形按绘制顺序一一对应 all_variants 的行主序排布: 两列一行, 奇数组
     // 最后一行只画 1 张图(左列), 右列补空位不画。用 only_target 排除了其他
     // 组的预览图纹理, 剩下的带纹理矩形数就应恰等于该组变体数。
-    let mut rects: Vec<egui::Rect> = textured_rects(&probe.shapes);
+    let rects = textured_rects(&probe.shapes);
     assert_eq!(
         rects.len(),
         target.all_variants.len(),
         "预览图纹理矩形数应等于该组变体数(每个变体恰一张预览图)"
     );
-    rects.sort_by(|a, b| a.min.y.partial_cmp(&b.min.y).unwrap());
-    let first_row_left = rects[0];
-    let last_row_left = rects[rects.len() - 1];
+    // egui 0.38 context.rs:1686-1724 返回完整帧的实际控件命中矩形。
+    // 图片 Fit 后可能留白, 卡宽契约必须直接测卡片, 不能用图片中心代替。
+    let mut controls = ctx.interactive_rects_last_pass();
+    assert_eq!(controls.len(), target.all_variants.len() + 1);
+    controls.sort_by(|a, b| {
+        a.min
+            .y
+            .total_cmp(&b.min.y)
+            .then(a.min.x.total_cmp(&b.min.x))
+    });
+    let first_card = controls[1]; // 第一个控件是整宽组头, 后面是逐行排布的卡片。
+    let last_card = controls[controls.len() - 1];
+    assert!(
+        (first_card.width() - last_card.width()).abs() < 0.5,
+        "奇数项最后一行的左卡必须与第一行左卡等宽"
+    );
+    assert!(
+        (first_card.left() - last_card.left()).abs() < 0.5,
+        "奇数项最后一行的左卡必须与第一行左卡左边缘一致"
+    );
+    let image_in_card = |card: egui::Rect| {
+        let images: Vec<_> = rects
+            .iter()
+            .filter(|image| card.contains(image.center()))
+            .collect();
+        assert_eq!(images.len(), 1, "每张被测卡片必须恰有一张预览图");
+        *images[0]
+    };
+    let first_row_left = image_in_card(first_card);
+    let last_row_left = image_in_card(last_card);
     // 预览图按比例 Fit 居中在格子里, 不同变体宽高比不同, 不能再比较图的
     // 宽度/起点 x 本身; 改为比较同一列(左列)图的中心横坐标, 这仍能验证
     // 奇数组最后一行单图没有整体错位到别的列。

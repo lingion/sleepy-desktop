@@ -66,9 +66,7 @@ fn paint_single_collapsed_group(ctx: &Context, group: &WidgetGalleryGroup) -> eg
     out
 }
 
-/// 按 y 轴是否重叠把形状聚成若干「带」, 带内形状按绘制顺序本就同属一行
-/// 竖向区段(图/文字/箭头); 用于区分同一张卡的「图区」与「标题行」, 或
-/// 展开组里标题头与各行变体网格, 不依赖形状是 Rect 还是 Mesh。
+/// 按 y 轴是否重叠把控件矩形聚成行, 同行两列取并集。
 fn y_bands(rects: &[egui::Rect]) -> Vec<egui::Rect> {
     let mut sorted = rects.to_vec();
     sorted.sort_by(|a, b| a.min.y.partial_cmp(&b.min.y).unwrap());
@@ -183,18 +181,15 @@ fn gallery_card_title_with_chevron_centers_whole_block_on_card() {
 fn expanded_group_header_and_row_gaps_match_android_baseline() {
     let ctx = new_context();
     let scheme = light_scheme();
-    let groups = build_groups();
-    let target = groups
-        .iter()
-        .find(|g| g.all_variants.len() >= 3)
-        .expect("需要至少一个变体数>=3的组才能验证两段行间距")
-        .clone();
+    let target = find_group(|g| g.all_variants.len() >= 3);
+    // 只画一个展开组, 避免把其他组的折叠卡聚入本组的行。
+    let groups = std::slice::from_ref(&target);
     let key = target.key.clone();
     let interaction = sleepy_app::screens::widgets::gallery::GalleryInteraction::default();
 
     let paint = |ui: &mut egui::Ui| {
-        let rows = build_gallery_rows(&groups, Some(key.as_str()));
-        show_gallery(ui, &scheme, &groups, &rows, &interaction, style());
+        let rows = build_gallery_rows(groups, Some(key.as_str()));
+        show_gallery(ui, &scheme, groups, &rows, &interaction, style());
     };
 
     for _ in 0..2 {
@@ -204,26 +199,28 @@ fn expanded_group_header_and_row_gaps_match_android_baseline() {
     let mut out = ctx.run_ui(base_input(), paint);
     out.textures_delta.clear();
 
-    // 外层分组底板的背景矩形圆角固定 = group_corner_dp(classic) = 16, 和任何
-    // 卡片/分隔线形状的圆角都不一样, 先剔除, 不然它从页头跨到页尾, 会把下面
-    // 的 y 聚带全并成一条。
-    let rects: Vec<egui::Rect> = out
-        .shapes
-        .iter()
-        .filter(|c| !matches!(&c.shape, Shape::Rect(r) if r.corner_radius == egui::CornerRadius::same(16)))
-        .map(|c| c.shape.visual_bounding_rect())
-        .collect();
+    // egui 0.38 context.rs:1686-1724: 取最后完整帧实际参与命中的控件矩形。
+    // 字形/箭头的 ink 小于组头的 48dp 高度, Fit 图像也可能在卡片内留白;
+    // 它们的可见边界不是布局间距的起止点。
+    let rects = ctx.interactive_rects_last_pass();
+    assert_eq!(
+        rects.len(),
+        target.all_variants.len() + 1,
+        "应恰有一个组头和每个变体各一个完整点击区"
+    );
     let bands = y_bands(&rects);
-    assert!(
-        bands.len() >= 3,
-        "应至少聚出标题头+两行变体网格三条带, 实得 {} 条: {:?}",
+    assert_eq!(
         bands.len(),
-        bands
+        1 + target.all_variants.len().div_ceil(2),
+        "必须精确分离标题头与每行变体的完整布局边界: {bands:?}"
     );
     let header = bands[0];
     let row1 = bands[1];
     let row2 = bands[2];
 
+    // 安卓 AccordionControls.kt:190 组头最小高 48dp;
+    // WidgetGalleryScreen.kt:459/:465 的 Spacer 分别是 10dp/12dp。
+    assert!((header.height() - 48.0).abs() <= 0.5);
     let header_to_row1 = row1.min.y - header.max.y;
     let row1_to_row2 = row2.min.y - row1.max.y;
     assert!(
