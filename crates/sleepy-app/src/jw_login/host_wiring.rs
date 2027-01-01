@@ -52,6 +52,10 @@ mod capture_feedback_tests;
 #[path = "thu_semester_host_tests.rs"]
 mod thu_semester_host_tests;
 
+#[cfg(test)]
+#[path = "diagnostic_lifecycle_tests.rs"]
+mod diagnostic_lifecycle_tests;
+
 use wry::raw_window_handle::HasWindowHandle;
 use wry::{WebContext, WebView};
 
@@ -1678,6 +1682,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// `frame_host` 悬空导致按钮永久置灰(基线无此并发点, 属桌面侧防卡死
     /// 的专门处理, 在回复里说明)。
     pub fn request_capture(&mut self, capture_id: &str, locale: &str) -> wry::Result<()> {
+        self.cancel_diagnostics();
         self.thu_capture = None;
         self.capture_parse_rx = None;
         self.capture_record = None;
