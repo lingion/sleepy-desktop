@@ -8913,32 +8913,20 @@ impl ShellApp {
                     self.display_segments.insert(row.key.to_owned(), seeded);
                 }
                 let selected = self.display_segments[row.key].clone();
-                let mut picked = None;
-                if settings_style.is_glasmio() {
-                    let choices: Vec<_> = options
-                        .iter()
-                        .map(|(key, label)| {
-                            sleepy_app::render::segmented::SegmentOption::new(
-                                (*key).to_owned(),
-                                *label,
-                            )
-                        })
-                        .collect();
-                    picked = sleepy_app::render::segmented::show_segmented(
-                        ui, scheme, true, row.key, &choices, &selected,
-                    );
-                } else {
-                    ui.horizontal(|ui| {
-                        for (key, label) in options {
-                            if ui
-                                .selectable_label(selected == *key, resolve_string(label))
-                                .clicked()
-                            {
-                                picked = Some((*key).to_owned());
-                            }
-                        }
-                    });
-                }
+                let choices: Vec<_> = options
+                    .iter()
+                    .map(|(key, label)| {
+                        sleepy_app::render::segmented::SegmentOption::new((*key).to_owned(), *label)
+                    })
+                    .collect();
+                let picked = sleepy_app::render::segmented::show_segmented(
+                    ui,
+                    scheme,
+                    settings_style.is_glasmio(),
+                    row.key,
+                    &choices,
+                    &selected,
+                );
                 if let Some(key) = picked {
                     if sleepy_app::host::prefs_bridge::write_segmented(
                         self.repo.prefs_mut(),
@@ -8951,6 +8939,9 @@ impl ShellApp {
                             .store()
                             .persist()
                             .expect("prefs persist failed");
+                        if row.key == "settings_grid_sub_info" {
+                            self.pipeline.request_widgets_refresh();
+                        }
                     }
                     self.display_segments.insert(row.key.to_owned(), key);
                 }
@@ -8994,6 +8985,50 @@ impl ShellApp {
                     settings_style,
                     row.key,
                 );
+            }
+            DisplayRowKind::TimePicker => {
+                let mut value = self.repo.prefs().get_grid_evening_start();
+                let changed = ui
+                    .allocate_ui(egui::vec2(ui.available_width(), 56.0), |ui| {
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(0, 8))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    styled_label(
+                                        ui,
+                                        &resolve_string(row.key),
+                                        TypeToken::BodyMedium,
+                                        scheme.on_surface,
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            sleepy_app::render::time_picker_field::time_field_with_dialog(
+                                                ui,
+                                                scheme,
+                                                egui::Id::unique("display_grid_evening_start"),
+                                                &mut value,
+                                                "",
+                                                150.0,
+                                                false,
+                                            )
+                                        },
+                                    )
+                                    .inner
+                                })
+                                .inner
+                            })
+                            .inner
+                    })
+                    .inner;
+                if changed {
+                    self.repo.prefs_mut().set_grid_evening_start(&value);
+                    self.repo
+                        .prefs()
+                        .store()
+                        .persist()
+                        .expect("prefs persist failed");
+                }
             }
             _ => {
                 show_settings_row(
@@ -10208,6 +10243,43 @@ mod segmented_fix {
         let opened = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
         assert!(opened.contains(&trigger_sub), "开启后应出现触发条件说明");
         assert!(opened.contains(&scope_today), "开启后应出现作用范围开关");
+    }
+
+    #[test]
+    fn evening_start_row_follows_auto_hide_toggle() {
+        // 自动隐藏晚间关闭时不出现晚间起点; 开启后出现标题与已设时间。
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let base = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 5000.0),
+            )),
+            ..Default::default()
+        };
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            Some(PipelineTier::Full),
+            Some(data.paths()),
+        )
+        .unwrap();
+        let style = app.settings_style(UiStyle::LiquidGlass);
+        let title = resolve_string("settings_grid_evening_start");
+        let closed = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        assert!(
+            !closed.contains(&title),
+            "自动隐藏晚间关闭时不应出现晚间起点"
+        );
+        app.repo.prefs_mut().set_grid_auto_hide_empty_evening(true);
+        app.repo.prefs_mut().set_grid_evening_start("19:30");
+        let _ = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        let opened = nearest_page_texts(&ctx, &mut app, &base, &scheme, style);
+        assert!(opened.contains(&title), "开启后应出现晚间起点标题");
+        assert!(
+            opened.iter().any(|text| text == "19:30"),
+            "晚间起点应显示已设时间"
+        );
     }
 }
 

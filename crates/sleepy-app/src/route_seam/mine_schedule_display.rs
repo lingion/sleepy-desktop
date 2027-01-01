@@ -14,6 +14,8 @@ pub(crate) fn paint(
 ) {
     prepare_sliders(app, ui);
     use sleepy_app::render::settings::show_settings_footer;
+    use sleepy_app::render::strings::resolve_string;
+    use sleepy_app::theme::type_scale::TypeToken;
     let rows = common_rows(app.repo.prefs().is_nearest_busy_day());
     let nearest_start = rows
         .iter()
@@ -70,7 +72,20 @@ pub(crate) fn paint(
         }
     });
     sleepy_app::render::settings::show_display_group(ui, scheme, settings_style, |ui| {
-        for row in grid_rows(false) {
+        let rows = grid_rows(app.repo.prefs().is_grid_auto_hide_empty_evening());
+        for row in rows {
+            if row.key == "settings_grid_sub_info" {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(0, 12))
+                    .show(ui, |ui| {
+                        crate::styled_label(
+                            ui,
+                            &resolve_string("settings_grid_sub_info"),
+                            TypeToken::BodyMedium,
+                            scheme.on_surface,
+                        );
+                    });
+            }
             app.paint_display_row(ui, scheme, settings_style, &row);
         }
     });
