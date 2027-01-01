@@ -37,10 +37,8 @@ fn items(n: usize) -> Vec<PlacedWidgetItem> {
 }
 
 /// 空态内容(文案+按钮整体)中心应与可用区域中心对齐, 相差不超过 1。
-/// 可用区域高度在 ScrollArea 内容域恒为 INFINITY, 退回 clip_rect 可见视口
-/// 高度; 这里用与实现相同的口径独立算一遍期望中心(cursor 起点+可用宽高的
-/// 一半), 再用真正画出来的文字/按钮矩形的并集中心去核对, 不是同一份代码
-/// 抄一遍断言自己。
+/// egui 0.38 ScrollArea 使用有限的内容 max_rect(scroll_area.rs:864-878),
+/// 本用例验证有限可用区域; 无限高度回退由下方带上方占位的用例单独覆盖。
 #[test]
 fn empty_state_content_center_matches_available_area_center() {
     let ctx = Context::default();
@@ -54,15 +52,11 @@ fn empty_state_content_center_matches_available_area_center() {
             .show(ui, |ui| {
                 let avail_w = ui.available_width();
                 let avail_h = ui.available_height();
-                let area_h = if avail_h.is_finite() {
-                    avail_h
-                } else {
-                    ui.clip_rect().height()
-                };
+                assert!(avail_h.is_finite(), "普通滚动区应验证有限高度分支");
                 let origin = ui.cursor().min;
                 expected_center = Some(egui::pos2(
                     origin.x + avail_w * 0.5,
-                    origin.y + area_h.max(0.0) * 0.5,
+                    origin.y + avail_h.max(0.0) * 0.5,
                 ));
                 show_management_rows(ui, &scheme, Vec::new(), style());
             });
@@ -207,6 +201,8 @@ fn three_rows_paint_two_separators_in_one_group_card() {
 /// 内容高度不应超出剩余可见区(更不应超出视口底)。
 /// 口径与 show_management_empty_state 一致: clip_rect 是整个滚动视口, 不是
 /// 从当前内容起点往下的剩余可见高度, 必须减去起点以上占用的部分。
+/// 普通 ScrollArea 在 egui 0.38 给有限内容高度, 因此显式给子 Ui 无限的
+/// max_rect, 同时继承有限 clip_rect, 确保实际进入无限高度回退分支。
 #[test]
 fn empty_state_in_scroll_area_with_content_above_fits_remaining_viewport() {
     let ctx = Context::default();
@@ -221,21 +217,24 @@ fn empty_state_in_scroll_area_with_content_above_fits_remaining_viewport() {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.add_space(100.0);
-                let avail_w = ui.available_width();
-                let avail_h = ui.available_height();
-                let area_h = if avail_h.is_finite() {
-                    avail_h
-                } else {
-                    (ui.clip_rect().bottom() - ui.cursor().top()).max(0.0)
-                };
-                let origin = ui.cursor().min;
-                origin_top = origin.y;
-                viewport_bottom = ui.clip_rect().bottom();
-                expected_center = Some(egui::pos2(
-                    origin.x + avail_w * 0.5,
-                    origin.y + area_h * 0.5,
-                ));
-                show_management_rows(ui, &scheme, Vec::new(), style());
+                let mut content_rect = ui.available_rect_before_wrap();
+                content_rect.max.y = f32::INFINITY;
+                ui.scope_builder(egui::UiBuilder::new().max_rect(content_rect), |ui| {
+                    assert!(
+                        !ui.available_height().is_finite(),
+                        "夹具必须进入无限内容高度的回退分支"
+                    );
+                    let origin = ui.cursor().min;
+                    origin_top = origin.y;
+                    viewport_bottom = ui.clip_rect().bottom();
+                    assert!(viewport_bottom.is_finite(), "可见视口底边必须有限");
+                    let remaining_viewport = egui::Rect::from_min_max(
+                        origin,
+                        egui::pos2(origin.x + ui.available_width(), viewport_bottom),
+                    );
+                    expected_center = Some(remaining_viewport.center());
+                    show_management_rows(ui, &scheme, Vec::new(), style());
+                });
             });
     });
     out.textures_delta.clear();
