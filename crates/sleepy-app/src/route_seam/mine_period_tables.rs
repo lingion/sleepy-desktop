@@ -3,7 +3,7 @@
 //! 第 4 步新增: 复制(Copy(id))图标开命名弹窗, 与编辑页复制弹窗共用同一个
 //! 绘制函数 `render::period_edit::draw_period_copy_dialog`, 外层 Modal 包裹
 //! 用 `route_seam::dialog_shell` 公共小工具(第 3 步引入, 本处第二处复用)。
-use crate::ShellApp;
+use crate::{ShellApp, Subpage};
 use sleepy_app::render::manage::{show_period_tables, PeriodsPageAction};
 use sleepy_app::render::period_edit::{draw_period_copy_dialog, PeriodEditAction};
 use sleepy_app::theme::palette::WakeUpColorScheme;
@@ -22,7 +22,7 @@ pub(crate) fn paint(
     let action = show_period_tables(ui, scheme, ui_style, &periods, &tables);
     match action {
         Some(PeriodsPageAction::Edit(id)) => app.open_period_edit(id),
-        Some(PeriodsPageAction::CreateNew) => app.create_period_table_and_edit(),
+        Some(PeriodsPageAction::CreateNew) => app.push_subpage(Subpage::CreatePeriodTable),
         Some(PeriodsPageAction::Copy(id)) => app.open_period_copy_dialog_from_list(id),
         None => {}
     }

@@ -25,7 +25,10 @@ use sleepy_app::render::period_edit::{
     draw_period_copy_dialog, draw_period_delete_dialog, draw_period_edit_page,
     draw_period_preview_dialog, PendingShareExport, PeriodEditAction,
 };
+use sleepy_app::render::sheet_shell;
 use sleepy_app::render::strings::{resolve_string, resolve_string_locale};
+use sleepy_app::render::theme::EguiOsTheme;
+use sleepy_app::theme::mode::resolve_theme;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_core::prefs::store::UiStyle;
 
@@ -241,13 +244,15 @@ fn paint_copy_dialog_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeU
     }
 }
 
-/// 分享面板(PeriodTableShareSheet.kt 对位, C09g 第 5 步)。`show_share_sheet`
-/// 为真才显示; 两行与落盘复用 `super::export` 既有函数, 不重写生成器/写入
-/// 通道。面板不自动关闭(生成待导出内容后仍停留), 挡板点击/Esc 走
-/// `should_close()` 关闭面板(main.rs::dismiss_period_edit_dialog_on_back 同一
-/// 优先级, 不退出整个编辑页)。面板内容绘制(`draw_period_share_sheet`)与
-/// `ShareSheetAction` 迁到了 `render::period_edit`(金像截图批次, lib 层才能
-/// 被 tests/golden 外部调用), 本文件只负责 Modal 包裹与写盘/仓库副作用。
+/// 分享面板(PeriodTableShareSheet.kt 对位, C09g 第 5 步; 本步改底部面板
+/// 外壳, 安卓原型就是底部面板不是居中弹窗)。`show_share_sheet` 为真才
+/// 显示; 两行与落盘复用 `super::export` 既有函数, 不重写生成器/写入通道。
+/// 面板不自动关闭(生成待导出内容后仍停留), 挡板点击/Esc 走 `dismissed`
+/// 关闭面板(main.rs::dismiss_period_edit_dialog_on_back 同一优先级, 不退出
+/// 整个编辑页, 该函数直接翻状态位, 与外壳实现无关)。面板内容绘制
+/// (`draw_period_share_sheet`)与 `ShareSheetAction` 在 `render::period_edit`
+/// (金像截图批次, lib 层才能被 tests/golden 外部调用), 本文件只负责外壳
+/// 包裹与写盘/仓库副作用。
 fn paint_share_sheet_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
     let Some(state) = app.period_edit.as_ref() else {
         return;
@@ -260,24 +265,34 @@ fn paint_share_sheet_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeU
     let mut pending_path = state.share_pending_path.clone();
     let status = state.share_status.clone();
     let style = app.repo.prefs().get_ui_style();
-    let width = content_width(ui);
-    let modal = egui::Modal::new(egui::Id::unique("period_edit_share_sheet"))
-        .frame(frame(scheme))
-        .show(ui.ctx(), |ui| {
-            ui.set_width(width);
-            sleepy_app::render::period_edit::draw_period_share_sheet(
+    let glass_present = app.sheet_glass_present();
+    // 本面板宿主(period_edit 子页)未把逐帧 dark 往下传, 按
+    // main.rs::paint_conflict_sheet(sheet_glass_present 同类先例)同口径
+    // 现取 OS 深浅。
+    let dark = resolve_theme(app.repo.prefs(), &EguiOsTheme(ui.ctx().system_theme()));
+    let mut action = None;
+    let shell = sheet_shell::show_bottom_sheet(
+        ui.ctx(),
+        scheme,
+        style,
+        dark,
+        egui::Id::unique("period_edit_share_sheet"),
+        |ui| {
+            action = sleepy_app::render::period_edit::draw_period_share_sheet(
                 ui,
                 scheme,
                 style,
+                glass_present,
                 &pending,
                 &mut pending_path,
                 &status,
-            )
-        });
+            );
+        },
+    );
     if let Some(state) = app.period_edit.as_mut() {
         state.share_pending_path = pending_path;
     }
-    match modal.inner {
+    match action {
         Some(sleepy_app::render::period_edit::ShareSheetAction::Generate(entry)) => {
             let now_local = app.data_now();
             let stamp = sleepy_app::screens::today::share::share_stamp(now_local);
@@ -336,7 +351,7 @@ fn paint_share_sheet_modal(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeU
             }
         }
         None => {
-            if modal.should_close() {
+            if shell.dismissed {
                 if let Some(state) = app.period_edit.as_mut() {
                     state.show_share_sheet = false;
                 }

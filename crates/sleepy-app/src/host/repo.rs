@@ -206,6 +206,50 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         self.get_all_tables().into_iter().find(|t| t.id == id)
     }
 
+    /// 与通知消费方共用有效提醒范围，未手选时只包含当前课表。
+    pub fn get_reminder_tables(&self) -> Vec<TimeTable> {
+        crate::desktop::reminder::resolve_reminder_table_scope(
+            &self.get_all_tables(),
+            self.prefs.get_current_table_id(),
+        )
+    }
+
+    /// ScheduleRepository.kt:310-325：首次手选冻结全部可见开关，事务只更新提醒列。
+    pub fn set_table_reminder_enabled(&mut self, id: i64, enabled: bool) -> Result<bool, String> {
+        let changed = ScheduleImportStore::atomic(self, |repo| {
+            let tables = repo.get_all_tables();
+            let effective = crate::desktop::reminder::resolve_reminder_table_scope(
+                &tables,
+                repo.prefs.get_current_table_id(),
+            );
+            let Some(current) = effective.iter().find(|table| table.id == id) else {
+                return Ok(false);
+            };
+            if current.reminder_enabled == enabled {
+                return Ok(false);
+            }
+            repo.capture_for_undo();
+            let write = |table_id, value: bool| {
+                repo.conn
+                    .execute(
+                        "UPDATE time_tables SET reminderEnabled=?1, reminderOverride=?1 WHERE id=?2",
+                        rusqlite::params![value, table_id],
+                    )
+                    .map_err(|error| error.to_string())
+            };
+            if tables.iter().all(|table| table.reminder_override.is_none()) {
+                for table in &effective {
+                    write(table.id, table.reminder_enabled)?;
+                }
+            }
+            Ok(write(id, enabled)? > 0)
+        })?;
+        if changed {
+            self.on_data_changed();
+        }
+        Ok(changed)
+    }
+
     pub fn get_default_table(&self) -> Option<TimeTable> {
         SqliteDaos::new(&self.conn).get_default()
     }

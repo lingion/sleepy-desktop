@@ -1,7 +1,7 @@
 //! B00 路由接缝预埋: `paint_course_edit` 原样搬迁到本文件, 行为零变化。
-use crate::{styled_label, ShellApp};
+use crate::ShellApp;
 use sleepy_app::theme::palette::WakeUpColorScheme;
-use sleepy_app::theme::type_scale::TypeToken;
+use sleepy_core::prefs::store::UiStyle;
 
 /// course-edit 批: AddCourseScreen 绘制消费(决策全部走 screens/edit 模型)。
 pub(crate) fn paint_course_edit(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
@@ -26,6 +26,7 @@ pub(crate) fn paint_course_edit(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &
         .map(|t| t.max_week)
         .unwrap_or(30)
         .clamp(1, 30);
+    let glass = app.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
     let actions = sleepy_app::render::edit_paint::show_course_editor(
         ui,
         scheme,
@@ -35,9 +36,12 @@ pub(crate) fn paint_course_edit(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &
         &summary,
         &base_time_json,
         max_week,
+        glass,
     );
     if let Some(err) = editor.save_error.clone() {
-        styled_label(ui, &err, TypeToken::BodySmall, scheme.error);
+        if sleepy_app::render::edit_paint::show_save_error_dialog(ui, scheme, &err) {
+            editor.save_error = None;
+        }
     }
     // 保存管线对话框(destinations/冲突/删除确认)。
     let dialog_action = editor

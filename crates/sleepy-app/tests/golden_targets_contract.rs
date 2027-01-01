@@ -9,6 +9,114 @@ use std::collections::BTreeSet;
 use targets::{golden_targets, GoldenFamily, ThemeVariant, WidgetForm};
 
 #[test]
+fn about_update_dialog_frames_include_visible_text() {
+    let targets: Vec<_> = golden_targets()
+        .into_iter()
+        .filter(|t| {
+            matches!(
+                t.component_family,
+                Some(targets::ComponentFamily::AboutUpdateDialogAvailable)
+                    | Some(targets::ComponentFamily::AboutUpdateDialogFailed)
+            )
+        })
+        .collect();
+    assert_eq!(targets.len(), 6, "两种更新弹窗各保留三主题");
+    for target in targets {
+        let mut frame = targets::compose_target_frame(&target);
+        // 仅有背景矩形也会产出非空图元，必须确认弹窗文字已经可见。
+        let has_visible_text = frame.primitives.iter().any(|primitive| {
+            if let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive {
+                mesh.vertices.iter().any(|v| {
+                    v.uv != egui::epaint::WHITE_UV
+                        && v.color.a() > 0
+                        && primitive.clip_rect.contains(v.pos)
+                })
+            } else {
+                false
+            }
+        });
+        frame.textures_delta.clear();
+        assert!(has_visible_text, "{}: 不得采集弹窗测量帧", target.id);
+    }
+}
+
+#[test]
+fn conflict_picker_frames_initialize_every_mesh_texture() {
+    let targets: Vec<_> = golden_targets()
+        .into_iter()
+        .filter(|t| {
+            t.family == GoldenFamily::ConflictSchedule && t.header_variant == "picker_three_open"
+        })
+        .collect();
+    assert_eq!(targets.len(), 3, "冲突选课弹窗保留三主题");
+    for target in targets {
+        let mut frame = targets::compose_target_frame(&target);
+        let mesh_textures: BTreeSet<_> = frame
+            .primitives
+            .iter()
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) => Some(mesh.texture_id),
+                _ => None,
+            })
+            .collect();
+        let missing: Vec<_> = mesh_textures
+            .iter()
+            .filter(|id| {
+                !frame
+                    .textures_delta
+                    .set
+                    .get(*id)
+                    .and_then(|deltas| deltas.first())
+                    .is_some_and(|delta| delta.pos.is_none())
+            })
+            .copied()
+            .collect();
+        frame.textures_delta.clear();
+        assert!(!mesh_textures.is_empty(), "{}: 必须有网格图元", target.id);
+        assert!(
+            missing.is_empty(),
+            "{}: 新渲染器需要先收到完整纹理，缺少 {missing:?}",
+            target.id
+        );
+    }
+}
+
+#[test]
+fn lifted_float_card_targets_include_a_real_blur_callback() {
+    let targets: Vec<_> = golden_targets()
+        .into_iter()
+        .filter(|t| t.id.starts_with("shell/float_card/"))
+        .collect();
+    let ids: BTreeSet<_> = targets.iter().map(|t| t.id).collect();
+    assert_eq!(
+        ids,
+        BTreeSet::from([
+            "shell/float_card/float_lifted/single_pane/classic_light.png",
+            "shell/float_card/float_lifted/single_pane/classic_dark.png",
+            "shell/float_card/float_lifted/single_pane/glass_dark.png",
+        ])
+    );
+    for target in targets {
+        let mut frame = targets::compose_target_frame(&target);
+        let callbacks = frame
+            .primitives
+            .iter()
+            .filter(|p| matches!(p.primitive, egui::epaint::Primitive::Callback(_)))
+            .count();
+        if matches!(
+            target.theme,
+            ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
+        ) {
+            assert_eq!(callbacks, 1, "经典主题也必须调用网格真模糊");
+        } else {
+            // 玻璃贴底导航额外绘制背板 callback；数量差异不能靠 callback 地址充数。
+            assert!(callbacks >= 2, "玻璃主题须同时绘制网格模糊和玻璃背板");
+        }
+        frame.textures_delta.clear();
+    }
+}
+
+#[test]
 fn targets_include_dual_and_single_pane() {
     let targets = golden_targets();
     assert!(targets.iter().any(|t| t.id.starts_with("shell/dual_pane/")));
@@ -346,8 +454,8 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
     }
     let total = golden_targets().len();
     assert_eq!(
-        total, 286,
-        "P0 目标数 = 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体)"
+        total, 289,
+        "P0 目标数 = 浮卡模糊3 + 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头变体4 + 组件24(含导入按钮空闲/抓取中两态×四主题 + G06-11 批五玻璃工具条折叠/展开两态×四主题) + G06-11 批六玻璃底部提示条与导入按钮2(仅 glass_light/glass_dark, 安卓该组件只在液态玻璃主题下存在, JwWebViewLoginScreen.kt:1090-1091) + 选择器8 + 课表头变体4 + 课表头无日期8(单栏/双栏×四主题) + 分段切换器4 + 下拉组件8 + 小组件编辑页2 + 设置子页18(G13H/B06: 六路由×三主题) + 提醒页滚动到底部3(三主题) + 周视图整页8(G13H/B06: 两宽度×四主题) + 教务脚本弹窗6(jw-sg-asset 批次2: 提示/输入/单选三场景×经典明暗两主题, 画法与经典/液态玻璃主题无关不拍 glass 两态) + 关于页更新弹窗6(G10-004: 有新版与检查失败两态, 各三主题) + 作息表页18(C09g 第 8 步: 列表/编辑整页+保存预览/删除确认/复制命名/分享面板四弹窗, 共六路由×classic_light/glass_dark/custom_light 三主题) + 编辑课表页12(feat/edit-table-look: 普通/节次卡展开/日期错误/新建四态×台账三主题, 同 SettingsPage 口径不拍 classic_dark) + 冲突叠层课表15(G13-conflict: 两课stack/rail/fold三场景+三课徽标+徽标选课弹窗共五场景×classic_light/glass_dark/custom_light 三主题, 无 classic_dark 变体)"
     );
     // Cards / 导入预览 / 设置子页 P1 未接线, 不得出现在目标 id。
     for t in golden_targets() {

@@ -11,6 +11,14 @@
 //!
 //! 本层只做 UI 状态模型, 不含任何绘制; 渲染消费见
 //! `crate::render::school_select`。
+//!
+//! school-select-look 批: 新增两个像素无关的纯函数——`letter_index_from_ratio`
+//! (AlphabetIndexBar.kt:1038-1040 按下/拖动位置换算字母下标) 与
+//! `current_letter_for_offset`(:300-310 `activeLetter` 的连续坐标版: 安卓用
+//! `firstVisibleItemIndex` 落在某组 `headerIdx..lastSchoolIdx`, 桌面改用滚动
+//! 像素偏移与每组标题的记录偏移比较, 语义等价)。`pending_scroll_to`/
+//! `section_offsets` 是渲染层(`render::school_select`)跨帧传递索引栏跳转目标
+//! 与分组标题位置的会话态, 不含任何绘制。
 
 use sleepy_jw::catalog::School;
 use sleepy_jw::school_recent;
@@ -21,12 +29,59 @@ use sleepy_jw::school_sections::{group_by_letter, SchoolSection};
 #[derive(Debug, Default, Clone)]
 pub struct SchoolSelectState {
     pub query: String,
+    /// 按下/拖动索引栏后待消费的目标滚动偏移(内容坐标, 相对列表内容顶部)。
+    /// 渲染层取走后置回 `None`, 避免同一目标每帧反复把用户后续手动滚动
+    /// 弹回去(对位安卓一次性 `scope.launch { listState.scrollToItem(idx) } `)。
+    pub pending_scroll_to: Option<f32>,
+    /// 上一帧各分组标题相对列表内容顶部的偏移, 按分组出现顺序排列
+    /// (`letterToIndex` 对位, 但桌面记的是像素偏移而非虚拟列表下标)。
+    pub section_offsets: Vec<(String, f32)>,
+    /// school-select-look-custom-url 批新增: 点了自定义教务链接入口行后
+    /// 置 true, 渲染层画完搜索框那一帧若看到为 true 就让搜索框拿到输入
+    /// 焦点并置回 false(对位安卓 `onClick = { focusRequester.requestFocus() }`,
+    /// 这里跨帧一次性消费, 不重复抢焦点)。
+    pub focus_search: bool,
 }
 
 impl SchoolSelectState {
     pub fn new() -> Self {
         Self::default()
     }
+}
+
+/// `AlphabetIndexBar` 的 `pointerInput`(:1038-1040) 直译: 按 y 相对索引栏高度
+/// 的比例换算字母下标。`ratio` 钳制到 `[0, 0.999]`(安卓同一下界/上界), 再乘
+/// 字母数后向下取整。`letter_count == 0` 或 `bar_height <= 0.0` 时无字母可选,
+/// 返回 `None`(安卓 `idx in letters.indices` 判定的空列表分支)。
+pub fn letter_index_from_ratio(y: f32, bar_height: f32, letter_count: usize) -> Option<usize> {
+    if letter_count == 0 || bar_height <= 0.0 {
+        return None;
+    }
+    let ratio = (y / bar_height).clamp(0.0, 0.999);
+    let idx = (ratio * letter_count as f32).floor() as usize;
+    Some(idx.min(letter_count - 1))
+}
+
+/// `activeLetter`(:299-310) 连续坐标版: 取 `section_offsets` 中偏移不超过
+/// 当前滚动偏移的最后一组——即列表顶部所在(或已越过)的那一组。顶部仍在首组
+/// 标题之前(最近学校卡片区)时没有任何偏移满足条件, 返回 `None`, 对位安卓
+/// `firstVisible` 落在 `sectionStartIndex` 之前的推荐卡/最近卡区间。
+/// `section_offsets` 必须按出现顺序(偏移递增)排列, 调用方(渲染层逐组绘制
+/// 累加)已保证这一点。
+pub fn current_letter_for_offset(
+    section_offsets: &[(String, f32)],
+    scroll_offset: f32,
+) -> Option<String> {
+    const EPSILON: f32 = 0.5;
+    let mut current: Option<&str> = None;
+    for (letter, offset) in section_offsets {
+        if *offset <= scroll_offset + EPSILON {
+            current = Some(letter.as_str());
+        } else {
+            break;
+        }
+    }
+    current.map(str::to_string)
 }
 
 /// 选校页对外产出的唯一动作: 用户点中一所可导入的学校。
@@ -123,5 +178,62 @@ mod tests {
         let resolved = recent_schools(&keys, &schools);
         assert_eq!(resolved.len(), 1, "已下架 key 跳过, 不留占位");
         assert_eq!(resolved[0].name, "甲");
+    }
+
+    #[test]
+    fn letter_index_from_ratio_top_is_first_letter() {
+        assert_eq!(letter_index_from_ratio(0.0, 300.0, 5), Some(0));
+    }
+
+    #[test]
+    fn letter_index_from_ratio_bottom_is_last_letter() {
+        // y == bar_height 对应 ratio 钳制到 0.999, 仍落在最后一个字母上。
+        assert_eq!(letter_index_from_ratio(300.0, 300.0, 5), Some(4));
+    }
+
+    #[test]
+    fn letter_index_from_ratio_out_of_range_clamps_to_ends() {
+        assert_eq!(letter_index_from_ratio(-50.0, 300.0, 5), Some(0));
+        assert_eq!(letter_index_from_ratio(3000.0, 300.0, 5), Some(4));
+    }
+
+    #[test]
+    fn letter_index_from_ratio_mid_point_rounds_down() {
+        // ratio=0.5 * 5 = 2.5 → floor = 2。
+        assert_eq!(letter_index_from_ratio(150.0, 300.0, 5), Some(2));
+    }
+
+    #[test]
+    fn letter_index_from_ratio_no_letters_or_zero_height_is_none() {
+        assert_eq!(letter_index_from_ratio(10.0, 300.0, 0), None);
+        assert_eq!(letter_index_from_ratio(10.0, 0.0, 5), None);
+    }
+
+    #[test]
+    fn current_letter_for_offset_before_first_section_is_none() {
+        let offsets = vec![("A".to_string(), 120.0), ("B".to_string(), 400.0)];
+        assert_eq!(current_letter_for_offset(&offsets, 0.0), None);
+    }
+
+    #[test]
+    fn current_letter_for_offset_picks_last_offset_not_exceeding_scroll() {
+        let offsets = vec![("A".to_string(), 120.0), ("B".to_string(), 400.0)];
+        assert_eq!(
+            current_letter_for_offset(&offsets, 150.0),
+            Some("A".to_string())
+        );
+        assert_eq!(
+            current_letter_for_offset(&offsets, 400.0),
+            Some("B".to_string())
+        );
+        assert_eq!(
+            current_letter_for_offset(&offsets, 999.0),
+            Some("B".to_string())
+        );
+    }
+
+    #[test]
+    fn current_letter_for_offset_empty_sections_is_none() {
+        assert_eq!(current_letter_for_offset(&[], 500.0), None);
     }
 }

@@ -1,0 +1,330 @@
+{
+  "android_ref": "b356e2349f2faa35fb760a9d76a66e573ba207dc",
+  "strings": [
+    {
+      "locale": "zh-CN",
+      "key": "appearance_header_alignment_center",
+      "value": "时间整体居中"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_header_alignment_dash",
+      "value": "短横线对齐"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_header_hanging",
+      "value": "左右移动 %1$s 个开始时间宽度"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_header_hide_time",
+      "value": "隐藏时间行"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_header_hide_time_sub",
+      "value": "旧式表头只显示节次，不显示上课时间（实验性，默认关闭）"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_header_layout",
+      "value": "布局"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_header_preview",
+      "value": "实时预览"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_header_show_x",
+      "value": "显示“第 X 节”"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_header_time_alignment",
+      "value": "时间对齐方式"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_layout_legacy",
+      "value": "旧式表头"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_layout_three_line",
+      "value": "三行表头"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "appearance_period_header",
+      "value": "节次表头"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "back",
+      "value": "返回"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_header_alignment_center",
+      "value": "Center full time"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_header_alignment_dash",
+      "value": "Align dash"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_header_hanging",
+      "value": "Move left/right by %1$s start-time widths"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_header_hide_time",
+      "value": "Hide time row"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_header_hide_time_sub",
+      "value": "Show only period numbers in the legacy header (experimental, off by default)"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_header_layout",
+      "value": "Layout"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_header_preview",
+      "value": "Live preview"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_header_show_x",
+      "value": "Show “Period X”"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_header_time_alignment",
+      "value": "Time alignment"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_layout_legacy",
+      "value": "Legacy header"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_layout_three_line",
+      "value": "Three-line header"
+    },
+    {
+      "locale": "en",
+      "key": "appearance_period_header",
+      "value": "Period headers"
+    },
+    {
+      "locale": "en",
+      "key": "back",
+      "value": "Back"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_header_alignment_center",
+      "value": "Centrar hora completa"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_header_alignment_dash",
+      "value": "Alinear guion"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_header_hanging",
+      "value": "Mover a izquierda/derecha %1$s anchos de hora de inicio"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_header_hide_time",
+      "value": "Ocultar fila de hora"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_header_hide_time_sub",
+      "value": "Solo el número de periodo en el encabezado clásico (experimental, desactivado)"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_header_layout",
+      "value": "Diseño"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_header_preview",
+      "value": "Vista previa en vivo"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_header_show_x",
+      "value": "Mostrar «Período X»"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_header_time_alignment",
+      "value": "Alineación de la hora"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_layout_legacy",
+      "value": "Encabezado clásico"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_layout_three_line",
+      "value": "Encabezado de tres líneas"
+    },
+    {
+      "locale": "es",
+      "key": "appearance_period_header",
+      "value": "Encabezados de período"
+    },
+    {
+      "locale": "es",
+      "key": "back",
+      "value": "Atrás"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_header_alignment_center",
+      "value": "時刻全体を中央揃え"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_header_alignment_dash",
+      "value": "ハイフンで揃える"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_header_hanging",
+      "value": "開始時刻幅 %1$s 個分 左右移動"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_header_hide_time",
+      "value": "時間行を表示しない"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_header_hide_time_sub",
+      "value": "旧式ヘッダーで限のみ表示（実験的、デフォルト OFF）"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_header_layout",
+      "value": "レイアウト"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_header_preview",
+      "value": "ライブプレビュー"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_header_show_x",
+      "value": "「第 X 限」を表示"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_header_time_alignment",
+      "value": "時刻の配置"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_layout_legacy",
+      "value": "旧式ヘッダー"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_layout_three_line",
+      "value": "3行ヘッダー"
+    },
+    {
+      "locale": "ja",
+      "key": "appearance_period_header",
+      "value": "時限ヘッダー"
+    },
+    {
+      "locale": "ja",
+      "key": "back",
+      "value": "戻る"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_header_alignment_center",
+      "value": "時間整體置中"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_header_alignment_dash",
+      "value": "短橫線對齊"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_header_hanging",
+      "value": "左右移动 %1$s 个开始时间宽度"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_header_hide_time",
+      "value": "隱藏時間列"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_header_hide_time_sub",
+      "value": "舊式表頭僅顯示節次，不顯示上課時間（實驗性，預設關閉）"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_header_layout",
+      "value": "佈局"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_header_preview",
+      "value": "即時預覽"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_header_show_x",
+      "value": "显示“第 X 节”"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_header_time_alignment",
+      "value": "時間對齊方式"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_layout_legacy",
+      "value": "舊式表頭"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_layout_three_line",
+      "value": "三行表頭"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "appearance_period_header",
+      "value": "節次表頭"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "back",
+      "value": "返回"
+    }
+  ]
+}

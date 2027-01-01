@@ -26,7 +26,7 @@ use crate::screens::mine::settings::holiday::{
 };
 use crate::screens::mine::settings::layout::{group_corner_dp, SettingsStyle};
 use crate::screens::mine::settings::reminder::short_date_slash;
-use crate::screens::today::model::{localized_day, DAY_NAMES};
+use crate::screens::today::model::current_day_name;
 use crate::theme::palette::WakeUpColorScheme;
 use sleepy_core::prefs::store::UiStyle;
 
@@ -36,7 +36,7 @@ fn date_weekday_label(date: NaiveDate) -> String {
     format!(
         "{} ({})",
         short_date_slash(date),
-        localized_day(date.weekday().number_from_monday() as i32, &DAY_NAMES)
+        current_day_name(date.weekday().number_from_monday() as i32)
     )
 }
 

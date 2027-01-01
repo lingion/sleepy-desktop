@@ -255,13 +255,32 @@ pub fn paint_expandable_card(
     title: &str,
     state: &mut ExpandableCardState,
 ) {
+    let _ = paint_expandable_card_with_content(ui, scheme, style, title, state, |ui| {
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(corner_radius(ShapeToken::Small) as u8),
+            scheme.surface_container_high,
+        );
+    });
+}
+
+/// 设置页与组件场景共用的折叠卡；只有展开时才绘制并返回内容动作。
+pub fn paint_expandable_card_with_content<R>(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: CardStyle,
+    title: &str,
+    state: &mut ExpandableCardState,
+    content: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
     let corner = card_corner_dp(style);
     let header_min = header_min_height_dp(style);
     let pad_x = header_horizontal_padding_dp();
     let pad_y = header_vertical_padding_dp();
     let content_pad = card_content_padding_dp(style);
-    // 展开内容占位块高度(真实内容由接入页面提供, 组件场景固定 24dp 便于比对)。
-    const CONTENT_PLACEHOLDER_DP: f32 = 24.0;
+    let mut result = None;
 
     // 卡片底: surfaceContainer, 圆角按形态; 内容在卡内排。
     egui::Frame::new()
@@ -269,6 +288,7 @@ pub fn paint_expandable_card(
         .corner_radius(egui::CornerRadius::same(corner as u8))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
             // 头部行: 固定高度至少 header_min, 横向 16 / 纵向 8 内边距, 标题与箭头水平居中。
             let header_rect = egui::Rect::from_min_size(
                 ui.cursor().min,
@@ -278,6 +298,13 @@ pub fn paint_expandable_card(
                 ),
             );
             let resp = ui.allocate_rect(header_rect, egui::Sense::click());
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    ui.is_enabled(),
+                    crate::render::strings::resolve_string(title),
+                )
+            });
             if resp.clicked() {
                 state.toggle();
             }
@@ -325,30 +352,21 @@ pub fn paint_expandable_card(
             };
             let tint = scheme.on_surface_variant;
             paint_icon(ui.painter(), icon, icon_rect, tint);
-            // 展开内容: 仅当 expanded, 按 content_pad 内缩(glasmio 为 0),
-            // 真实占用纵向空间, 让卡片高度 = 头部 + 内容 padding + 占位块。
             if state.expanded() {
-                let top = header_rect.max.y;
-                let content_height = content_pad.top + CONTENT_PLACEHOLDER_DP + content_pad.bottom;
-                let content_rect = egui::Rect::from_min_size(
-                    egui::pos2(header_rect.min.x, top),
-                    egui::vec2(header_rect.width(), content_height),
-                );
-                ui.allocate_rect(content_rect, egui::Sense::hover());
-                let placeholder_rect = egui::Rect::from_min_size(
-                    egui::pos2(header_rect.min.x + content_pad.left, top + content_pad.top),
-                    egui::vec2(
-                        (header_rect.width() - content_pad.left - content_pad.right).max(0.0),
-                        CONTENT_PLACEHOLDER_DP,
-                    ),
-                );
-                ui.painter().rect_filled(
-                    placeholder_rect,
-                    egui::CornerRadius::same(corner_radius(ShapeToken::Small) as u8),
-                    scheme.surface_container_high,
+                result = Some(
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin {
+                            left: content_pad.left as i8,
+                            right: content_pad.right as i8,
+                            top: content_pad.top as i8,
+                            bottom: content_pad.bottom as i8,
+                        })
+                        .show(ui, content)
+                        .inner,
                 );
             }
         });
+    result
 }
 
 #[cfg(test)]

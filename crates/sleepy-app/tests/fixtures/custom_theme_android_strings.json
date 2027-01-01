@@ -1,0 +1,830 @@
+{
+  "android_ref": "b356e2349f2faa35fb760a9d76a66e573ba207dc",
+  "strings": [
+    {
+      "locale": "zh-CN",
+      "key": "back",
+      "value": "返回"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "cancel",
+      "value": "取消"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "delete",
+      "value": "删除"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "save",
+      "value": "保存"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "schedule_week_prefix",
+      "value": "第 %1$d 周"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_custom_default_name",
+      "value": "主题 %1$d"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_custom_edit",
+      "value": "编辑主题"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_custom_name_label",
+      "value": "主题名称"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_delete_confirm",
+      "value": "删除这个自定义主题?"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_delete_confirm_body",
+      "value": "删除后使用该主题的页面与小组件将回落到默认主题「淡紫」。"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_from_seed",
+      "value": "选主色生成整套"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_from_seed_desc",
+      "value": "选一个主色,自动配出全套协调配色"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_manual",
+      "value": "逐角色手选"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_manual_desc",
+      "value": "分别指定主交互色、次级强调、第三强调与表面中性色"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_preview",
+      "value": "预览"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_preview_card_room",
+      "value": "教一 302"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_preview_card_title",
+      "value": "高等数学"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_random",
+      "value": "随机生成"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_editor_random_desc",
+      "value": "随机一套配色,不合适再点一次"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_name_default",
+      "value": "淡紫"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_name_ocean",
+      "value": "海蓝"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_name_peach",
+      "value": "蜜桃粉"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_name_slate",
+      "value": "石板灰"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_name_spring",
+      "value": "春绿"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_new",
+      "value": "新建主题"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_role_primary",
+      "value": "主交互色"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_role_primary_desc",
+      "value": "按钮、选中态、当前周胶囊、链接色"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_role_secondary",
+      "value": "次级强调"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_role_secondary_desc",
+      "value": "芯片、次级容器底色"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_role_surface",
+      "value": "表面中性色"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_role_surface_desc",
+      "value": "背景与卡片的底色倾向"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_role_tertiary",
+      "value": "第三强调"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "theme_role_tertiary_desc",
+      "value": "节次 chip 等点缀色"
+    },
+    {
+      "locale": "en",
+      "key": "back",
+      "value": "Back"
+    },
+    {
+      "locale": "en",
+      "key": "cancel",
+      "value": "Cancel"
+    },
+    {
+      "locale": "en",
+      "key": "delete",
+      "value": "Delete"
+    },
+    {
+      "locale": "en",
+      "key": "save",
+      "value": "Save"
+    },
+    {
+      "locale": "en",
+      "key": "schedule_week_prefix",
+      "value": "Week %1$d"
+    },
+    {
+      "locale": "en",
+      "key": "theme_custom_default_name",
+      "value": "Theme %1$d"
+    },
+    {
+      "locale": "en",
+      "key": "theme_custom_edit",
+      "value": "Edit theme"
+    },
+    {
+      "locale": "en",
+      "key": "theme_custom_name_label",
+      "value": "Theme name"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_delete_confirm",
+      "value": "Delete this custom theme?"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_delete_confirm_body",
+      "value": "Pages and widgets using it will fall back to the default Lilac theme."
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_from_seed",
+      "value": "Build from a primary color"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_from_seed_desc",
+      "value": "Pick one primary color and get a coordinated full set"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_manual",
+      "value": "Pick roles manually"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_manual_desc",
+      "value": "Set primary, secondary, tertiary and surface colors one by one"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_preview",
+      "value": "Preview"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_preview_card_room",
+      "value": "Bldg 1 · 302"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_preview_card_title",
+      "value": "Advanced Math"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_random",
+      "value": "Randomize"
+    },
+    {
+      "locale": "en",
+      "key": "theme_editor_random_desc",
+      "value": "Generate a random palette; tap again if it does not fit"
+    },
+    {
+      "locale": "en",
+      "key": "theme_name_default",
+      "value": "Lilac"
+    },
+    {
+      "locale": "en",
+      "key": "theme_name_ocean",
+      "value": "Ocean"
+    },
+    {
+      "locale": "en",
+      "key": "theme_name_peach",
+      "value": "Peach"
+    },
+    {
+      "locale": "en",
+      "key": "theme_name_slate",
+      "value": "Slate"
+    },
+    {
+      "locale": "en",
+      "key": "theme_name_spring",
+      "value": "Spring"
+    },
+    {
+      "locale": "en",
+      "key": "theme_new",
+      "value": "New theme"
+    },
+    {
+      "locale": "en",
+      "key": "theme_role_primary",
+      "value": "Primary"
+    },
+    {
+      "locale": "en",
+      "key": "theme_role_primary_desc",
+      "value": "Buttons, selection, current-week pill, links"
+    },
+    {
+      "locale": "en",
+      "key": "theme_role_secondary",
+      "value": "Secondary"
+    },
+    {
+      "locale": "en",
+      "key": "theme_role_secondary_desc",
+      "value": "Chips and secondary containers"
+    },
+    {
+      "locale": "en",
+      "key": "theme_role_surface",
+      "value": "Surface neutral"
+    },
+    {
+      "locale": "en",
+      "key": "theme_role_surface_desc",
+      "value": "Background and card tint tendency"
+    },
+    {
+      "locale": "en",
+      "key": "theme_role_tertiary",
+      "value": "Tertiary"
+    },
+    {
+      "locale": "en",
+      "key": "theme_role_tertiary_desc",
+      "value": "Accent chips such as period tags"
+    },
+    {
+      "locale": "es",
+      "key": "back",
+      "value": "Atrás"
+    },
+    {
+      "locale": "es",
+      "key": "cancel",
+      "value": "Cancelar"
+    },
+    {
+      "locale": "es",
+      "key": "delete",
+      "value": "Eliminar"
+    },
+    {
+      "locale": "es",
+      "key": "save",
+      "value": "Guardar"
+    },
+    {
+      "locale": "es",
+      "key": "schedule_week_prefix",
+      "value": "Semana %1$d"
+    },
+    {
+      "locale": "es",
+      "key": "theme_custom_default_name",
+      "value": "Tema %1$d"
+    },
+    {
+      "locale": "es",
+      "key": "theme_custom_edit",
+      "value": "Editar tema"
+    },
+    {
+      "locale": "es",
+      "key": "theme_custom_name_label",
+      "value": "Nombre del tema"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_delete_confirm",
+      "value": "¿Eliminar este tema personalizado?"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_delete_confirm_body",
+      "value": "Las páginas y widgets que lo usen volverán al tema predeterminado «Lila»."
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_from_seed",
+      "value": "Crear desde un color principal"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_from_seed_desc",
+      "value": "Elige un color principal y obtén un set completo coordinado"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_manual",
+      "value": "Elegir roles manualmente"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_manual_desc",
+      "value": "Define principal, secundario, terciario y neutro de superficie uno a uno"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_preview",
+      "value": "Vista previa"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_preview_card_room",
+      "value": "Edif. 1 · 302"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_preview_card_title",
+      "value": "Matemáticas"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_random",
+      "value": "Aleatorio"
+    },
+    {
+      "locale": "es",
+      "key": "theme_editor_random_desc",
+      "value": "Genera una paleta al azar; toca de nuevo si no encaja"
+    },
+    {
+      "locale": "es",
+      "key": "theme_name_default",
+      "value": "Lila"
+    },
+    {
+      "locale": "es",
+      "key": "theme_name_ocean",
+      "value": "Océano"
+    },
+    {
+      "locale": "es",
+      "key": "theme_name_peach",
+      "value": "Melocotón"
+    },
+    {
+      "locale": "es",
+      "key": "theme_name_slate",
+      "value": "Pizarra"
+    },
+    {
+      "locale": "es",
+      "key": "theme_name_spring",
+      "value": "Primavera"
+    },
+    {
+      "locale": "es",
+      "key": "theme_new",
+      "value": "Nuevo tema"
+    },
+    {
+      "locale": "es",
+      "key": "theme_role_primary",
+      "value": "Color principal"
+    },
+    {
+      "locale": "es",
+      "key": "theme_role_primary_desc",
+      "value": "Botones, selección, píldora de semana actual, enlaces"
+    },
+    {
+      "locale": "es",
+      "key": "theme_role_secondary",
+      "value": "Énfasis secundario"
+    },
+    {
+      "locale": "es",
+      "key": "theme_role_secondary_desc",
+      "value": "Chips y contenedores secundarios"
+    },
+    {
+      "locale": "es",
+      "key": "theme_role_surface",
+      "value": "Neutro de superficie"
+    },
+    {
+      "locale": "es",
+      "key": "theme_role_surface_desc",
+      "value": "Tendencia del fondo y las tarjetas"
+    },
+    {
+      "locale": "es",
+      "key": "theme_role_tertiary",
+      "value": "Énfasis terciario"
+    },
+    {
+      "locale": "es",
+      "key": "theme_role_tertiary_desc",
+      "value": "Chips decorativos como etiquetas de período"
+    },
+    {
+      "locale": "ja",
+      "key": "back",
+      "value": "戻る"
+    },
+    {
+      "locale": "ja",
+      "key": "cancel",
+      "value": "キャンセル"
+    },
+    {
+      "locale": "ja",
+      "key": "delete",
+      "value": "削除"
+    },
+    {
+      "locale": "ja",
+      "key": "save",
+      "value": "保存"
+    },
+    {
+      "locale": "ja",
+      "key": "schedule_week_prefix",
+      "value": "第 %1$d 週"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_custom_default_name",
+      "value": "テーマ %1$d"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_custom_edit",
+      "value": "テーマを編集"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_custom_name_label",
+      "value": "テーマ名"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_delete_confirm",
+      "value": "このカスタムテーマを削除しますか?"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_delete_confirm_body",
+      "value": "使用中のページとウィジェットは既定の「ライラック」に戻ります。"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_from_seed",
+      "value": "メイン色から一式生成"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_from_seed_desc",
+      "value": "1 色選ぶと、全体が調和した配色を自動生成"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_manual",
+      "value": "ロールごとに手動選択"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_manual_desc",
+      "value": "プライマリ・セカンダリ・ターシャリ・サーフェスを個別に指定"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_preview",
+      "value": "プレビュー"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_preview_card_room",
+      "value": "1 号館 · 302"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_preview_card_title",
+      "value": "解析学"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_random",
+      "value": "ランダム生成"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_editor_random_desc",
+      "value": "ランダムな配色を生成。気に入らなければもう一度"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_name_default",
+      "value": "ライラック"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_name_ocean",
+      "value": "オーシャン"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_name_peach",
+      "value": "ピーチ"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_name_slate",
+      "value": "スレート"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_name_spring",
+      "value": "スプリング"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_new",
+      "value": "新しいテーマ"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_role_primary",
+      "value": "プライマリ"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_role_primary_desc",
+      "value": "ボタン・選択状態・今週カプセル・リンク色"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_role_secondary",
+      "value": "セカンダリ"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_role_secondary_desc",
+      "value": "チップやセカンダリ コンテナ"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_role_surface",
+      "value": "サーフェス中立色"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_role_surface_desc",
+      "value": "背景とカードの色味の傾向"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_role_tertiary",
+      "value": "ターシャリ"
+    },
+    {
+      "locale": "ja",
+      "key": "theme_role_tertiary_desc",
+      "value": "時限チップなどの差し色"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "back",
+      "value": "返回"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "cancel",
+      "value": "取消"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "delete",
+      "value": "刪除"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "save",
+      "value": "儲存"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "schedule_week_prefix",
+      "value": "第 %1$d 週"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_custom_default_name",
+      "value": "主題 %1$d"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_custom_edit",
+      "value": "編輯主題"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_custom_name_label",
+      "value": "主題名稱"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_delete_confirm",
+      "value": "刪除這個自訂主題?"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_delete_confirm_body",
+      "value": "刪除後使用該主題的頁面與小工具將回落到預設主題「淡紫」。"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_from_seed",
+      "value": "選主色產生整套"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_from_seed_desc",
+      "value": "選一個主色,自動配出全套協調配色"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_manual",
+      "value": "逐角色手選"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_manual_desc",
+      "value": "分別指定主互動色、次級強調、第三強調與表面中性色"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_preview",
+      "value": "預覽"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_preview_card_room",
+      "value": "教一 302"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_preview_card_title",
+      "value": "高等數學"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_random",
+      "value": "隨機產生"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_editor_random_desc",
+      "value": "隨機一套配色,不合適再點一次"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_name_default",
+      "value": "淡紫"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_name_ocean",
+      "value": "海藍"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_name_peach",
+      "value": "蜜桃粉"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_name_slate",
+      "value": "石板灰"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_name_spring",
+      "value": "春綠"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_new",
+      "value": "新增主題"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_role_primary",
+      "value": "主互動色"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_role_primary_desc",
+      "value": "按鈕、選中狀態、當前週膠囊、連結色"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_role_secondary",
+      "value": "次級強調"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_role_secondary_desc",
+      "value": "晶片、次級容器底色"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_role_surface",
+      "value": "表面中性色"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_role_surface_desc",
+      "value": "背景與卡片的底色傾向"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_role_tertiary",
+      "value": "第三強調"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "theme_role_tertiary_desc",
+      "value": "節次晶片等點綴色"
+    }
+  ]
+}

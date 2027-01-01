@@ -21,9 +21,6 @@ use sleepy_core::format::schedule_exporter::{
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::prefs::holiday::HolidayTransferEntry;
 
-/// strings.xml:361 share_sheet_title。
-pub const SHARE_SHEET_TITLE: &str = "分享课表";
-
 /// 四格式(五入口): 原生与分享文本共用同一格式本体, 入口仍分列。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShareFormat {
@@ -34,12 +31,13 @@ pub enum ShareFormat {
     Ics,
 }
 
-/// 入口条目(:69-184)。
+/// 入口条目(:69-184)。title_key/subtitle_key 是文案键名,
+/// 绘制时经 render::strings::resolve_string 按当前语言取文案单点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShareEntry {
     pub format: ShareFormat,
-    pub title: &'static str,
-    pub subtitle: &'static str,
+    pub title_key: &'static str,
+    pub subtitle_key: &'static str,
 }
 
 /// 入口清单(顺序不变量: 每次展开都按 UI 顺序)。
@@ -47,28 +45,28 @@ pub fn share_entries() -> [ShareEntry; 5] {
     [
         ShareEntry {
             format: ShareFormat::WebLink,
-            title: "分享网页预览链接", // strings.xml:249
-            subtitle: "生成加密链接，打开即在 Sleepy Web 预览课表", // :250
+            title_key: "export_web_link_title",
+            subtitle_key: "export_web_link_subtitle",
         },
         ShareEntry {
             format: ShareFormat::Native,
-            title: "Sleepy 原生格式",                   // :248
-            subtitle: "完整备份·体积最小·推荐迁移分享", // :251
+            title_key: "export_native_title",
+            subtitle_key: "export_native_subtitle",
         },
         ShareEntry {
             format: ShareFormat::ShareText,
-            title: "分享文本",                            // :368
-            subtitle: "短文本格式，可粘贴到任何聊天工具", // :376
+            title_key: "export_share_title",
+            subtitle_key: "export_share_subtitle",
         },
         ShareEntry {
             format: ShareFormat::WakeUpJson,
-            title: "WakeUp 兼容 JSON", // :366
-            subtitle: "完整课表结构，可被 WakeUp 课表等同类 App 直接导入", // :367
+            title_key: "export_json_title",
+            subtitle_key: "export_json_subtitle",
         },
         ShareEntry {
             format: ShareFormat::Ics,
-            title: "ICS 日历", // :377
-            subtitle: "标准 iCalendar 格式，可导入系统日历 / Google / Apple Calendar", // :415
+            title_key: "export_ics_title",
+            subtitle_key: "export_ics_subtitle",
         },
     ]
 }

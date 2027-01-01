@@ -10,12 +10,14 @@
 
 pub mod bridge_script;
 pub mod capture_bridge;
+pub mod capture_feedback;
 pub mod config;
 pub mod cookie_bridge;
 pub mod cookies;
 pub mod detect;
 pub mod diag_network;
 pub mod diagnostics;
+pub mod domain_match;
 pub mod frames;
 pub mod host_wiring;
 pub mod open_request;
@@ -25,3 +27,4 @@ pub mod protocol_detect;
 pub mod runtime;
 pub mod sep_protocol;
 pub mod shell;
+pub mod ucas_details;

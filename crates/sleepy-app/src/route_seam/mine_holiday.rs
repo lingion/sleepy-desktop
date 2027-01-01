@@ -399,7 +399,25 @@ pub(crate) fn paint(
         .data(|d| d.get_temp::<Option<EditingTarget>>(editing_id))
         .flatten()
     {
-        let action = paint_holiday_edit_dialog(ui.ctx(), scheme, settings_style, &string, &stored);
+        // ui_style/dark/glass_tier 取法同 main.rs 里已接入 dialog_shell 的
+        // jw_catalog_notice 等调用: ui_style 来自 prefs, glass_tier 来自
+        // ShellApp::glass_tier; dark 本函数签名未带这个参数(只收
+        // `app: &mut ShellApp`), 用 egui 当前帧的全局样式反推, 同
+        // main.rs:6508 既有写法同一口径。
+        let ui_style =
+            sleepy_app::host::prefs_bridge::to_shell_ui_style(app.repo.prefs().get_ui_style());
+        let dark = ui.ctx().global_style().visuals.dark_mode;
+        let glass_tier = app.glass_tier;
+        let action = paint_holiday_edit_dialog(
+            ui.ctx(),
+            scheme,
+            settings_style,
+            ui_style,
+            dark,
+            glass_tier,
+            &string,
+            &stored,
+        );
         match action {
             Some(DialogAction::Save(range)) => {
                 let next = save_range(&overrides, range);

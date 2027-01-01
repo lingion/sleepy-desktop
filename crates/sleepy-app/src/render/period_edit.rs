@@ -30,7 +30,9 @@ use sleepy_jw::pipeline::smart_config::SmartPeriodConfig;
 
 use crate::render::filled_text_field::{filled_text_field, FilledTextFieldOptions};
 use crate::render::icons::{paint_icon, Icon, CODE_OUTLINED, STAR_OUTLINED};
-use crate::render::manage::{show_period_preview, show_time_slot_editor, LIQUID_CARD_CORNER_DP};
+use crate::render::manage::{
+    paint_time_slots_header, show_period_preview, show_time_slot_editor, LIQUID_CARD_CORNER_DP,
+};
 use crate::render::settings::{CONTROL_GAP_DP, DESCRIPTION_GAP_DP};
 use crate::render::strings::resolve_string;
 use crate::screens::manage::edit_table::{EditTableForm, TimeSlotEditorUiState};
@@ -39,7 +41,8 @@ use crate::screens::manage::periods::{
     prepare_period_save, PeriodBackDecision, PeriodCopyCheck, PeriodDeleteDialog,
     PeriodPreviewDisplay, PeriodPreviewPending,
 };
-use crate::theme::fonts::medium_family;
+use crate::screens::mine::settings::layout::SettingsStyle;
+use crate::theme::fonts::bold_family;
 use crate::theme::metrics::REGULAR_BUTTON_HEIGHT_DP;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
@@ -431,71 +434,48 @@ pub fn draw_period_edit_page(
                     }
                 });
 
-            // 节次折叠卡(:237-285): surfaceContainer 底, 头部两行
-            // (标题 headingStyle + "n 节 · 收起/展开" bodySmall), 整头可点切换。
+            // 节次折叠卡(:237-285, 安卓 PeriodTableEditScreen.kt:231-262 整宽
+            // 卡片 + AccordionHeader): 整宽, 外层/头部零内边距(头部内边距随
+            // `paint_time_slots_header` 自带, 与编辑课表页 render/manage.rs
+            // 约 1935-2030 行同款组件, 整行命中 + 箭头均复用, 不复制一份)。
             egui::Frame::new()
                 .fill(scheme.surface_container)
                 .corner_radius(card_corner)
-                .inner_margin(egui::Margin {
-                    left: 16,
-                    right: 16,
-                    top: 8,
-                    bottom: if state.time_slots_expanded { 16 } else { 8 },
-                })
+                .inner_margin(egui::Margin::ZERO)
                 .show(ui, |ui| {
-                    let header_resp = egui::Frame::new()
-                        .show(ui, |ui| {
-                            ui.vertical(|ui| {
-                                styled_label(
-                                    ui,
-                                    &resolve_string("edit_table_time_slots"),
-                                    TypeToken::TitleSmall,
-                                    scheme.on_surface,
-                                );
-                                let subtitle = format!(
-                                    "{} · {}",
-                                    resolve_string("n_periods").replacen(
-                                        "%1$d",
-                                        &state.form.rows.len().to_string(),
-                                        1
-                                    ),
-                                    if state.time_slots_expanded {
-                                        resolve_string("collapse")
-                                    } else {
-                                        resolve_string("expand")
-                                    }
-                                );
-                                styled_label(
-                                    ui,
-                                    &subtitle,
-                                    TypeToken::BodySmall,
-                                    scheme.on_surface_variant,
-                                );
-                            });
-                        })
-                        .response;
-                    let header = ui.interact(
-                        header_resp.rect,
-                        ui.scope_id().with("period_edit_time_slots_header"),
-                        egui::Sense::click(),
-                    );
-                    if header.clicked() {
+                    ui.set_width(ui.available_width());
+                    if paint_time_slots_header(
+                        ui,
+                        scheme,
+                        glass,
+                        state.form.rows.len(),
+                        state.time_slots_expanded,
+                    ) {
                         actions.push(PeriodEditAction::ToggleTimeSlots);
                     }
                     if state.time_slots_expanded {
-                        ui.add_space(8.0);
-                        // period_options 传空 + selected_bind 传 None: 本页没有
-                        // 「作息表」第三 Tab(2026-09-20 用户拍板), 只剩手动/自动两项。
-                        // 组件内部直接写回 state.form(行/智能配置), 产出的
-                        // SelectPeriodBind 动作在本页不可能出现, 原样丢弃。
-                        let _ = show_time_slot_editor(
-                            ui,
-                            scheme,
-                            &mut state.form,
-                            &mut state.editor,
-                            &[],
-                            None,
-                        );
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin {
+                                left: 16,
+                                right: 16,
+                                top: 0,
+                                bottom: 16,
+                            })
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                // period_options 传空 + selected_bind 传 None: 本页没有
+                                // 「作息表」第三 Tab(2026-09-20 用户拍板), 只剩手动/自动两项。
+                                // 组件内部直接写回 state.form(行/智能配置), 产出的
+                                // SelectPeriodBind 动作在本页不可能出现, 原样丢弃。
+                                let _ = show_time_slot_editor(
+                                    ui,
+                                    scheme,
+                                    &mut state.form,
+                                    &mut state.editor,
+                                    &[],
+                                    None,
+                                );
+                            });
                     }
                 });
 
@@ -727,16 +707,19 @@ pub fn draw_period_share_sheet(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: UiStyle,
+    glass_host_present: bool,
     pending: &Option<PendingShareExport>,
     pending_path: &mut String,
     status: &Option<String>,
 ) -> Option<ShareSheetAction> {
     let mut action = None;
+    let original_item_spacing_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     egui::Frame::NONE
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
             let mut format = text_format(TypeToken::TitleMedium);
-            format.font_id.family = medium_family();
+            format.font_id.family = bold_family();
             format.color = scheme.on_surface;
             let job = egui::text::LayoutJob::single_section(
                 resolve_string("period_table_share_sheet_title"),
@@ -744,54 +727,85 @@ pub fn draw_period_share_sheet(
             );
             ui.add(egui::Label::new(job));
         });
+    let settings_style = SettingsStyle::resolve(style == UiStyle::LiquidGlass, glass_host_present);
     for (idx, entry) in PeriodTableExportEntry::ORDER.into_iter().enumerate() {
         if idx > 0 {
             paint_item_divider(ui, scheme);
         }
         let text = entry.text();
-        if paint_item_row(ui, scheme, style, entry.icon(), &text.title, &text.subtitle) {
+        // 条目绘制复用课表分享面板(`render::sheets`)上一步改好的函数, 图标
+        // 换传 `PeriodTableExportEntry::icon()`, 不另画一份。
+        let clicked = if settings_style.is_glasmio() {
+            crate::render::sheets::paint_share_entry_glasmio(
+                ui,
+                scheme,
+                entry.icon(),
+                idx,
+                &text.title,
+                &text.subtitle,
+            )
+        } else {
+            crate::render::sheets::paint_share_entry_classic(
+                ui,
+                scheme,
+                style,
+                entry.icon(),
+                idx,
+                &text.title,
+                &text.subtitle,
+            )
+        };
+        if clicked {
             action = Some(ShareSheetAction::Generate(entry));
         }
     }
-    if let Some(pending) = pending {
-        ui.add_space(8.0);
-        egui::Frame::NONE
-            .fill(scheme.surface_container_high)
-            .corner_radius(12.0)
-            .inner_margin(egui::Margin::same(12))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let generated_text = resolve_string("desktop_export_generated_file")
-                    .replacen("%1$s", &pending.file_name, 1)
-                    .replacen("%2$d", &pending.content.len().to_string(), 1);
-                ui.label(generated_text);
-                filled_text_field(
-                    ui,
-                    scheme,
-                    pending_path,
-                    FilledTextFieldOptions {
-                        label: Some(&resolve_string("desktop_save_path")),
-                        width: Some(360.0),
-                        ..Default::default()
-                    },
-                );
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(resolve_string("desktop_export_write_file"))
-                        .clicked()
-                    {
-                        action = Some(ShareSheetAction::Write);
-                    }
-                    if ui.button(resolve_string("cancel")).clicked() {
-                        action = Some(ShareSheetAction::CancelPending);
-                    }
-                });
-            });
-    }
-    if let Some(status) = status {
-        ui.add_space(8.0);
-        ui.label(status);
-    }
+    ui.add_space(24.0); // 与课表分享面板(render/sheets.rs::show_share_sheet)同口径: 条目区底部 24。
+                        // 桌面特有的待导出内容区(安卓无此区, 路径输入/写入/取消/状态提示);
+                        // 左右内边距 16, 与条目区同一水平基线。
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(16, 0))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = original_item_spacing_y;
+            if let Some(pending) = pending {
+                egui::Frame::NONE
+                    .fill(scheme.surface_container_high)
+                    .corner_radius(12.0)
+                    .inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let generated_text = resolve_string("desktop_export_generated_file")
+                            .replacen("%1$s", &pending.file_name, 1)
+                            .replacen("%2$d", &pending.content.len().to_string(), 1);
+                        ui.label(generated_text);
+                        filled_text_field(
+                            ui,
+                            scheme,
+                            pending_path,
+                            FilledTextFieldOptions {
+                                label: Some(&resolve_string("desktop_save_path")),
+                                width: Some(360.0),
+                                ..Default::default()
+                            },
+                        );
+                        ui.horizontal(|ui| {
+                            if ui
+                                .button(resolve_string("desktop_export_write_file"))
+                                .clicked()
+                            {
+                                action = Some(ShareSheetAction::Write);
+                            }
+                            if ui.button(resolve_string("cancel")).clicked() {
+                                action = Some(ShareSheetAction::CancelPending);
+                            }
+                        });
+                    });
+                ui.add_space(8.0);
+            }
+            if let Some(status) = status {
+                ui.label(status);
+                ui.add_space(8.0);
+            }
+        });
     action
 }
 

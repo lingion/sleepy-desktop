@@ -1794,7 +1794,7 @@ mod mine_page {
             let draw = |title: &str, detail: Option<&str>, leading: Option<&Icon>| {
                 run_in_pane(single_pane(), |ui| {
                     let _ = show_settings_list_row(
-                        ui, &scheme, style, title, None, detail, true, false, false, leading,
+                        ui, &scheme, style, title, None, detail, true, false, false, leading, None,
                     );
                 })
             };
@@ -1894,6 +1894,7 @@ mod mine_page {
                         false,
                         true,
                         Some(&ic::INFO_OUTLINED),
+                        None,
                     );
                 })
             };

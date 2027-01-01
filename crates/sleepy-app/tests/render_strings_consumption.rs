@@ -181,7 +181,13 @@ fn import_entry_paints_zh_buttons_and_parse_label() {
         state.set_input_text("周一 1-2 高等数学".to_owned());
         let mut text = String::from("周一 1-2 高等数学");
         sleepy_app::render::import::show_import_entry(
-            ui, &scheme, &mut state, &mut text, true, true,
+            ui,
+            &scheme,
+            &mut state,
+            &mut text,
+            true,
+            true,
+            sleepy_core::prefs::store::UiStyle::Classic,
         );
     });
     assert!(
@@ -193,7 +199,9 @@ fn import_entry_paints_zh_buttons_and_parse_label() {
         "解析按钮应出中文: {texts:?}"
     );
     assert!(
-        texts.iter().any(|t| t == "没有其他可用课表，请先添加课表"),
+        texts
+            .iter()
+            .any(|t| t == "点击下方“添加课表”导入或创建课表"),
         "缺目标提示应出中文: {texts:?}"
     );
     assert_no_bare_keys(&texts);

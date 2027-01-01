@@ -8,14 +8,14 @@
 //! onDrop = commitFloatDrop(:790-843), Submit 前 begin_move_submit
 //! 收拖拽钉吸附位(issue #276)。边缘驻留 50ms 步进(:857-908)消费
 //! edge_dwell_step 单点。空档按下 dismissFloatOnOutsidePress(:330-345)。
-//! 桌面缝: egui 逻辑点对位 dp; 长按/驻留计时由指针样本时间驱动
+//! 桌面缝: egui 逻辑点对位 dp; 长按/驻留计时由 egui 帧输入时间驱动
 //! (帧粒度, 真机手感归 CI 冒烟)。常量: longPressTimeoutMillis=400 /
 //! touchSlop=8dp 为 Android ViewConfiguration 默认档。
 
 use crate::screens::schedule::float_drag::{
     apply_float_snap, commit_float_drop, edge_dwell_step, float_edge_direction,
     record_drag_direction, CourseFloatState, EdgeDwell, FloatCommitDecision, FloatGridContext,
-    FloatLift,
+    FloatLift, FLOAT_EDGE_DWELL_STEP_MS,
 };
 use sleepy_core::model::Course;
 
@@ -116,6 +116,44 @@ impl FloatGestureHost {
         self.max_week = max_week;
     }
 
+    /// 没有指针事件的帧也重采样按压位置, 时间只读 egui 输入。
+    pub fn frame_sample(
+        &self,
+        input: &egui::InputState,
+        origin: egui::Pos2,
+    ) -> Option<PointerSample> {
+        if !matches!(
+            self.phase,
+            Phase::WaitLongPress { .. } | Phase::Dragging { .. }
+        ) {
+            return None;
+        }
+        Some(PointerSample {
+            pos: input.pointer.interact_pos()? - origin.to_vec2(),
+            time_ms: input.time * 1000.0,
+            pressed: input.pointer.primary_down(),
+            hit: None,
+        })
+    }
+
+    /// 挂起期间请求下一次计时帧; 松手、收层后停止请求。
+    pub fn repaint_after(
+        &self,
+        state: &CourseFloatState,
+        now_ms: f64,
+    ) -> Option<std::time::Duration> {
+        let remaining = match self.phase {
+            Phase::WaitLongPress { down_ms, .. } => LONG_PRESS_TIMEOUT_MS - (now_ms - down_ms),
+            Phase::Dragging { last_dwell_ms, .. } if state.active() && state.dragging => {
+                FLOAT_EDGE_DWELL_STEP_MS as f64 - (now_ms - last_dwell_ms)
+            }
+            _ => return None,
+        };
+        Some(std::time::Duration::from_secs_f64(
+            remaining.max(0.0) / 1000.0,
+        ))
+    }
+
     pub fn on_pointer(
         &mut self,
         state: &mut CourseFloatState,
@@ -125,6 +163,14 @@ impl FloatGestureHost {
     ) -> Vec<GestureEffect> {
         self.max_week = max_week;
         let mut effects = Vec::new();
+        if !state.active()
+            && matches!(
+                self.phase,
+                Phase::LiftDeadzone { .. } | Phase::CardPending { .. } | Phase::Dragging { .. }
+            )
+        {
+            self.phase = Phase::Idle;
+        }
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Idle => {
                 if sample.pressed {
@@ -165,8 +211,7 @@ impl FloatGestureHost {
                 } else {
                     let accumulated = sample.pos - anchor;
                     if accumulated.length() > TOUCH_SLOP_DP * 2.0 {
-                        self.start_drag(state, ctx, &sample, &mut effects);
-                        self.apply_drag(state, ctx, accumulated, &sample, &mut effects);
+                        self.start_drag(state, ctx, accumulated, &sample, &mut effects);
                     } else {
                         self.phase = Phase::LiftDeadzone { anchor };
                     }
@@ -178,11 +223,10 @@ impl FloatGestureHost {
                 } else {
                     let accumulated = sample.pos - down;
                     if accumulated.length() > TOUCH_SLOP_DP {
-                        self.start_drag(state, ctx, &sample, &mut effects);
                         // 首帧扣 overSlop: 主轴钳到 slop, 副轴分量保留
                         // (Compose awaitTouchSlopOrCancellation 同口径)。
                         let first = clamp_dominant_to_slop(accumulated);
-                        self.apply_drag(state, ctx, first, &sample, &mut effects);
+                        self.start_drag(state, ctx, first, &sample, &mut effects);
                     } else {
                         self.phase = Phase::CardPending { down };
                     }
@@ -205,13 +249,35 @@ impl FloatGestureHost {
                     if delta != egui::Vec2::ZERO {
                         self.apply_drag(state, ctx, delta, &sample, &mut effects);
                     }
-                    // 驻留计时: 50ms 步进, 样本时间驱动(帧粒度)。
+                    // 方向变化即清旧计时, 不把之前的空档算到新边缘上。
                     let mut last_dwell_ms = last_dwell_ms;
-                    while sample.time_ms - last_dwell_ms >= 50.0 {
-                        last_dwell_ms += 50.0;
-                        let dir = self.edge_dir(state, ctx, &sample);
-                        if let Some(bump) = edge_dwell_step(state, &mut dwell, dir, self.max_week) {
+                    let dir = self.edge_dir(state, ctx, &sample);
+                    if dir != dwell.held || dir == 0 || self.max_week <= 0 {
+                        dwell = EdgeDwell {
+                            held: dir,
+                            elapsed: 0,
+                        };
+                        last_dwell_ms = sample.time_ms;
+                        state.stop_edge_paging();
+                    }
+                    state.edge_dir = if self.max_week > 0 { dir } else { 0 };
+                    // 50ms 重采样, 同一帧最多换一次宿主, 新页重新满驻留。
+                    while dir != 0
+                        && self.max_week > 0
+                        && sample.time_ms - last_dwell_ms >= FLOAT_EDGE_DWELL_STEP_MS as f64
+                    {
+                        last_dwell_ms += FLOAT_EDGE_DWELL_STEP_MS as f64;
+                        let bump = edge_dwell_step(state, &mut dwell, dir, self.max_week);
+                        if let Some(bump) = bump {
                             effects.push(GestureEffect::WeekBumped(bump));
+                        }
+                        if bump.is_some() || state.edge_blocked != 0 {
+                            dwell = EdgeDwell {
+                                held: dir,
+                                elapsed: 0,
+                            };
+                            last_dwell_ms = sample.time_ms;
+                            break;
                         }
                     }
                     self.phase = Phase::Dragging {
@@ -274,6 +340,7 @@ impl FloatGestureHost {
         &mut self,
         state: &mut CourseFloatState,
         ctx: &FloatGridContext<'_>,
+        delta: egui::Vec2,
         sample: &PointerSample,
         effects: &mut Vec<GestureEffect>,
     ) {
@@ -283,10 +350,15 @@ impl FloatGestureHost {
         state.anchor_root_left_px = ctx.anchor_root_left_px;
         // 滚动量快照: 桌面课表页暂无滚动容器, 0 对位(滚动接缝归数据管线批)。
         state.anchor_scroll_dp = 0.0;
+        self.apply_drag(state, ctx, delta, sample, effects);
+        let dir = self.edge_dir(state, ctx, sample);
         self.phase = Phase::Dragging {
             last: sample.pos,
             last_dwell_ms: sample.time_ms,
-            dwell: EdgeDwell::default(),
+            dwell: EdgeDwell {
+                held: dir,
+                elapsed: 0,
+            },
         };
         effects.push(GestureEffect::DragStarted);
     }
