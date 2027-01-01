@@ -1346,8 +1346,10 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | Some(PeriodPageRoute::DeleteConfirm)
             | Some(PeriodPageRoute::NameDialog)
             | Some(PeriodPageRoute::ShareSheet)
-    ) || matches!(target.header_variant, "float_lifted" | "p07_history_keep")
-    {
+    ) || matches!(
+        target.header_variant,
+        "float_lifted" | "p07_history_keep" | "p07_other_week"
+    ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
         final_input.time = Some(1.0);
@@ -2710,7 +2712,7 @@ fn paint_schedule_pane(
             session: ScheduleOverrideSession::default(),
             default_top: std::collections::HashMap::new(),
         };
-        let float_capture = (header_variant == "float_lifted")
+        let float_capture = matches!(header_variant, "float_lifted" | "p07_other_week")
             .then(|| sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui));
         let grid = show_schedule_page_dated(
             ui,
@@ -2747,6 +2749,11 @@ fn paint_schedule_pane(
                 },
             );
             let mut effect = sleepy_app::glass_host::neutral_blur::FloatGridEffects::default();
+            if header_variant == "p07_other_week" {
+                state.sync_settled_week(week + 1, Some(week + 1));
+                assert!(!state.active());
+                return;
+            }
             effect.set_gpu_limit(Some(8192));
             effect.frame(&state, Some(golden_table().id), week, 0.0);
             let frame = effect.frame(&state, Some(golden_table().id), week, 1.0);

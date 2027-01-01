@@ -197,6 +197,9 @@ pub(crate) fn paint_schedule(
         &mut app.schedule_float_table_key,
         app.pipeline.selected_table_id(),
     );
+    let selected_week = app.pipeline.selected_week();
+    app.float_state
+        .sync_settled_week(selected_week, Some(selected_week));
     // ScheduleScreen.kt:218–266 按整表课程分流，选中周为空仍保留正常视图。
     if app.pipeline.tables().is_empty() || app.pipeline.courses().is_empty() {
         app.float_grid_effects.reset();

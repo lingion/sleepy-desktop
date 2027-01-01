@@ -362,6 +362,22 @@ impl CourseFloatState {
         self.course.is_some()
     }
 
+    /// ScheduleWeekPager.kt:42-54. An edge drop can precede pager settlement.
+    pub fn sync_settled_week(&mut self, selected_week: i32, settled_week: Option<i32>) {
+        if self.dragging {
+            return;
+        }
+        if self.chip_pending {
+            if settled_week != Some(selected_week) {
+                return;
+            }
+            self.chip_pending = false;
+        }
+        if self.active() && self.week != selected_week {
+            self.dismiss();
+        }
+    }
+
     /// spanChanged(:104): 当前跨度与拉起快照不同。
     pub fn span_changed(&self) -> bool {
         self.course.is_some()
@@ -409,6 +425,7 @@ impl CourseFloatState {
         self.return_animation_gen += 1;
         self.course = None;
         self.dragging = false;
+        self.chip_pending = false;
         self.edge_dir = 0;
         self.edge_blocked = 0;
         self.peek_progress = 0.0;

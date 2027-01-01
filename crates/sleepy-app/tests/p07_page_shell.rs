@@ -1,7 +1,50 @@
 use egui::{Context, Event, PointerButton, Pos2, RawInput, Rect};
 use sleepy_app::render::pages::{render_schedule_topbar, ScheduleTopbarClicks};
+use sleepy_app::screens::schedule::float_drag::CourseFloatState;
 use sleepy_app::theme::{fonts::install_fonts, palette::light_scheme};
+use sleepy_core::model::Course;
 use sleepy_core::prefs::store::UiStyle;
+
+fn active_float(week: i32) -> CourseFloatState {
+    CourseFloatState {
+        course: Some(Course::default()),
+        week,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn p07_manual_week_change_dismisses_old_float() {
+    let mut state = active_float(3);
+    state.sync_settled_week(4, Some(4));
+    assert!(!state.active());
+}
+
+#[test]
+fn p07_edge_drop_waits_for_selected_and_settled_to_agree() {
+    let mut state = active_float(4);
+    state.chip_pending = true;
+    for settled in [None, Some(3)] {
+        state.sync_settled_week(3, settled);
+        assert!(state.active() && state.chip_pending);
+    }
+    state.sync_settled_week(4, Some(4));
+    assert!(state.active());
+    assert!(!state.chip_pending);
+    state.sync_settled_week(5, Some(5));
+    assert!(!state.active());
+}
+
+#[test]
+fn p07_drag_keeps_float_across_week_then_dismisses_after_release() {
+    let mut state = active_float(3);
+    state.dragging = true;
+    state.sync_settled_week(4, Some(4));
+    assert!(state.active());
+    state.dragging = false;
+    state.sync_settled_week(4, Some(4));
+    assert!(!state.active());
+}
 
 fn pointer(pos: Pos2, pressed: bool) -> Event {
     Event::PointerButton {

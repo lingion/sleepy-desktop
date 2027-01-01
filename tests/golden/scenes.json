@@ -357,7 +357,7 @@
       "kind": "schedule_float_variant",
       "layouts": ["single_pane"],
       "themes": ["classic_light", "classic_dark", "glass_dark"],
-      "variants": ["float_lifted"],
+      "variants": ["float_lifted", "p07_other_week"],
       "fixture": "golden",
       "note": "真实网格捕获与中性高斯；清晰浮卡、菜单、顶栏和导航。"
     },
