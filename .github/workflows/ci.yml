@@ -67,7 +67,12 @@ jobs:
             [ -n "$sha" ] || continue
             author=$(git log -1 --format='%ae' "$sha")
             if [ "$author" != "lingion@hrbeu.edu.cn" ]; then
-              echo "FAIL $sha author email: $author"; fail=1
+              # PR 160：仓库所有者批准仅此提交保留外部贡献者署名，按完整编号放行邮箱检查。
+              if [ "$sha" = "60f71525b6f0fdd568e77dcbc08497a3a6761752" ]; then
+                echo "NOTE $sha author email: $author (PR 160, allowed by exact commit SHA)"
+              else
+                echo "FAIL $sha author email: $author"; fail=1
+              fi
             fi
             body=$(git log -1 --format='%B' "$sha")
             if echo "$body" | grep -qiE '^Co-Authored-By:.*(Claude|Anthropic)'; then
