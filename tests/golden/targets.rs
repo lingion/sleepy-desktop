@@ -3397,11 +3397,21 @@ fn paint_schedule_pane(
                 dark,
                 |c| colors.get(&c.id).copied().unwrap_or(neutral),
             );
-            let _ = sleepy_app::render::float_host::show_float_actions(
+            let appearance = sleepy_app::render::float_host::FloatActionAppearance {
+                theme: sleepy_app::theme::mode::ThemeResolution {
+                    scheme: *scheme,
+                    dark,
+                    ui_style,
+                },
+                tier: Some(PipelineTier::Full),
+                scale: 1.0,
+            };
+            let _ = sleepy_app::render::float_host::show_float_actions_with_material(
                 ui,
                 &mut state,
                 snapshot.origin,
                 false,
+                &appearance,
             );
         }
     });

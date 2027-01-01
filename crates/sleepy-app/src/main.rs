@@ -3232,11 +3232,12 @@ impl ShellApp {
         }
         let mut picked = None;
         let glass_present = self.sheet_glass_present();
-        let shell = sheet_shell::show_bottom_sheet(
+        let shell = sheet_shell::show_bottom_sheet_with_material(
             ui.ctx(),
             scheme,
             ui_style,
             dark,
+            self.glass_tier,
             egui::Id::unique("schedule_share_sheet"),
             |ui| {
                 picked = sleepy_app::render::sheets::show_share_sheet(
@@ -3965,11 +3966,12 @@ impl ShellApp {
         // 本面板宿主(edit_table 子页)未把逐帧 dark 往下传, 按 ui() 入口同口径
         // 现取 OS 深浅(sheet_glass_present 同类单点先例)。
         let dark = resolve_theme(self.repo.prefs(), &EguiOsTheme(ui.ctx().system_theme()));
-        let shell = sheet_shell::show_bottom_sheet(
+        let shell = sheet_shell::show_bottom_sheet_with_material(
             ui.ctx(),
             scheme,
             style,
             dark,
+            self.glass_tier,
             egui::Id::unique("schedule_conflict_sheet"),
             |ui| {
                 egui::Frame::new()
@@ -4484,12 +4486,17 @@ impl eframe::App for ShellApp {
                     .as_ref()
                     .and_then(|s| s.sorted_days.last())
                     == Some(&course.day);
-                use sleepy_app::render::float_host::FloatAction;
-                match sleepy_app::render::float_host::show_float_actions(
+                use sleepy_app::render::float_host::{FloatAction, FloatActionAppearance};
+                match sleepy_app::render::float_host::show_float_actions_with_material(
                     ui,
                     &mut self.float_state,
                     origin,
                     stacked,
+                    &FloatActionAppearance {
+                        theme,
+                        tier: self.glass_tier,
+                        scale: env.scale,
+                    },
                 ) {
                     Some(FloatAction::Adjust) => self.open_occurrence_editor_from_float(true),
                     Some(FloatAction::Delete) => self.handle_float_delete(),
@@ -8713,11 +8720,12 @@ impl ShellApp {
         };
         let glass_present = self.sheet_glass_present();
         let mut action = None;
-        let shell = sheet_shell::show_bottom_sheet(
+        let shell = sheet_shell::show_bottom_sheet_with_material(
             ui.ctx(),
             scheme,
             ui_style,
             dark,
+            self.glass_tier,
             egui::Id::unique("course_detail_sheet"),
             |ui| {
                 action = show_course_detail_sheet(ui, scheme, ui_style, glass_present, &sheet);
