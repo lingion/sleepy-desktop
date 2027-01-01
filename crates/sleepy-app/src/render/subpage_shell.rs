@@ -29,6 +29,63 @@ use crate::screens::mine::settings::layout::SettingsStyle;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
 
+#[derive(Clone)]
+struct TimedSpring {
+    value: sleepy_glass::physics::SpringState,
+    time: f64,
+}
+
+pub fn chrome_spring(
+    ui: &egui::Ui,
+    id: egui::Id,
+    initial: f32,
+    target: f32,
+    description: sleepy_glass::physics::SpringDescription,
+) -> f32 {
+    let now = ui.input(|i| i.time);
+    let mut motion = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<TimedSpring>(id))
+        .unwrap_or_else(|| TimedSpring {
+            value: sleepy_glass::physics::SpringState::new(initial),
+            time: now,
+        });
+    if motion.value.target != target {
+        motion.value.spring_to(target, description);
+    }
+    motion.value.tick_delta((now - motion.time).max(0.0));
+    motion.time = now;
+    if ui.style().animation_time == 0.0 {
+        motion.value.jump_to(target);
+    }
+    if motion.value.is_running {
+        ui.ctx().request_repaint();
+    }
+    let value = motion.value.value;
+    ui.ctx().data_mut(|d| d.insert_temp(id, motion));
+    value
+}
+
+pub fn control_press_lift(ui: &egui::Ui, response: &egui::Response) -> f32 {
+    chrome_spring(
+        ui,
+        response.id.with("foreground-lift"),
+        0.0,
+        if response.is_pointer_button_down_on() {
+            1.0
+        } else {
+            0.0
+        },
+        sleepy_glass::physics::springs::lift(),
+    )
+    .clamp(0.0, 1.0)
+}
+
+/// GlassControlModifier.kt:289-290, applied only to the content after the material.
+pub fn glass_control_content_alpha(held_alpha: f32, lift: f32) -> f32 {
+    (1.0 + (held_alpha.clamp(0.0, 1.0) - 1.0) * lift.clamp(0.0, 1.0)).clamp(0.0, 1.0)
+}
+
 /// 返回键铬样式。Glasmio 走 GlasmioIsolatedIconButton(iOS 44pt 人体工学),
 /// 其余走 GlassIconButton(Material 48dp 触控靶)(SleepySubpageScaffold.kt:72-86)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

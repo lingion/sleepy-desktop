@@ -149,6 +149,44 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
     }
 }
 
+#[test]
+fn p07_glass_foreground_alpha_follows_lift_and_recovers_after_pointer_release() {
+    use sleepy_app::render::subpage_shell::{control_press_lift, glass_control_content_alpha};
+    assert_eq!(glass_control_content_alpha(0.5, 0.0), 1.0);
+    assert_eq!(glass_control_content_alpha(0.5, 0.5), 0.75);
+    assert_eq!(glass_control_content_alpha(0.5, 1.0), 0.5);
+    assert_eq!(glass_control_content_alpha(0.8, 1.0), 0.8);
+    let ctx = Context::default();
+    let pos = egui::pos2(30.0, 30.0);
+    let mut frame = |time, events| {
+        let mut alpha = 0.0;
+        let mut out = ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(100.0, 100.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let response = ui.interact(
+                    Rect::from_min_size(Pos2::ZERO, egui::vec2(60.0, 60.0)),
+                    egui::Id::unique("p07-lift"),
+                    egui::Sense::click(),
+                );
+                alpha = glass_control_content_alpha(0.5, control_press_lift(ui, &response));
+            },
+        );
+        out.textures_delta.clear();
+        alpha
+    };
+    assert_eq!(frame(0.0, vec![]), 1.0);
+    frame(0.01, vec![Event::PointerMoved(pos), pointer(pos, true)]);
+    let held = frame(0.51, vec![Event::PointerMoved(pos + egui::vec2(1.0, 0.0))]);
+    assert!((held - 0.5).abs() < 0.01);
+    frame(0.52, vec![pointer(pos, false)]);
+    assert!((frame(1.02, vec![]) - 1.0).abs() < 0.01);
+}
+
 fn switch_frame(
     ctx: &Context,
     time: f64,

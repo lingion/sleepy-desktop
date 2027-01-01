@@ -3345,42 +3345,30 @@ pub fn render_schedule_topbar(
                 &[ui.layer_id()],
                 seat_rect.min,
             );
-            let seat_uniforms = crate::render::nav::glass_control_seat(
-                &scheme_copy,
-                dark,
+            let executor = crate::glass_host::seat_frame::SeatFrameExecutor::new(
+                ui.ctx().clone(),
+                seat_rect,
                 seat_scale,
+                scheme_copy,
+                dark,
                 ui.ctx().pixels_per_point(),
                 tier,
+                scene,
             );
-            match tier {
-                sleepy_glass::pipeline::decide::PipelineTier::TintOnly => {
-                    let shape = crate::glass_host::pipeline::tint_only_pane_shape(
-                        seat_rect,
-                        &seat_uniforms.fallback,
-                        ui.ctx().pixels_per_point(),
-                    );
-                    painter.add(shape);
-                }
-                _ => {
-                    let executor = crate::glass_host::seat_frame::SeatFrameExecutor::new(
-                        ui.ctx().clone(),
-                        seat_rect,
-                        seat_scale,
-                        scheme_copy,
-                        dark,
-                        ui.ctx().pixels_per_point(),
-                        tier,
-                        scene,
-                    );
-                    painter.add(egui::epaint::Shape::Callback(
-                        egui_wgpu::Callback::new_paint_callback(seat_rect, executor),
-                    ));
-                }
-            }
+            painter.add(executor.into_shape());
         }
         let icon_side = 20.0 * seat_scale;
         let icon_rect = egui::Rect::from_center_size(center, egui::vec2(icon_side, icon_side));
-        crate::render::icons::paint_icon(painter, icon, icon_rect, scheme.on_surface_variant);
+        let tint = if optical {
+            let lift = crate::render::subpage_shell::control_press_lift(ui, &response);
+            crate::render::theme::with_alpha(
+                scheme.on_surface_variant,
+                crate::render::subpage_shell::glass_control_content_alpha(0.5, lift),
+            )
+        } else {
+            scheme.on_surface_variant
+        };
+        crate::render::icons::paint_icon(painter, icon, icon_rect, tint);
         response.clicked()
     };
     // start 槽(:721-745): 切表按钮 + gap + 历史胶囊。
