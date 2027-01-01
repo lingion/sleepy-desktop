@@ -10360,6 +10360,132 @@ mod segmented_fix {
             field_center.y
         );
     }
+
+    #[test]
+    fn start_view_card_click_persists() {
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        )
+        .unwrap();
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        assert_eq!(app.repo.prefs().get_start_view(), "cards");
+        let base = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 400.0),
+            )),
+            ..Default::default()
+        };
+        let mut first = ctx.run_ui(base.clone(), |ui| {
+            route_seam::mine_schedule_display::paint_start_view_card(&mut app, ui, &scheme, style);
+        });
+        first.textures_delta.clear();
+        let today = ctx
+            .read_response(sleepy_app::render::segmented::segment_response_id(
+                "settings_appearance_default_view",
+                2,
+            ))
+            .expect("今日分段命中区")
+            .rect
+            .center();
+        let click = RawInput {
+            events: vec![
+                egui::Event::PointerMoved(today),
+                egui::Event::PointerButton {
+                    pos: today,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+                egui::Event::PointerButton {
+                    pos: today,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..base
+        };
+        let mut second = ctx.run_ui(click, |ui| {
+            route_seam::mine_schedule_display::paint_start_view_card(&mut app, ui, &scheme, style);
+        });
+        second.textures_delta.clear();
+        assert_eq!(
+            app.repo.prefs().get_start_view(),
+            "today",
+            "点击今日应写穿 prefs"
+        );
+    }
+
+    #[test]
+    fn display_mode_card_click_persists() {
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        )
+        .unwrap();
+        let ctx = app_ctx();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        assert_eq!(app.repo.prefs().get_display_mode(), "time");
+        let base = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 400.0),
+            )),
+            ..Default::default()
+        };
+        let mut first = ctx.run_ui(base.clone(), |ui| {
+            route_seam::mine_schedule_display::paint_display_mode_card(
+                &mut app, ui, &scheme, style,
+            );
+        });
+        first.textures_delta.clear();
+        let node = ctx
+            .read_response(sleepy_app::render::segmented::segment_response_id(
+                "settings_display_mode",
+                0,
+            ))
+            .expect("节次分段命中区")
+            .rect
+            .center();
+        let click = RawInput {
+            events: vec![
+                egui::Event::PointerMoved(node),
+                egui::Event::PointerButton {
+                    pos: node,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+                egui::Event::PointerButton {
+                    pos: node,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..base
+        };
+        let mut second = ctx.run_ui(click, |ui| {
+            route_seam::mine_schedule_display::paint_display_mode_card(
+                &mut app, ui, &scheme, style,
+            );
+        });
+        second.textures_delta.clear();
+        assert_eq!(
+            app.repo.prefs().get_display_mode(),
+            "node",
+            "点击节次应写穿 prefs"
+        );
+    }
 }
 
 #[cfg(test)]

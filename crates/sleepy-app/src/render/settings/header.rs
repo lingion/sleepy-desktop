@@ -335,6 +335,18 @@ pub fn choice_card(
     options: &[(&'static str, &'static str)],
     selected: &str,
 ) -> Option<&'static str> {
+    choice_card_with_subtitle(ui, scheme, style, title, None, options, selected)
+}
+
+pub fn choice_card_with_subtitle(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &'static str,
+    subtitle: Option<&'static str>,
+    options: &[(&'static str, &'static str)],
+    selected: &str,
+) -> Option<&'static str> {
     let mut changed = None;
     egui::Frame::new()
         .fill(scheme.surface_container)
@@ -409,6 +421,14 @@ pub fn choice_card(
                 segments(&mut segment_ui, tab_width);
             } else {
                 styled_label(ui, title, TypeToken::TitleSmall, scheme.on_surface);
+                if let Some(subtitle) = subtitle.filter(|_| style.is_glasmio()) {
+                    styled_label(
+                        ui,
+                        subtitle,
+                        TypeToken::BodySmall,
+                        scheme.on_surface_variant,
+                    );
+                }
                 ui.add_space(if style.is_glasmio() { 12.0 } else { 8.0 });
                 if matches!(
                     layout,
@@ -428,6 +448,15 @@ pub fn choice_card(
                 } else {
                     segments(ui, ui.available_width());
                 }
+            }
+            if let Some(subtitle) = subtitle.filter(|_| !style.is_glasmio()) {
+                ui.add_space(4.0);
+                styled_label(
+                    ui,
+                    subtitle,
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                );
             }
         });
     changed
