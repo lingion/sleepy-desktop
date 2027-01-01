@@ -38,6 +38,7 @@ fn display_help_is_visible_localized_text_in_all_resource_locales() {
             );
         }
     }
+    sleepy_app::render::strings::set_ui_locale("zh-CN");
 }
 
 #[test]

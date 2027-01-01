@@ -16,7 +16,7 @@ fn state() -> DisplaySliderState {
 fn frame(ctx: &egui::Context, state: &mut DisplaySliderState, events: Vec<Event>) -> (Rect, bool) {
     let mut result = (Rect::NOTHING, false);
     let _ = p10::run_ui(
-        &ctx,
+        ctx,
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 250.0))),
             events,
