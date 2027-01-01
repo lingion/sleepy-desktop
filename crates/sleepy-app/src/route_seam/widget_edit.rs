@@ -6,7 +6,9 @@ use sleepy_app::host::float_runtime::FloatWidgetInstance;
 use sleepy_app::render::dialog_actions::{
     show_dialog_actions, DialogActionChoice, DialogActionSpec,
 };
-use sleepy_app::render::dialog_shell::{dialog_body_label, dismiss_requested, themed_dialog};
+use sleepy_app::render::dialog_shell::{
+    dialog_body_label, dismiss_requested, themed_dialog, with_dialog_theme,
+};
 use sleepy_app::render::edit_paint::{show_color_picker, CourseEditAction};
 use sleepy_app::render::strings::resolve_string_locale;
 use sleepy_app::screens::edit::color_picker::ColorPickerState;
@@ -86,8 +88,9 @@ impl WidgetEdits {
         }
     }
 
+    /// 返回时先关最上层弹窗: 取色弹窗, 其次滚动确认。
     pub(crate) fn cancel_confirmation(&mut self) -> bool {
-        std::mem::take(&mut self.confirming)
+        self.color_picker.take().is_some() || std::mem::take(&mut self.confirming)
     }
 
     pub(crate) fn apply_to_forms(
@@ -523,7 +526,11 @@ pub(crate) fn paint(
     if let Some(mut picker) = app.widget_edits.color_picker.take() {
         let locale = app.repo.prefs().get_language();
         let title = resolve_string_locale("widget_background_color_custom", &locale);
-        let picked = show_color_picker(ui, scheme, &mut picker, &title);
+        let ctx = ui.ctx().clone();
+        let theme = app.dialog_theme(&ctx);
+        let picked = with_dialog_theme(&ctx, theme, || {
+            show_color_picker(ui, scheme, &mut picker, &title)
+        });
         match picked {
             Some(CourseEditAction::PickerConfirm) => {
                 let hex = picker.current_hex();
@@ -658,6 +665,17 @@ mod tests {
         app.widget_edits.remove(id);
         assert!(app.widget_edits.active.is_none());
         assert_eq!(scroll::read(&app.widget_edits.scroll, id), None);
+    }
+
+    #[test]
+    fn back_closes_color_picker_before_page() {
+        let (mut app, first, _) = fixture("WeekListSmallWidgetReceiver");
+        widget_management::dispatch(&mut app, ManagementAction::OpenEdit(first));
+        app.widget_edits.color_picker = Some(ColorPickerState::new("#3366CC"));
+        assert!(app.widget_edits.cancel_confirmation());
+        assert!(app.widget_edits.color_picker.is_none());
+        assert_eq!(app.subpages.last(), Some(&Subpage::WidgetEdit(first)));
+        assert!(!app.widget_edits.cancel_confirmation());
     }
 
     #[test]
