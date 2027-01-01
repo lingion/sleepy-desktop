@@ -8988,37 +8988,37 @@ impl ShellApp {
             }
             DisplayRowKind::TimePicker => {
                 let mut value = self.repo.prefs().get_grid_evening_start();
-                let changed = ui
-                    .allocate_ui(egui::vec2(ui.available_width(), 56.0), |ui| {
-                        egui::Frame::new()
-                            .inner_margin(egui::Margin::symmetric(0, 8))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    styled_label(
-                                        ui,
-                                        &resolve_string(row.key),
-                                        TypeToken::BodyMedium,
-                                        scheme.on_surface,
-                                    );
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            sleepy_app::render::time_picker_field::time_field_with_dialog(
-                                                ui,
-                                                scheme,
-                                                egui::Id::unique("display_grid_evening_start"),
-                                                &mut value,
-                                                "",
-                                                150.0,
-                                                false,
-                                            )
-                                        },
-                                    )
-                                    .inner
-                                })
+                let changed = egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(0, 8))
+                    .show(ui, |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(ui.available_width(), 56.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                styled_label(
+                                    ui,
+                                    &resolve_string(row.key),
+                                    TypeToken::BodyMedium,
+                                    scheme.on_surface,
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        sleepy_app::render::time_picker_field::time_field_with_dialog(
+                                            ui,
+                                            scheme,
+                                            egui::Id::unique("display_grid_evening_start"),
+                                            &mut value,
+                                            "",
+                                            150.0,
+                                            false,
+                                        )
+                                    },
+                                )
                                 .inner
-                            })
-                            .inner
+                            },
+                        )
+                        .inner
                     })
                     .inner;
                 if changed {
@@ -10181,18 +10181,17 @@ mod segmented_fix {
         }
     }
 
-    fn nearest_page_texts(
+    fn nearest_page_shapes(
         ctx: &egui::Context,
         app: &mut ShellApp,
         base: &RawInput,
         scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
         style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
-    ) -> Vec<String> {
-        fn collect_texts(shape: &Shape, out: &mut Vec<String>) {
+    ) -> Vec<Shape> {
+        fn flatten(shape: &Shape, out: &mut Vec<Shape>) {
             match shape {
-                Shape::Text(t) => out.push(t.galley.job.text.clone()),
-                Shape::Vec(items) => items.iter().for_each(|s| collect_texts(s, out)),
-                _ => {}
+                Shape::Vec(items) => items.iter().for_each(|s| flatten(s, out)),
+                other => out.push(other.clone()),
             }
         }
         let mut output = ctx.run_ui(base.clone(), |ui| {
@@ -10203,8 +10202,24 @@ mod segmented_fix {
         output
             .shapes
             .iter()
-            .for_each(|c| collect_texts(&c.shape, &mut out));
+            .for_each(|c| flatten(&c.shape, &mut out));
         out
+    }
+
+    fn nearest_page_texts(
+        ctx: &egui::Context,
+        app: &mut ShellApp,
+        base: &RawInput,
+        scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+        style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+    ) -> Vec<String> {
+        nearest_page_shapes(ctx, app, base, scheme, style)
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
@@ -10279,6 +10294,34 @@ mod segmented_fix {
         assert!(
             opened.iter().any(|text| text == "19:30"),
             "晚间起点应显示已设时间"
+        );
+        let shapes = nearest_page_shapes(&ctx, &mut app, &base, &scheme, style);
+        let title_center = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Text(t) if t.galley.job.text == title => {
+                    Some(t.pos + t.galley.rect.center().to_vec2())
+                }
+                _ => None,
+            })
+            .expect("晚间起点标题文字");
+        let field_center = shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Rect(r)
+                    if (r.rect.width() - 150.0).abs() <= 0.5
+                        && (r.rect.height() - 56.0).abs() <= 0.5 =>
+                {
+                    Some(r.rect.center())
+                }
+                _ => None,
+            })
+            .expect("晚间时间框矩形（宽约 150、高约 56）");
+        assert!(
+            (title_center.y - field_center.y).abs() <= 1.5,
+            "标题与时间框竖直中心应对齐: 标题 {} 时间框 {}",
+            title_center.y,
+            field_center.y
         );
     }
 }
