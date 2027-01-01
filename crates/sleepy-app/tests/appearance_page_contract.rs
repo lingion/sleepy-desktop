@@ -265,7 +265,7 @@ fn system_theme_card_center_click_returns_apply_system() {
     let scheme = light_scheme();
     let ctx = Context::default();
     install_fonts(&ctx);
-    let page = state(KEY_DEFAULT, DOCK_THEME_CLASSIC);
+    let page = state("system", DOCK_THEME_CLASSIC);
     let picked = click_at(&ctx, &scheme, CLASSIC, &page, |shapes| {
         let title = text_rect(shapes, &resolve_string("theme_system")).expect("系统主题卡标题");
         shapes
