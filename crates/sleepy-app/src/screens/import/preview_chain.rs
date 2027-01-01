@@ -196,6 +196,17 @@ pub fn build_import_preview_from_capture(capture: ParsedCapture) -> PreviewOutco
     let jw_school_source_json =
         sleepy_jw::draft::JwImportDraftCodec::to_school_source_json(&capture.school);
     let ty = Some(capture.protocol_type.as_str());
+    // JwImportActivity.kt:1194-1196: 来源元数据非法时整次导入失败。
+    let import_source_json =
+        match sleepy_jw::draft::JwSgSourceMetadata::capture(&capture.raw_source, ty) {
+            Ok(json) => json,
+            Err(detail) => {
+                return PreviewOutcome::Rejected {
+                    error: ImportError::ImportFailed,
+                    detail,
+                }
+            }
+        };
     let table_name =
         sleepy_jw::source_table_name::resolve(&capture.raw_source, ty, &capture.school.name)
             .unwrap_or_default();
@@ -231,7 +242,7 @@ pub fn build_import_preview_from_capture(capture: ParsedCapture) -> PreviewOutco
         max_week: week_count,
         group_ids_authoritative: true,
         period_table: None,
-        import_source_json: String::new(),
+        import_source_json,
         combo_schedule_json: resolve_combo_schedule_json(
             &capture.raw_source,
             capture.protocol_type.as_str(),
@@ -411,6 +422,32 @@ mod jw_capture_tests {
             panic!("期望 Parsed, 实得 Rejected");
         };
         assert_eq!(parsed.combo_schedule_json, "", "comboSchedule 非对象回空串");
+    }
+
+    #[test]
+    fn build_import_preview_from_capture_keeps_valid_sg_source_metadata() {
+        let mut capture = fake_capture();
+        capture.protocol_type = "sg_asset".to_string();
+        capture.raw_source = r#"{"sleepySgAsset":true,"config":{"defaultClassDuration":45},"adapter":{"name":"Portal"}}"#.to_string();
+        let PreviewOutcome::Parsed(parsed) = build_import_preview_from_capture(capture) else {
+            panic!("期望 Parsed, 实得 Rejected");
+        };
+        let root = sleepy_jw::draft::JwSgSourceMetadata::read(&parsed.import_source_json)
+            .expect("来源元数据应可读回");
+        assert_eq!(root["config"]["defaultClassDuration"], 45);
+        assert_eq!(root["adapter"]["name"], "Portal");
+    }
+
+    #[test]
+    fn build_import_preview_from_capture_rejects_invalid_sg_source_metadata() {
+        let mut capture = fake_capture();
+        capture.protocol_type = "sg_asset".to_string();
+        capture.raw_source = r#"{"sleepySgAsset":true,"config":{"firstDayOfWeek":9}}"#.to_string();
+        let outcome = build_import_preview_from_capture(capture);
+        assert_eq!(
+            outcome.rejected().map(|(error, _)| error),
+            Some(ImportError::ImportFailed)
+        );
     }
 
     #[test]
