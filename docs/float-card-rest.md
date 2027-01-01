@@ -70,7 +70,17 @@
 
 新增契约覆盖宿主页与拖拽判据、过渡和重置、密度与 sigma、拆分方差、零半径不建计划、布局尺寸变化、无 GPU 降级、WGSL 校验与 uniform 布局、捕获排除顶栏以及网格、模糊、清晰浮卡和菜单的层序。测试已编写，未在本机运行。
 
-截图宿主支持真实 wgpu callback，新增两个沿用现有命名规则的目标：`shell/float_card/float_lifted/single_pane/classic_light.png` 与 `shell/float_card/float_lifted/single_pane/glass_dark.png`。均调用真实网格、浮卡和菜单绘制；经典主题也安装中性管线，菜单先量尺寸再拍。未生成或修改基线 PNG，实际模糊、圆角、色彩和动画像素仍待线上 GPU 截图核实；没有把离散高斯声称为 Skia 内核的逐像素复刻。
+截图宿主支持真实 wgpu callback，浮卡组包含三个沿用现有命名规则的目标：`shell/float_card/float_lifted/single_pane/` 下的 `classic_light.png`、`classic_dark.png` 与 `glass_dark.png`。均调用真实网格、浮卡和菜单绘制；经典主题也安装中性管线，菜单先量尺寸再拍。总目标数为 289，其中浮卡组为三张。未生成或修改基线 PNG，实际模糊、圆角、色彩和动画像素仍待线上 GPU 截图核实；没有把离散高斯声称为 Skia 内核的逐像素复刻。
+
+### 目标配对与新增测试静态走查
+
+`glass_frames_differ_from_classic_frames` 按明暗主题寻找同路径经典目标。原浮卡组只有 `classic_light` 和 `glass_dark`，因此在组装帧前就因缺少 `classic_dark` 失败。现在补齐该目标，目标集合和总数断言同步修改，保留原差异断言，不增加跳过规则。
+
+静态推演：单栏画布为 412 × 915，`nav_dock=false`。`tests/golden/targets.rs::paint_shell_frame` 为经典深色传入经典样式和空 tier，为玻璃深色传入液态玻璃样式与 Full tier。两者都产生一个网格中性模糊 callback。`shell/nav.rs::decide_nav_form` 分别选择 `NavigationBar` 与 `GlassAttachedNavigationBar`；`render/nav.rs::show_bottom_nav` 对前者画实色矩形，对后者增加左右内缩八 dp、顶部圆角三十六 dp 的玻璃背板 callback。贴底导航高八十 dp，其载体为 `(0,835)..(412,915)`，玻璃背板为 `(8,835)..(404,915)`。因此两帧的 callback 数量和图元类型确实不同，结论不依赖 callback 对象地址；浮卡契约进一步锁定经典明暗均恰有一个 callback、玻璃至少两个。
+
+本分支新增及增强的测试已逐项静态阅读：`main.rs` 内宿主删除与静止翻周测试、`route_seam/schedule_page.rs` 内切换模式零写入测试、`tests/float_grid_blur.rs`、`tests/host_float_gestures.rs`、`tests/render_float_host.rs`、`tests/golden_targets_contract.rs`，以及 `sleepy-glass/tests/neutral_blur_contract.rs`。菜单点击位置取稳定帧实际文字矩形，捕获层序只采正式帧，不把热身帧图形合并进断言；本轮未发现其他同类目标配对、数量或两帧取样问题。这是源码走查结论，测试尚未运行。
+
+线上命令为 `cargo test --workspace`，首个失败的测试程序会阻止后续程序继续启动，同一程序内的其他测试不会仅因一个普通断言失败而全部跳过。本轮已知失败程序为 `golden_targets_contract`；按目标名排序，其后本分支改过的应用测试程序有 `host_float_gestures` 与 `render_float_host`，均已全文核对新增部分。源码清单中后续应用测试程序共 203 个：`holiday_policy_single_source`，`host_*` 27 个，`icons_parity`，`jw_*` 35 个，`packaging_contract`，`predicate_single_source`，`render_*` 43 个，`schedule_*` 8 个，`screens_*` 57 个，`shape_contract`，`shell_*` 4 个，`smoke`，`theme_*` 4 个，`type_scale_contract` 和 `widgets_*` 18 个；这些前缀均指 `crates/sleepy-app/tests/` 下的独立程序。其他 workspace 包及文档测试的实际执行范围未取得逐程序日志核实，不声称已经执行或通过。
 
 ## 任务要求与当前交付
 
