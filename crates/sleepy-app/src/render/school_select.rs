@@ -348,6 +348,52 @@ fn show_school_row(
     }
 }
 
+/// 复用已移植的连续超椭圆轮廓，不把玻璃分组退化成圆弧圆角矩形。
+fn school_group_shape(rect: Rect, corners: [f32; 4], fill: Color32) -> egui::Shape {
+    use sleepy_glass::shape::{build_path, tessellate_path, Radii, Rect2, Size2};
+    let radii = corners.map(|radius| Size2::new(radius, radius));
+    let operations = build_path(
+        Rect2::new(rect.left(), rect.top(), rect.right(), rect.bottom()),
+        Radii {
+            top_left: radii[0],
+            top_right: radii[1],
+            bottom_right: radii[2],
+            bottom_left: radii[3],
+        },
+    );
+    let points = tessellate_path(&operations, 0.1)
+        .into_iter()
+        .map(|point| egui::pos2(point.x, point.y))
+        .collect();
+    egui::Shape::convex_polygon(points, fill, egui::Stroke::NONE)
+}
+
+fn show_grouped_school_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    school: &School,
+    first: bool,
+    last: bool,
+) -> bool {
+    let background = ui.painter().add(egui::Shape::Noop);
+    let row = ui.scope(|ui| {
+        show_glasmio_school_row(ui, scheme, style, school, !first, school.can_import())
+    });
+    let radius = group_corner_dp(style);
+    let top = if first { radius } else { 0.0 };
+    let bottom = if last { radius } else { 0.0 };
+    ui.painter().set(
+        background,
+        school_group_shape(
+            row.response.rect,
+            [top, top, bottom, bottom],
+            scheme.surface_container,
+        ),
+    );
+    row.inner
+}
+
 /// `RecentSchoolsCard` 经典分支直译(:556-586): 外边距上下 8(本函数两头各
 /// `ui.add_space(8.0)` 对位), `groupShape`(经典即 `ShapeToken::Large`)
 /// 圆角、`surfaceContainer` 底, 内边距 12; 标题 `recent_import_schools`
@@ -1290,7 +1336,19 @@ pub fn show_school_select(
                         new_offsets.push((section.letter.clone(), header_top - content_top));
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for (index, school) in section.schools.iter().enumerate() {
-                            if show_school_row(ui, scheme, style, school, index > 0, false, true) {
+                            let clicked = if style.is_glasmio() {
+                                show_grouped_school_row(
+                                    ui,
+                                    scheme,
+                                    style,
+                                    school,
+                                    index == 0,
+                                    index + 1 == section.schools.len(),
+                                )
+                            } else {
+                                show_classic_school_row(ui, scheme, school, true)
+                            };
+                            if clicked {
                                 action = Some(SchoolSelectAction::SchoolSelected(school.clone()));
                             }
                         }
@@ -1339,6 +1397,55 @@ mod tests {
     use crate::screens::mine::settings::layout::SettingsStyle;
     use crate::theme::palette::light_scheme;
     use sleepy_jw::catalog::School;
+
+    #[test]
+    fn glass_school_sections_round_only_the_outer_corners() {
+        let schools: Vec<School> = (0..3)
+            .map(|index| {
+                school(
+                    &format!("aa{index}"),
+                    &format!("A学校{index}"),
+                    "https://group.example",
+                )
+            })
+            .collect();
+        let ctx = egui::Context::default();
+        let mut state = SchoolSelectState::new();
+        let s = scheme();
+        let output = run_frame_capture(&ctx, 480.0, 1200.0, vec![], |ui| {
+            show_school_select(
+                ui,
+                &s,
+                SettingsStyle::resolve(true, true),
+                &mut state,
+                &schools,
+                &[],
+            );
+        });
+        let paths: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Path(path) if path.fill == s.surface_container => Some(path),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(paths.len(), 3, "每所学校都必须消费分组背景形状");
+        for (index, path) in paths.iter().enumerate() {
+            let bounds = Rect::from_points(&path.points);
+            let has_corner =
+                |corner: egui::Pos2| path.points.iter().any(|point| point.distance(corner) < 0.1);
+            assert_eq!(has_corner(bounds.left_top()), index != 0);
+            assert_eq!(has_corner(bounds.right_bottom()), index != 2);
+            if index > 0 {
+                let previous = Rect::from_points(&paths[index - 1].points);
+                assert!(
+                    (bounds.top() - previous.bottom()).abs() < 0.5,
+                    "组内背景必须相接"
+                );
+            }
+        }
+    }
 
     #[test]
     fn recommended_school_list_has_working_expand_and_collapse_actions() {
