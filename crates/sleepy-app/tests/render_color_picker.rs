@@ -6,7 +6,9 @@
 //! 260/64 宽的矩形找。
 
 use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
-use sleepy_app::render::edit_paint::{show_color_picker, CourseEditAction};
+use sleepy_app::render::edit_paint::{
+    show_color_picker, show_color_picker_with_id, CourseEditAction,
+};
 use sleepy_app::screens::edit::color_picker::ColorPickerState;
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
@@ -406,5 +408,164 @@ fn cancel_button_is_left_of_confirm_and_both_48_tall() {
     assert!(
         cancel_rect.right() <= confirm_rect.left() + 0.01,
         "取消键应在确定键左边, 取消 {cancel_rect:?} 确定 {confirm_rect:?}"
+    );
+}
+
+fn glass_theme() -> sleepy_app::render::dialog_shell::DialogTheme {
+    sleepy_app::render::dialog_shell::DialogTheme {
+        style: sleepy_app::shell::nav::UiStyle::LiquidGlass,
+        dark: false,
+        tier: Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+    }
+}
+
+fn run_glass_frame(
+    c: &Context,
+    scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
+    picker: &mut ColorPickerState,
+    picker_id: egui::Id,
+    raw: RawInput,
+) -> (egui::FullOutput, Option<CourseEditAction>) {
+    let mut action = None;
+    let out = c.run_ui(raw, |ui| {
+        let ctx = ui.ctx().clone();
+        action = sleepy_app::render::dialog_shell::with_dialog_theme(&ctx, glass_theme(), || {
+            show_color_picker_with_id(ui, scheme, picker, "课程颜色", picker_id)
+        });
+    });
+    (out, action)
+}
+
+fn flatten_shapes(out: &egui::FullOutput) -> Vec<&Shape> {
+    fn walk<'a>(shape: &'a Shape, into: &mut Vec<&'a Shape>) {
+        match shape {
+            Shape::Vec(children) => {
+                for child in children {
+                    walk(child, into);
+                }
+            }
+            other => into.push(other),
+        }
+    }
+    let mut into = Vec::new();
+    for clipped in &out.shapes {
+        walk(&clipped.shape, &mut into);
+    }
+    into
+}
+
+#[test]
+fn glass_picker_uses_glass_panel_with_rounded_sv() {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let mut picker = ColorPickerState::new("#FF6750A4");
+    let picker_id = egui::Id::unique("glass-picker-test");
+    let mut out = egui::FullOutput::default();
+    for _ in 0..4 {
+        let (mut frame, _) = run_glass_frame(&ctx, &scheme, &mut picker, picker_id, input());
+        frame.textures_delta.clear();
+        out = frame;
+    }
+    let shapes = flatten_shapes(&out);
+    assert!(
+        shapes.iter().any(|s| matches!(s, Shape::Callback(_))),
+        "玻璃外壳应绘制 Callback"
+    );
+    assert!(
+        shapes
+            .iter()
+            .any(|s| matches!(s, Shape::Text(t) if t.galley.text() == "课程颜色")),
+        "标题应被绘制"
+    );
+    let rect = ctx
+        .read_response(picker_id.with("color-picker-sv"))
+        .expect("玻璃面板 SV 控件应被绘制")
+        .rect;
+    let corners = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.left_bottom(),
+        rect.right_bottom(),
+    ];
+    let meshes: Vec<&egui::Mesh> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Mesh(m) => Some(&**m),
+            _ => None,
+        })
+        .collect();
+    for mesh in &meshes {
+        for vertex in &mesh.vertices {
+            for corner in corners {
+                assert!(
+                    vertex.pos.distance(corner) >= 0.5,
+                    "玻璃 SV 面板不应有直角顶点, 实际 {:?}",
+                    vertex.pos
+                );
+            }
+        }
+    }
+    assert!(
+        meshes
+            .iter()
+            .any(|mesh| (mesh.calc_bounds().height() - rect.height()).abs() < 0.5),
+        "应存在一个与 SV 面板等高的渐变 Mesh"
+    );
+}
+
+#[test]
+fn glass_picker_cancel_returns_cancel() {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let mut picker = ColorPickerState::new("#FF6750A4");
+    let picker_id = egui::Id::unique("glass-picker-cancel-test");
+    let mut out = egui::FullOutput::default();
+    for _ in 0..4 {
+        let (mut frame, _) = run_glass_frame(&ctx, &scheme, &mut picker, picker_id, input());
+        frame.textures_delta.clear();
+        out = frame;
+    }
+    let cancel = sleepy_app::render::strings::resolve_string("cancel");
+    let center = flatten_shapes(&out)
+        .into_iter()
+        .find_map(|s| match s {
+            Shape::Text(t) if t.galley.text() == cancel.as_str() => {
+                Some(t.pos + t.galley.rect.center().to_vec2())
+            }
+            _ => None,
+        })
+        .expect("取消按钮文字应被绘制");
+    let press = RawInput {
+        events: vec![
+            Event::PointerMoved(center),
+            Event::PointerButton {
+                pos: center,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ],
+        ..input()
+    };
+    let release = RawInput {
+        events: vec![Event::PointerButton {
+            pos: center,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
+        ..input()
+    };
+    let mut actions = Vec::new();
+    for raw in [press, release] {
+        let (mut frame, action) = run_glass_frame(&ctx, &scheme, &mut picker, picker_id, raw);
+        frame.textures_delta.clear();
+        actions.push(action);
+    }
+    assert!(
+        actions.contains(&Some(CourseEditAction::PickerCancel)),
+        "点取消应返回 PickerCancel, 实际 {actions:?}"
     );
 }

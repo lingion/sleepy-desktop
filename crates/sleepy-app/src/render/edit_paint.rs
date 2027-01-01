@@ -1891,8 +1891,43 @@ pub fn show_color_picker(
     picker: &mut crate::screens::edit::color_picker::ColorPickerState,
     title: &str,
 ) -> Option<CourseEditAction> {
-    let mut action = None;
     let picker_id = ui.make_persistent_id(("color-picker", title));
+    show_color_picker_with_id(ui, scheme, picker, title, picker_id)
+}
+
+/// 取色弹窗的带 id 入口。液态玻璃主题下外壳换成 `themed_dialog`(玻璃外壳), 正文
+/// 走 `color_picker_controls(.., glass = true)`; 其余主题保持 `course_edit_modal`
+/// 经典外壳, 画面与行为不变。
+pub fn show_color_picker_with_id(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    picker: &mut crate::screens::edit::color_picker::ColorPickerState,
+    title: &str,
+    picker_id: egui::Id,
+) -> Option<CourseEditAction> {
+    let theme = crate::render::dialog_shell::current_dialog_theme(ui.ctx())
+        .filter(|theme| theme.style == crate::shell::nav::UiStyle::LiquidGlass);
+    if let Some(theme) = theme {
+        let ctx = ui.ctx().clone();
+        let (response, action) = crate::render::dialog_shell::themed_dialog(
+            &ctx,
+            scheme,
+            theme,
+            picker_id,
+            title,
+            |ui, _| {
+                ui.push_id(picker_id, |ui| {
+                    color_picker_controls(ui, scheme, picker, picker_id, true)
+                });
+            },
+            |ui, width, ()| color_picker_buttons(ui, scheme, width),
+        );
+        return action.or_else(|| {
+            crate::render::dialog_shell::dismiss_requested(&response)
+                .then_some(CourseEditAction::PickerCancel)
+        });
+    }
+    let mut action = None;
     let should_close = course_edit_modal(ui, scheme, picker_id, title, |ui, _| {
         action = show_color_picker_content(ui, scheme, picker, picker_id);
     });
@@ -1911,20 +1946,39 @@ pub fn show_color_picker_content(
     picker_id: egui::Id,
 ) -> Option<CourseEditAction> {
     ui.push_id(picker_id, |ui| {
-        let mut action = None;
         let content_width = ui.available_width();
-        ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
-        // SV 面板: 横=饱和度, 纵=明度(背景=当前色相), height(200.dp)(:108)。
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(content_width, COLOR_PICKER_SV_HEIGHT_DP),
-            egui::Sense::hover(),
-        );
-        let resp = ui.interact(
-            rect,
-            picker_id.with("color-picker-sv"),
-            egui::Sense::click_and_drag(),
-        );
-        let painter = ui.painter_at(rect);
+        color_picker_controls(ui, scheme, picker, picker_id, false);
+        color_picker_buttons(ui, scheme, content_width)
+    })
+    .inner
+}
+
+/// 取色面板正文: SV 面板、色相条、预览行。`glass` 为 true 时 SV 面板改用圆角网格
+/// (`paint_sv_panel_rounded`), 色相条改用玻璃滑杆 `hue_slider`; 为 false 时与经典
+/// 绘制完全一致。
+fn color_picker_controls(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    picker: &mut crate::screens::edit::color_picker::ColorPickerState,
+    picker_id: egui::Id,
+    glass: bool,
+) {
+    let content_width = ui.available_width();
+    ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
+    // SV 面板: 横=饱和度, 纵=明度(背景=当前色相), height(200.dp)(:108)。
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(content_width, COLOR_PICKER_SV_HEIGHT_DP),
+        egui::Sense::hover(),
+    );
+    let resp = ui.interact(
+        rect,
+        picker_id.with("color-picker-sv"),
+        egui::Sense::click_and_drag(),
+    );
+    let painter = ui.painter_at(rect);
+    if glass {
+        paint_sv_panel_rounded(&painter, rect, picker.hue, corner_radius(ShapeToken::Large));
+    } else {
         paint_sv_panel_gradient(&painter, rect, picker.hue);
         paint_rounded_corner_masks(
             &painter,
@@ -1932,31 +1986,45 @@ pub fn show_color_picker_content(
             corner_radius(ShapeToken::Large),
             scheme.surface_container_high,
         );
-        // 指示器(:195-202): 白圆 r10 + 黑 hairline 描边 r10 / 2。
-        let indicator = egui::pos2(
-            rect.left() + picker.saturation * rect.width(),
-            rect.top() + (1.0 - picker.value) * rect.height(),
-        );
-        painter.circle_filled(indicator, 10.0, egui::Color32::WHITE);
-        painter.circle_stroke(
-            indicator,
-            10.0,
-            egui::Stroke::new(
-                2.0,
-                egui::Color32::from_black_alpha(
-                    (crate::theme::mode::alpha::HAIRLINE * 255.0).round() as u8,
-                ),
+    }
+    // 指示器(:195-202): 白圆 r10 + 黑 hairline 描边 r10 / 2。
+    let indicator = egui::pos2(
+        rect.left() + picker.saturation * rect.width(),
+        rect.top() + (1.0 - picker.value) * rect.height(),
+    );
+    painter.circle_filled(indicator, 10.0, egui::Color32::WHITE);
+    painter.circle_stroke(
+        indicator,
+        10.0,
+        egui::Stroke::new(
+            2.0,
+            egui::Color32::from_black_alpha(
+                (crate::theme::mode::alpha::HAIRLINE * 255.0).round() as u8
             ),
-        );
-        // 面板除拖动外, 单击也取色(安卓 detectTapGestures :160-166)。
-        if resp.dragged() || resp.clicked() {
-            if let Some(p) = resp.interact_pointer_pos() {
-                picker.set_sv(
-                    ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0),
-                    (1.0 - (p.y - rect.top()) / rect.height()).clamp(0.0, 1.0),
-                );
-            }
+        ),
+    );
+    // 面板除拖动外, 单击也取色(安卓 detectTapGestures :160-166)。
+    if resp.dragged() || resp.clicked() {
+        if let Some(p) = resp.interact_pointer_pos() {
+            picker.set_sv(
+                ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0),
+                (1.0 - (p.y - rect.top()) / rect.height()).clamp(0.0, 1.0),
+            );
         }
+    }
+    if glass {
+        let outcome = crate::render::hue_slider::hue_slider(
+            ui,
+            crate::screens::mine::settings::layout::SettingsStyle::resolve(true, true),
+            scheme,
+            "color-picker-hue",
+            picker.hue,
+            Some(picker.hue_baseline),
+        );
+        if outcome.changed {
+            picker.hue = outcome.hue;
+        }
+    } else {
         // 色相滑条 height(48.dp)(:120)。
         let (r, _) = ui.allocate_exact_size(
             egui::vec2(content_width, COLOR_PICKER_HUE_HEIGHT_DP),
@@ -2002,41 +2070,43 @@ pub fn show_color_picker_content(
                 picker.set_hue(360.0 * ((p.x - r.left()) / r.width()).clamp(0.0, 1.0));
             }
         }
-        // 预览 + hex + 幽灵基线标记。
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = COLOR_PICKER_PREVIEW_GAP_DP;
-            // 预览 Box size(40.dp) clip(CircleShape)(:131-132)。
-            let (preview, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
-            ui.painter()
-                .circle_filled(preview.center(), 20.0, picker.current_color());
-            // hex 文本 labelLarge + onSurfaceVariant(:136-140)。
-            let mut hex_format = text_format(TypeToken::LabelLarge);
-            hex_format.color = scheme.on_surface_variant;
-            ui.label(egui::text::LayoutJob::single_section(
-                picker.current_hex(),
-                hex_format,
-            ));
-        });
-        let cancel_label = resolve_string("cancel");
-        let confirm_label = resolve_string("ok");
-        let spec = DialogActionSpec {
-            dismiss: Some(cancel_label.as_str()),
-            third: None,
-            confirm: &confirm_label,
-            destructive: false,
-            third_destructive: false,
-        };
-        if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
-            action = Some(match choice {
-                DialogActionChoice::Confirm => CourseEditAction::PickerConfirm,
-                DialogActionChoice::Dismiss | DialogActionChoice::Third => {
-                    CourseEditAction::PickerCancel
-                }
-            });
-        }
-        action
+    }
+    // 预览 + hex + 幽灵基线标记。
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = COLOR_PICKER_PREVIEW_GAP_DP;
+        // 预览 Box size(40.dp) clip(CircleShape)(:131-132)。
+        let (preview, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(preview.center(), 20.0, picker.current_color());
+        // hex 文本 labelLarge + onSurfaceVariant(:136-140)。
+        let mut hex_format = text_format(TypeToken::LabelLarge);
+        hex_format.color = scheme.on_surface_variant;
+        ui.label(egui::text::LayoutJob::single_section(
+            picker.current_hex(),
+            hex_format,
+        ));
+    });
+}
+
+/// 取消/确定两键(经典与玻璃共用): 取消在左、确定在右, 宽度由宿主给出。
+fn color_picker_buttons(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    content_width: f32,
+) -> Option<CourseEditAction> {
+    let cancel_label = resolve_string("cancel");
+    let confirm_label = resolve_string("ok");
+    let spec = DialogActionSpec {
+        dismiss: Some(cancel_label.as_str()),
+        third: None,
+        confirm: &confirm_label,
+        destructive: false,
+        third_destructive: false,
+    };
+    show_dialog_actions(ui, scheme, &spec, content_width).map(|choice| match choice {
+        DialogActionChoice::Confirm => CourseEditAction::PickerConfirm,
+        DialogActionChoice::Dismiss | DialogActionChoice::Third => CourseEditAction::PickerCancel,
     })
-    .inner
 }
 
 /// SV 面板高度(:108 `.height(200.dp)`)。
@@ -2079,6 +2149,56 @@ fn paint_sv_panel_gradient(painter: &egui::Painter, rect: egui::Rect, hue: f32) 
             let b = idx(i + 1, j);
             let c = idx(i, j + 1);
             let d = idx(i + 1, j + 1);
+            mesh.add_triangle(a, b, c);
+            mesh.add_triangle(b, d, c);
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// 圆角 SV 面板: 网格按圆角收边, 不需要实色补角(玻璃外壳没有可用来补角的实色底)。
+fn paint_sv_panel_rounded(painter: &egui::Painter, rect: egui::Rect, hue: f32, radius: f32) {
+    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let arc = COLOR_PICKER_CORNER_SEGMENTS;
+    let n = COLOR_PICKER_SV_GRID_N;
+    // 每行 = (距顶部的高度, 左右各收进多少)。
+    let mut rows: Vec<(f32, f32)> = Vec::with_capacity(2 * arc + n + 1);
+    let arc_row = |k: usize| {
+        let angle = std::f32::consts::FRAC_PI_2 * k as f32 / arc as f32;
+        (r * (1.0 - angle.cos()), r * (1.0 - angle.sin()))
+    };
+    for k in 0..=arc {
+        rows.push(arc_row(k));
+    }
+    for m in 1..=n {
+        rows.push((r + (rect.height() - 2.0 * r) * m as f32 / n as f32, 0.0));
+    }
+    for k in (0..arc).rev() {
+        let (y, inset) = arc_row(k);
+        rows.push((rect.height() - y, inset));
+    }
+    let mut mesh = egui::Mesh::default();
+    for &(y, inset) in &rows {
+        let value = 1.0 - y / rect.height();
+        for i in 0..=n {
+            let x = inset + (rect.width() - 2.0 * inset) * i as f32 / n as f32;
+            mesh.colored_vertex(
+                rect.left_top() + egui::vec2(x, y),
+                crate::theme::custom::CustomSchemeDeriver::hsv_to_color(
+                    hue,
+                    x / rect.width(),
+                    value,
+                ),
+            );
+        }
+    }
+    let stride = n + 1;
+    for j in 0..rows.len() - 1 {
+        for i in 0..n {
+            let a = (j * stride + i) as u32;
+            let b = a + 1;
+            let c = a + stride as u32;
+            let d = c + 1;
             mesh.add_triangle(a, b, c);
             mesh.add_triangle(b, d, c);
         }
