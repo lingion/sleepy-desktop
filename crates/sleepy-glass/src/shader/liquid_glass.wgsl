@@ -699,6 +699,7 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
   // 线与高光必须跟随真实 CPU 轮廓; 正圆胶囊/圆盘全程用精确圆弧内缩与法线,
   // 只有连续超椭圆需要下面单独的近缘 inset(agsl :875-878)。
   var edge: f32;
+  var mask: f32 = 1.0;
   // agsl :879-880 的 exactFound 仅供安卓侧几何诊断断言, 不参与像素输出;
   // 精确求解器自身的 found 分支(回退到 profile)在函数内部完整保留。
   let lit = u.uEdge.x > 0.0 || u.uRim.w > 0.0 || u.uLight.x > 0.0;  // agsl:881
@@ -724,6 +725,13 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
         mix(u.uCorners.w, u.uCorners.z, side.x),
         side.y),
       halfMinor);
+    var signed: f32;
+    if (u.uCircularCorners >= 0.5) {
+      signed = -roundedBoxDistance(centered, halfSize, radius);
+    } else {
+      signed = cornerInset(centered, halfSize);
+    }
+    mask = clamp(0.5 + signed / max(u.uTexels.x, 1e-4), 0.0, 1.0);
     inset = max(-roundedBoxDistance(centered, halfSize, radius), 0.0);
     normal = roundedBoxNormal(centered, halfSize, radius);
     edge = inset;
@@ -912,5 +920,5 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
         0.0, 1.0);
     glass *= 1.0 - strokeAlpha * strokeCoverage;
   }
-  return vec4f(min(glass, vec3f(coverage)), coverage);     // agsl:1232
+  return vec4f(min(glass, vec3f(coverage)) * mask, coverage * mask); // agsl:1232
 }
