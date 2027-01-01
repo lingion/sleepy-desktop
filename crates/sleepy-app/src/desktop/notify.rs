@@ -34,6 +34,8 @@ pub struct DesktopNotification {
     pub body: String,
     pub expanded: String,
     pub ongoing: bool,
+    /// Daily agenda's absolute date; before-class notifications have no agenda action.
+    pub agenda_date: Option<NaiveDate>,
 }
 
 /// 通知落地接缝。Err 携带可诊断消息; 测试 Fake, 真实平台归 CI。
@@ -145,6 +147,7 @@ pub fn before_class_notification<S: PrefsStore>(
             body: text.clone(),
             expanded: text,
             ongoing: false, // 桌面使用可关闭的普通通知。
+            agenda_date: None,
         });
     }
     // :792-794 横幅紧凑行: "HH:mm 开始 · 教室" + 〔来源〕。
@@ -162,6 +165,7 @@ pub fn before_class_notification<S: PrefsStore>(
         body: text.clone(),
         expanded: text,
         ongoing: false,
+        agenda_date: None,
     })
 }
 
@@ -225,6 +229,7 @@ pub fn daily_summary_notification_locale(
             body: text.clone(),
             expanded: text,
             ongoing: false,
+            agenda_date: Some(agenda.date),
         });
     }
     let count = agenda.items.len();
@@ -274,6 +279,7 @@ pub fn daily_summary_notification_locale(
         body: text,
         expanded: lines.join("\n"),
         ongoing: false,
+        agenda_date: Some(agenda.date),
     })
 }
 

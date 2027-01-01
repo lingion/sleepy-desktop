@@ -191,7 +191,7 @@ pub fn sync_set_cookies<J: CookieJar + ?Sized>(
 }
 
 /// 下载实体 GET 决策 (JwWebViewLoginScreen.kt:1014-1048)。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct DownloadFetchPlan {
     pub url: String,
     /// CookieManager.getCookie(downloadUrl), 非空才带 (:1025-1027)。
@@ -206,6 +206,16 @@ pub struct DownloadFetchPlan {
     pub body_status_range: (u16, u16),
     /// readNBytes 上限 2MB (:1032-1044)。
     pub body_cap_bytes: usize,
+}
+
+impl std::fmt::Debug for DownloadFetchPlan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DownloadFetchPlan")
+            .field("connect_timeout_ms", &self.connect_timeout_ms)
+            .field("read_timeout_ms", &self.read_timeout_ms)
+            .field("body_cap_bytes", &self.body_cap_bytes)
+            .finish_non_exhaustive()
+    }
 }
 
 pub fn download_fetch_plan<J: CookieJar + ?Sized>(
@@ -225,6 +235,127 @@ pub fn download_fetch_plan<J: CookieJar + ?Sized>(
         body_status_range: (200, 299),
         body_cap_bytes: 2 * 1024 * 1024,
     }
+}
+
+/// 下载结果只暂存在内存，后续诊断包可以主动取走；Debug 只报告大小。
+pub struct NativeDownloadCapture {
+    pub url: String,
+    pub body: Result<Vec<u8>, String>,
+}
+
+impl std::fmt::Debug for NativeDownloadCapture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NativeDownloadCapture")
+            .field("success", &self.body.is_ok())
+            .field("bytes", &self.body.as_ref().map(Vec::len).unwrap_or(0))
+            .finish_non_exhaustive()
+    }
+}
+
+/// 单个登录宿主惰性创建一个工作线程，有界排队；不写建议下载路径。
+/// 保留最近一个结果，避免无人消费时按下载次数累积正文。
+#[derive(Default)]
+pub struct NativeDownloadQueue {
+    sender: Option<std::sync::mpsc::SyncSender<DownloadFetchPlan>>,
+    latest: std::sync::Arc<std::sync::Mutex<Option<NativeDownloadCapture>>>,
+}
+
+impl NativeDownloadQueue {
+    pub fn enqueue(&mut self, plan: DownloadFetchPlan) -> Result<(), String> {
+        if self.sender.is_none() {
+            let (sender, receiver) = std::sync::mpsc::sync_channel::<DownloadFetchPlan>(4);
+            let latest = self.latest.clone();
+            let _worker = std::thread::Builder::new()
+                .name("jw-native-download".to_string())
+                .spawn(move || {
+                    for plan in receiver {
+                        let body = execute_download(&plan);
+                        if let Ok(mut slot) = latest.lock() {
+                            *slot = Some(NativeDownloadCapture {
+                                url: plan.url,
+                                body,
+                            });
+                        }
+                    }
+                })
+                .map_err(|_| "Download worker initialization failed".to_string())?;
+            self.sender = Some(sender);
+        }
+        self.sender
+            .as_ref()
+            .ok_or_else(|| "Download worker unavailable".to_string())?
+            .try_send(plan)
+            .map_err(|_| "Download queue unavailable".to_string())
+    }
+
+    pub fn take_capture(&self) -> Option<NativeDownloadCapture> {
+        self.latest.lock().ok()?.take()
+    }
+}
+
+/// 下载监听的真实 HTTP 执行体。Cookie 只取原始目标的一份快照；不启用
+/// cookie_store，也不依赖网络库自动转发凭据。跨 origin 后永久移除 Cookie。
+pub fn execute_download(plan: &DownloadFetchPlan) -> Result<Vec<u8>, String> {
+    let initial = download_url(&plan.url)?;
+    let client = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .referer(false)
+        .connect_timeout(std::time::Duration::from_millis(plan.connect_timeout_ms))
+        // blocking 响应的每次 Read 重新计时，不能用 bytes() 整次收集。
+        .timeout(std::time::Duration::from_millis(plan.read_timeout_ms))
+        .build()
+        .map_err(|_| "Download transport initialization failed".to_string())?;
+    let mut target = initial.clone();
+    let mut send_cookie = true;
+    for _ in 0..=20 {
+        let mut request = client.get(target.clone());
+        if send_cookie {
+            if let Some(cookie) = &plan.cookie_header {
+                request = request.header(reqwest::header::COOKIE, cookie);
+            }
+        }
+        if let Some(ua) = &plan.user_agent {
+            request = request.header(reqwest::header::USER_AGENT, ua);
+        }
+        let response = request
+            .send()
+            .map_err(|_| "Download request failed".to_string())?;
+        if plan.follow_redirects
+            && matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308)
+        {
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .ok_or_else(|| "Download redirect has no valid destination".to_string())?;
+            let next = target
+                .join(location)
+                .map_err(|_| "Invalid download redirect".to_string())?;
+            let next = download_url(next.as_str())?;
+            send_cookie &= next.origin() == initial.origin();
+            target = next;
+            continue;
+        }
+        let status = response.status().as_u16();
+        if !(plan.body_status_range.0..=plan.body_status_range.1).contains(&status) {
+            return Err(format!("Download HTTP {status}"));
+        }
+        // Android readNBytes：达到 2 MiB 就停止，允许保留有界前缀。
+        return super::sep_protocol::read_capped(response, plan.body_cap_bytes, false);
+    }
+    Err("Download redirect limit exceeded".to_string())
+}
+
+fn download_url(raw: &str) -> Result<reqwest::Url, String> {
+    reqwest::Url::parse(raw)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+        .ok_or_else(|| "Invalid download URL".to_string())
 }
 
 /// 诊断包 cookie 全量值 (JwImportActivity.kt:513-521):
@@ -420,4 +551,132 @@ fn remove_dot_segments(path: &str) -> String {
         }
     }
     output
+}
+
+#[cfg(test)]
+mod native_download_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
+
+    struct EmptyJar;
+    impl CookieJar for EmptyJar {
+        fn cookie_header(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn set_cookie(&mut self, _: &str, _: &str) {}
+    }
+
+    fn headers(stream: &mut TcpStream) -> String {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut result = String::new();
+        loop {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            if line == "\r\n" {
+                return result.to_ascii_lowercase();
+            }
+            result.push_str(&line);
+        }
+    }
+
+    #[test]
+    fn native_download_redirects_keep_cookie_only_on_initial_origin() {
+        for cross_host in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let worker = std::thread::spawn(move || {
+                let (mut first, _) = listener.accept().unwrap();
+                let first_headers = headers(&mut first);
+                let location = if cross_host {
+                    format!("http://localhost:{port}/next")
+                } else {
+                    "/next".to_string()
+                };
+                write!(first, "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                drop(first);
+                let (mut second, _) = listener.accept().unwrap();
+                let second_headers = headers(&mut second);
+                second
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbody",
+                    )
+                    .unwrap();
+                (first_headers, second_headers)
+            });
+            let mut plan = download_fetch_plan(
+                &EmptyJar,
+                &format!("http://127.0.0.1:{port}/"),
+                Some("download-agent"),
+            );
+            plan.cookie_header = Some("session=private-cookie".into());
+            assert_eq!(execute_download(&plan).unwrap(), b"body");
+            let (first, second) = worker.join().unwrap();
+            assert!(first.contains("cookie: session=private-cookie\r\n"));
+            assert!(first.contains("user-agent: download-agent\r\n"));
+            assert_eq!(second.contains("cookie:"), !cross_host);
+            assert_eq!(plan.connect_timeout_ms, 10_000);
+            assert_eq!(plan.read_timeout_ms, 15_000);
+        }
+    }
+
+    #[test]
+    fn native_download_stops_at_two_mib_and_never_buffers_the_tail() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let cap = 2 * 1024 * 1024;
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            headers(&mut stream);
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                cap + 1024
+            )
+            .unwrap();
+            let _ = stream.write_all(&vec![b'x'; cap + 1024]);
+        });
+        let plan = download_fetch_plan(&EmptyJar, &url, None);
+        let body = execute_download(&plan).unwrap();
+        worker.join().unwrap();
+        assert_eq!(body.len(), cap);
+        assert!(body.iter().all(|byte| *byte == b'x'));
+    }
+
+    #[test]
+    fn native_download_rejects_idle_body_without_exposing_request_secrets() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/private-account", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            headers(&mut stream);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\na")
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = stream.write_all(b"bcd");
+        });
+        let mut plan = download_fetch_plan(&EmptyJar, &url, None);
+        plan.cookie_header = Some("session=private-cookie".into());
+        plan.read_timeout_ms = 100;
+        let error = execute_download(&plan).unwrap_err();
+        worker.join().unwrap();
+        assert!(!error.contains("private"));
+        assert!(!format!("{plan:?}").contains("private"));
+        let capture = NativeDownloadCapture {
+            url,
+            body: Ok(b"private-body".to_vec()),
+        };
+        assert!(!format!("{capture:?}").contains("private"));
+        assert!(execute_download(&download_fetch_plan(
+            &EmptyJar,
+            "file:///private-account",
+            None
+        ))
+        .is_err());
+    }
 }

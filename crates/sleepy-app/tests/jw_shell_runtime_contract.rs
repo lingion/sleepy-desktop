@@ -94,11 +94,37 @@ fn page_finished_evaluates_immediately_then_schedules_the_same_js_for_300ms() {
 }
 
 #[test]
-fn non_finished_mobile_and_empty_url_neither_evaluate_nor_schedule() {
+fn page_finished_empty_url_evaluates_immediately_then_reinjects_once_after_300ms() {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let view = FakeWebView { log: log.clone() };
+    let timers = scheduler(log.clone());
+
+    assert_eq!(
+        dispatch_page_load(&view, &timers, true, "", true),
+        PageLoadAction::InjectViewportTwice {
+            js: DESKTOP_VIEWPORT_JS,
+            reinject_delay: Duration::from_millis(300),
+        }
+    );
+    let immediate = format!("evaluate:{DESKTOP_VIEWPORT_JS}");
+    let schedule = format!("schedule:300:{DESKTOP_VIEWPORT_JS}");
+    assert_eq!(
+        log.borrow().as_slice(),
+        [immediate.clone(), schedule.clone()]
+    );
+    assert!(timers.fire_due(&view));
+    assert!(!timers.fire_due(&view), "空地址的延时注入也只能回投一次");
+    assert_eq!(
+        log.borrow().as_slice(),
+        [immediate.clone(), schedule, immediate]
+    );
+}
+
+#[test]
+fn non_finished_or_mobile_load_neither_evaluates_nor_schedules() {
     for (finished, url, desktop) in [
         (false, "https://example.edu/", true),
         (true, "https://example.edu/", false),
-        (true, "", true),
     ] {
         let log = Rc::new(RefCell::new(Vec::new()));
         let view = FakeWebView { log: log.clone() };

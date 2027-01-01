@@ -29,7 +29,7 @@ pub(crate) fn paint_manage(
         Some(ManageTabAction::PeriodTables) => {
             app.push_subpage(Subpage::Mine(MineRoute::PeriodTables))
         }
-        Some(ManageTabAction::Export) => app.push_subpage(Subpage::Mine(MineRoute::Backup)),
+        Some(ManageTabAction::Export) => app.push_subpage(Subpage::Export),
         Some(ManageTabAction::AllTables) => app.push_subpage(Subpage::Mine(MineRoute::AllTables)),
         // 无表时 show_manage_tab_styled 不产 EditCurrentTable; 分支保留为完整消费。
         Some(ManageTabAction::EditCurrentTable) => app.push_subpage(Subpage::EditTable),
