@@ -122,6 +122,7 @@ fn material_scene_evidence(
                 }));
             }
             egui::epaint::Primitive::Callback(_) => callbacks += 1,
+            egui::epaint::Primitive::Clear(_) => {}
         }
     }
     let missing: Vec<_> = mesh_textures
