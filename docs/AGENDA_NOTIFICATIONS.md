@@ -102,6 +102,37 @@ MainActivity。议程页 `:91` 的返回只调用自己的 finish，不操作 Ma
 位于 `route_seam/today_page/notification_navigation`。分发器和调度器原本完整传递
 DesktopNotification，经原有生产链即可携带新增的 agenda_date，未改动它们的门控。
 
+## egui 0.38 与新增调用复核
+
+复核范围为 `bd416153` 和 `c58982b9` 新增的全部 Rust 代码与测试，
+包括通知参数、动作收件、两个平台分支、main 状态接线、今日页接线、
+通知导航及其测试和 `host_platform_surfaces.rs` 中的新增用例。
+依赖版本以 Cargo.lock 和本机对应版本源码为准。
+
+egui 0.38.0 不提供 `Context::wants_keyboard_input`。实际接口位于
+`egui/src/context.rs:3521`，签名为 `egui_wants_keyboard_input(&self) -> bool`，
+内部调用 `self.memory(|m| m.focused().is_some())`，用于判断 egui 是否正在接收
+键盘输入。通知导航只改为这个现存名称，保留聚焦控件阻止跳转的原有守卫。
+
+| 新增调用或类型 | 源码核对结果 |
+| --- | --- |
+| egui Context 的克隆与默认构造 | `context.rs:807-808,822` 提供 Clone 和 Default；收件槽持有克隆后的 Context，测试使用独立默认实例 |
+| `Context::memory`、`Memory::top_modal_layer`、`Popup::is_any_open` | 分别位于 `context.rs:1304`、`memory/mod.rs:1071`、`containers/popup.rs:746`；只读借用，返回闭包结果、`Option<LayerId>` 和 bool，没有沿用旧 Memory 弹窗接口 |
+| `Context::send_viewport_cmd`、`request_repaint_after` | `context.rs:4585,2198` 分别接受 ViewportCommand 和 Duration，返回单元；Visible(bool)、Minimized(bool)、Focus 均为现存公开枚举项 |
+| chrono 0.4.46 的 `Local::now`、`timestamp_millis`、`NaiveDate::from_ymd_opt`、`pred_opt`、`and_hms_opt` | 分别返回本地 DateTime、i64、日期 Option、日期 Option 和 NaiveDateTime Option；默认特性启用本地时钟，测试与收件使用的类型一致 |
+| serde_json 1.0.157 的 `to_string` | `ser.rs:2245` 接受 `&T` 且要求 Serialize，返回 `Result<String>`；SmartPeriodConfig 已实现 Serialize，未移动原表单 |
+| 作息、课表和课程草稿比较 | PeriodEditState::new、CourseEditor::new/backfill 和时间行工具的参数匹配；被读取字段公开，表单、课程块及时间行具备 PartialEq，InitialCourseSlot 为 Copy；比较不会移出借用的编辑状态 |
+| 忙碌及导入守卫 | BackupChain、FloatOccurrenceHandler 和 ImportEntryState 的查询均使用 `&self` 并返回 bool；弹窗、待存与选区字段的可见性满足调用 |
+| ShellApp 状态与返回入口 | 新模块是 crate 根的后代模块，可以访问原有私有字段与方法；通知动作是 Copy，轮询后不保留 ShellApp 的借用；既有返回入口及三个 main 新增行均未再改动 |
+| 导航测试的内存仓库和导入预览 | Repo、AppPrefs、JsonFilePrefs、SqliteDaos 的构造与连接借用匹配；CourseDao::insert 返回 i64，parse 返回 ParseResult 的 Result，create_import_preview 接受六个既有参数；非捕获时钟闭包可转换为 with_repo 要求的函数指针 |
+| Linux 平台与接口测试 | 重新核对上方 notify-rust 表；Cargo.lock 的通知后端为 zbus 6.6.0，没有 dbus。异步接口测试与生产等待器使用相同 Linux/XDG cfg；handle 按值进入线程，两个借用 future 都在线程内销毁 |
+| Windows 平台 | 重新核对 Toast::new/title/text2/duration/sound/add_button/on_activated/show；builder 拥有复制的字符串，回调捕获的 Delivery 只含自有日期、Arc 和 Instant，符合 Fn、Send 和静态生命周期约束；Windows 依赖只在对应 target 声明 |
+
+以上实际调用的依赖接口没有 deprecated 标记；新增导入均有对应使用，
+平台专用方法和异步类型测试没有跨 cfg 引用。本次未发现其他接口兼容问题，
+未修改测试或断言，也未添加 lint allow。此处是源码静态核对记录，
+不能代替双平台编译、Clippy 或测试结果。
+
 ## 验证状态
 
 本机只执行格式和静态差异检查，不执行编译、Clippy、测试或真实系统通知。

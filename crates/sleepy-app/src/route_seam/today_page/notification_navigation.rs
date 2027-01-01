@@ -63,7 +63,7 @@ fn has_pending_edit_or_write(app: &ShellApp, ctx: &egui::Context) -> bool {
         || app.float_handler.as_ref().is_some_and(|s| s.busy())
         || app.quick_add_state.selection.is_some()
         // poll runs before this frame's fields consume text/IME events.
-        || ctx.wants_keyboard_input()
+        || ctx.egui_wants_keyboard_input()
         || app
             .webdav
             .as_ref()
