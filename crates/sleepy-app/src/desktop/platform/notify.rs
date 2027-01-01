@@ -4,6 +4,8 @@
 //! expanded 展开预览在 XDG body 直传 (桌面通知无 Android 展开区, 记报告)。
 
 use crate::desktop::notify::{DesktopNotification, NotificationSink};
+use crate::desktop::platform::clock::ProductionClock;
+use crate::desktop::reminder::{Clock, CHANNEL_DAILY};
 
 /// 平台通知参数 (纯决策映射, 与 notify-rust builder 一一对应)。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,16 +16,35 @@ pub struct NotificationPayload {
     pub id: u32,
     /// ongoing 流体云 → XDG resident hint (不自动消失)。
     pub resident: bool,
+    /// Absolute instant of the next local day, not now + 24 hours.
+    pub expires_at_epoch_ms: Option<i64>,
+    pub timeout_ms: Option<i32>,
 }
 
 /// DesktopNotification → 平台参数。Android id 恒正, 负值防御钳 0。
 pub fn notification_payload(notification: &DesktopNotification) -> NotificationPayload {
+    notification_payload_at(notification, &ProductionClock)
+}
+
+/// Resolve both local midnight and now through the same injected timezone clock.
+pub fn notification_payload_at(
+    notification: &DesktopNotification,
+    clock: &impl Clock,
+) -> NotificationPayload {
+    let expires_at_epoch_ms = (notification.channel == CHANNEL_DAILY).then(|| {
+        let tomorrow = clock.now_local().date().succ_opt().expect("date overflow");
+        clock.epoch_ms_of(tomorrow.and_hms_opt(0, 0, 0).unwrap())
+    });
+    let timeout_ms = expires_at_epoch_ms
+        .map(|end| (end - clock.now_epoch_ms()).clamp(1, i64::from(i32::MAX)) as i32);
     NotificationPayload {
         appname: "Sleepy",
         summary: notification.title.clone(),
         body: notification.body.clone(),
         id: notification.id.max(0) as u32,
         resident: notification.ongoing,
+        expires_at_epoch_ms,
+        timeout_ms,
     }
 }
 
@@ -70,29 +91,43 @@ impl NotifyRustSink {
         muted: bool,
     ) -> Result<(), String> {
         let payload = notification_payload(notification);
-        let mut builder = notify_rust::Notification::new();
-        builder
-            .appname(payload.appname)
-            .summary(&payload.summary)
-            .body(&payload.body)
-            .id(payload.id);
-        // resident hint 仅 XDG (Linux); Windows toast/macOS 无对位, 平台差异归 CI。
-        #[cfg(all(unix, not(target_os = "macos")))]
-        {
-            if payload.resident {
-                builder.hint(notify_rust::Hint::Resident(true));
-            }
-            // 免打扰静音展示: 只有 XDG/dbus 通知守护进程会在 hint 缺失时自己配
-            // 提示音, 显式声明 SuppressSound 让它照常展示、只是不出声 (见本文件
-            // 头核查结论; Windows/macOS 现状本就不播放系统声音, 无需、也不在
-            // 这两个平台补任何 hint, 保持 `let _ = muted;` 之外零额外调用)。
-            if muted {
-                builder.hint(notify_rust::Hint::SuppressSound(true));
-            }
-        }
-        let _ = muted; // 非 "unix 且非 macos" 的平台 (Windows) 不读取 muted, 避免未用告警。
-        builder.show().map(|_| ()).map_err(|e| e.to_string())
+        notification_builder(&payload, muted)
+            .show()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
+}
+
+/// Build the actual platform request without sending it, so policy can be tested.
+pub fn notification_builder(
+    payload: &NotificationPayload,
+    muted: bool,
+) -> notify_rust::Notification {
+    let mut builder = notify_rust::Notification::new();
+    builder
+        .appname(payload.appname)
+        .summary(&payload.summary)
+        .body(&payload.body)
+        .id(payload.id);
+    // resident hint 仅 XDG (Linux); Windows toast/macOS 无对位, 平台差异归 CI。
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(timeout_ms) = payload.timeout_ms {
+            builder.timeout(notify_rust::Timeout::Milliseconds(timeout_ms));
+        }
+        if payload.resident {
+            builder.hint(notify_rust::Hint::Resident(true));
+        }
+        // 免打扰静音展示: 只有 XDG/dbus 通知守护进程会在 hint 缺失时自己配
+        // 提示音, 显式声明 SuppressSound 让它照常展示、只是不出声 (见本文件
+        // 头核查结论; Windows/macOS 现状本就不播放系统声音, 无需、也不在
+        // 这两个平台补任何 hint, 保持 `let _ = muted;` 之外零额外调用)。
+        if muted {
+            builder.hint(notify_rust::Hint::SuppressSound(true));
+        }
+    }
+    let _ = muted; // 非 "unix 且非 macos" 的平台 (Windows) 不读取 muted, 避免未用告警。
+    builder
 }
 
 impl NotificationSink for NotifyRustSink {

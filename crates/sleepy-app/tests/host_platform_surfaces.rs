@@ -41,6 +41,115 @@ fn payload_id_is_never_negative_for_platform_u32() {
 }
 
 #[test]
+fn daily_timeout_uses_zoned_midnight_on_short_and_long_dst_days() {
+    use chrono::{FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
+    use sleepy_app::desktop::platform::notify::notification_payload_at;
+    use sleepy_app::desktop::reminder::{Clock, CHANNEL_DAILY};
+
+    // Model the clock's zone offsets before and after the DST transition.
+    struct MidnightClock {
+        local: NaiveDateTime,
+        now_epoch: i64,
+        midnight_epoch: i64,
+    }
+    impl Clock for MidnightClock {
+        fn now_epoch_ms(&self) -> i64 {
+            self.now_epoch
+        }
+        fn today(&self) -> NaiveDate {
+            self.local.date()
+        }
+        fn now_local(&self) -> NaiveDateTime {
+            self.local
+        }
+        fn epoch_ms_of(&self, local: NaiveDateTime) -> i64 {
+            assert_eq!(
+                local,
+                self.today()
+                    .succ_opt()
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap()
+            );
+            self.midnight_epoch
+        }
+    }
+    for (month, day, before_hours, after_hours, expected_hours) in
+        [(3, 8, -5, -4, 23), (11, 1, -4, -5, 25)]
+    {
+        let local = NaiveDate::from_ymd_opt(2026, month, day)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        let midnight = local
+            .date()
+            .succ_opt()
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        let clock = MidnightClock {
+            local,
+            now_epoch: FixedOffset::east_opt(before_hours * 3600)
+                .unwrap()
+                .from_local_datetime(&local)
+                .unwrap()
+                .timestamp_millis(),
+            midnight_epoch: FixedOffset::east_opt(after_hours * 3600)
+                .unwrap()
+                .from_local_datetime(&midnight)
+                .unwrap()
+                .timestamp_millis(),
+        };
+        for tomorrow in [false, true] {
+            let agenda = sleepy_app::desktop::agenda::DailyAgenda {
+                date: if tomorrow {
+                    local.date().succ_opt().unwrap()
+                } else {
+                    local.date()
+                },
+                items: vec![],
+                source_tables: vec![],
+            };
+            let daily = sleepy_app::desktop::notify::daily_summary_notification(
+                &agenda,
+                false,
+                tomorrow,
+                clock.today(),
+            )
+            .unwrap();
+            assert_eq!(daily.channel, CHANNEL_DAILY);
+            let payload = notification_payload_at(&daily, &clock);
+            assert_eq!(payload.expires_at_epoch_ms, Some(clock.midnight_epoch));
+            assert_eq!(payload.timeout_ms, Some(expected_hours * 3_600_000));
+            let builder =
+                sleepy_app::desktop::platform::notify::notification_builder(&payload, false);
+            #[cfg(all(unix, not(target_os = "macos")))]
+            assert_eq!(
+                builder.timeout,
+                notify_rust::Timeout::Milliseconds(expected_hours * 3_600_000)
+            );
+            #[cfg(not(all(unix, not(target_os = "macos"))))]
+            assert_eq!(builder.timeout, notify_rust::Timeout::Default);
+        }
+        assert_eq!(
+            notification_payload_at(&sample(1, false), &clock).timeout_ms,
+            None
+        );
+        let last_ms = MidnightClock {
+            local: midnight - chrono::Duration::milliseconds(1),
+            now_epoch: clock.midnight_epoch - 1,
+            midnight_epoch: clock.midnight_epoch,
+        };
+        let mut daily = sample(1, false);
+        daily.channel = CHANNEL_DAILY;
+        assert_eq!(
+            notification_payload_at(&daily, &last_ms).timeout_ms,
+            Some(1)
+        );
+    }
+}
+
+#[test]
 fn sink_constructs_without_touching_platform() {
     // 构造零平台调用; show() 真实平台行为归 CI 冒烟 (本机禁真通知)。
     let mut sink = NotifyRustSink::new();
