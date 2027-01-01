@@ -25,7 +25,7 @@ use sleepy_app::render::float_host::FloatReturnHost;
 use sleepy_app::render::nav::NavStyle;
 use sleepy_app::render::settings::show_settings_row;
 use sleepy_app::render::sheets::{sheet_top_corner, show_course_detail_sheet, DetailSheetAction};
-use sleepy_app::render::strings::{resolve_string, set_ui_locale};
+use sleepy_app::render::strings::{resolve_string, resolve_string_locale, set_ui_locale};
 use sleepy_app::render::theme::{scheme_to_style, EguiOsTheme};
 use sleepy_app::screens::import::entry::{EntryContext, ImportEntryState};
 use sleepy_app::screens::manage::edit_table::{EditTableForm, SchedulePolicy};
@@ -1525,6 +1525,10 @@ impl ShellApp {
 
     /// 打开子页: 本地栈 + 路由标志 (全屏覆盖语义由 decide_shell_frame 消费)。
     fn push_subpage(&mut self, page: Subpage) {
+        if page == Subpage::CreatePeriodTable {
+            self.create_period_table_and_edit();
+            return;
+        }
         if page == Subpage::Mine(MineRoute::Reminder) {
             self.table_reminder = Default::default();
         }
@@ -3346,10 +3350,20 @@ impl ShellApp {
     /// `insert_period_table_with_unique_name` 全局唯一顺延, 草稿内容取自
     /// `new_period_editor_draft`。
     fn create_period_table_and_edit(&mut self) {
+        // SleepyNavigator.kt:80-83：重复的新建请求沿用当前未保存草稿。
+        if self.subpages.last() == Some(&Subpage::PeriodEdit)
+            && self
+                .period_edit
+                .as_ref()
+                .is_some_and(|state| state.unsaved_new)
+        {
+            return;
+        }
         let draft = sleepy_app::screens::manage::periods::new_period_editor_draft();
+        let name = resolve_string_locale("period_table_new", &self.repo.prefs().get_language());
         let new_id = self.repo.insert_period_table_with_unique_name(
-            &draft.name,
-            &draft.name,
+            &name,
+            &name,
             &draft.time_json,
             draft.nodes_per_day,
             &draft.smart_config_json,
@@ -5229,7 +5243,7 @@ impl ShellApp {
                     route_seam::table_holiday::paint(self, ui, scheme, settings_style, table_id)
                 }
                 Subpage::CreatePeriodTable => {
-                    route_seam::create_period_table::paint(self, ui, scheme)
+                    route_seam::create_period_table::paint(self, ui, scheme, ui_style)
                 }
                 // fix/jw-login-webview + jw-login-toolbar: 登录窗是 wry
                 // 子窗口, 不在 egui 里绘制内容; 本子页负责给它留出三段
@@ -8291,7 +8305,7 @@ fn subpage_title(page: Subpage) -> &'static str {
     match page {
         Subpage::Mine(MineRoute::AllTables) => "所有课表",
         Subpage::Mine(MineRoute::CourseList) => "课程清单",
-        Subpage::Mine(MineRoute::PeriodTables) => "作息表",
+        Subpage::Mine(MineRoute::PeriodTables) => "period_tables_title",
         Subpage::Mine(MineRoute::Appearance) => "外观",
         Subpage::Mine(MineRoute::ScheduleDisplay) => "课表设置",
         Subpage::Mine(MineRoute::Reminder) => "reminder_title",
@@ -8317,7 +8331,7 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::HeaderSettings => "节次表头设置",
         Subpage::WidgetSettings => "小组件设置",
         Subpage::TableHoliday(_) => "节假日与调休",
-        Subpage::CreatePeriodTable => "作息表",
+        Subpage::CreatePeriodTable => "period_tables_title",
         // 审查条目 14: 原先直接写死中文字面量, 调用处(约第 4290 行)把
         // `subpage_title` 的返回值当 key 传给 `resolve_string_locale`,
         // 但字面量本身不是任何表里的真实 key, 任意语言下都落回

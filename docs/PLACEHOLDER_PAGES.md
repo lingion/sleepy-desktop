@@ -9,10 +9,11 @@
 
 ### G01：CreatePeriodTable
 
-- 桌面原路由没有生产入口。`main.rs` 只有枚举、分派和标题，`route_seam/create_period_table.rs:9` 原来只画待实现。正常的“我的、作息表、新建”走 `route_seam/mine_period_tables.rs:31` 的 `create_period_table_and_edit`，直接进入已完成的 `PeriodEdit`，用户不会点到占位行。
+- 桌面原路由没有生产入口。`main.rs` 只有枚举、分派和标题，`route_seam/create_period_table.rs:9` 原来只画待实现。正常的“我的、作息表、新建”走 `route_seam/mine_period_tables.rs:25` 的 `create_period_table_and_edit`，直接进入已完成的 `PeriodEdit`，用户不会点到占位行。
 - 安卓入口是 `ui/screen/mine/PeriodTablesScreen.kt:210-221` 的新建按钮，经 `ui/nav/SleepyNavigator.kt:80-83` 进入 `SleepyRoute.CreatePeriodTable(requestId)`。`ui/nav/SleepyNavHost.kt:517-555` 创建草稿并复用 `PeriodTableEditScreen`。
 - 安卓 `ui/screen/mine/PeriodTableEditScreen.kt:92-168` 读取作息表、初始化名称及节次草稿并处理返回；`:209-328` 画名称和节次编辑、保存入口；`:368-385` 更新作息表内容后返回。保存写 `PeriodTableEntity` 的名称、节次、时间及智能配置；未保存返回丢弃新表。
-- 桌面等价实现已经存在：`main.rs` 的 `create_period_table_and_edit`、`handle_period_edit_back`，以及 `route_seam/period_edit.rs`、`render/period_edit.rs`。本批第二个提交将旧路由接到这套实现，不新增编辑器。
+- 桌面等价实现已经存在：`main.rs` 的 `create_period_table_and_edit`、`handle_period_edit_back`，以及 `route_seam/period_edit.rs`、`render/period_edit.rs`。本批已让列表新建动作进入 `CreatePeriodTable`，在入栈时归一到这套 `PeriodEdit`；兼容绘制分派也委托同一编辑器。
+- `ui/screen/schedule/ScheduleViewModel.kt:173-185` 从 `period_table_new` 读取新表名。桌面创建入口已按偏好语言解析同一资源键，不再把纯草稿模型的中文默认值直接写入数据库；五语值逐字沿用安卓资源。重复的新建请求保留当前未保存草稿，对应 `SleepyNavigator.kt:80-83` 的重复路由守卫。
 
 ### C09e：CustomThemeEditor
 
@@ -66,11 +67,30 @@
 - 独立页返回按钮和 Escape 都回到上一级；重进提醒页默认收起；已经保存的开关不因返回改变。
 - 中文、英文、西班牙语、日文、繁体中文共七个资源键已静态逐字比对，共 35 项一致。来源为各语言的 `strings.xml` 和 `settings_reminders.xml`；简体中文叠加 `values-zh-rCN`，缺项按安卓默认资源回落。既有文案表无需修改，测试夹具保留真实资源值。
 
+## 作息表创建的复用不变量
+
+```text
+我的、作息表
+  新建按钮
+    CreatePeriodTable 入栈请求
+      只创建一份带本地化名称的草稿
+      进入既有 PeriodEdit
+        名称卡，节次编辑卡，保存按钮
+        保存预览确认后写库并返回列表
+        返回或 Escape 丢弃未保存且未绑定的草稿
+```
+
+- 两个入口共用草稿创建、编辑、弹窗和返回逻辑，不维护第二个表单。
+- 经典与玻璃样式继续由既有编辑器绘制；标题、名称标签、节次及保存文案继续使用 `resolve_string`。
+- 重复的新建请求不新增数据库行、不覆盖正在编辑的名称、不增加返回栈层数。
+- 已保存的表再次编辑后返回仍保留；未保存新表返回按既有 `only_if_unbound` 守卫清理。
+
 ## 验证与剩余范围
 
 - 已新增无头界面测试：折叠卡在总开关关闭时展开、整行和开关点击、经典与两种玻璃状态、五语关键文字、失败反馈与重试、待写行禁止二次写入、空态顺序、返回按钮及 Escape。
 - 已新增 SQLite 契约：首次手选冻结、元数据不变、全部关闭后切表保持、无变化或表不存在时不发刷新、失败事务回滚、数据库重开后设置保留。
 - 已新增固定安卓资源的 35 项五语文案契约。
+- 已新增作息表路由界面测试：五语与两种样式的真实新建按钮、默认名写库、共享编辑器关键文字、重复请求保留草稿、返回按钮丢弃、保存预览点击与回读、Escape 对已保存及未保存表的处理。
 - 本地只做源码核对、资源比对、`cargo fmt` 与 `git diff --check`。没有运行本地编译、测试或 clippy；新增测试与 `-D warnings` 的结果均待线上检查。
-- G01 的旧路由转接在下一独立提交完成；C09e、C09h、H01 的剩余内容见对应条目。没有删除不可达路由。
-- 并行任务列出的 `screens/widgets/ui.rs`、`screens/mine/settings/holiday_edit_dialog.rs`、`render/import.rs`、`render/period_edit.rs` 均未修改。`hardcoded-zh-1` 工作区无未提交差异，其分支的外观逻辑、今日详情及两份测试文件也未修改。
+- 本批处理 C07g 和 G01 两页，分别独立提交；C09e、C09h、H01 的剩余内容见对应条目。没有删除不可达路由。
+- 并行任务列出的 `screens/widgets/ui.rs`、`screens/mine/settings/holiday_edit_dialog.rs`、`render/import.rs`、`render/period_edit.rs` 均未修改。已查看 `hardcoded-zh-1` 的 status 与 diff，避开其当前改动的 `screens/manage/tables.rs`、`tests/screens_hardcoded_zh_locales.rs`，以及其分支既有改动的外观逻辑、今日详情和两份测试文件。
