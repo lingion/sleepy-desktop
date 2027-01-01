@@ -4147,6 +4147,7 @@ impl eframe::App for ShellApp {
                 self.diag_dump_progress = None;
             }
             host.pump();
+            host.drain_download_diagnostics(&mut self.diag_session);
             // 终态可能带最后一条提示，必须在 take/into_result 销毁宿主前取尽。
             while let Some(notice) = host.take_notice() {
                 self.import_notice_queue.push_back(notice);

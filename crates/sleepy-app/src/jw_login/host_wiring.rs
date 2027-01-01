@@ -152,7 +152,8 @@ pub fn should_consume_result_on_leaving_page(result: &LoginHostResult) -> bool {
 pub struct LoginHost<F: Fn() -> i64 + Clone> {
     diagnostic_session_id: String,
     native_downloads: super::cookies::NativeDownloadQueue,
-    native_download_capture: Option<super::cookies::NativeDownloadCapture>,
+    native_download_capture: VecDeque<super::cookies::NativeDownloadCapture>,
+    download_stages: VecDeque<&'static str>,
     capture_record: Option<FrameCaptureResult>,
     capture_parse_rx: Option<Receiver<CaptureDelivery>>,
     ucas_transport: Arc<dyn super::sep_protocol::SepTransport + Send + Sync>,
@@ -321,7 +322,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 uuid::Uuid::new_v4()
             ),
             native_downloads: super::cookies::NativeDownloadQueue::default(),
-            native_download_capture: None,
+            native_download_capture: VecDeque::new(),
+            download_stages: VecDeque::new(),
             capture_record: None,
             capture_parse_rx: None,
             ucas_transport: Arc::new(super::ucas_details::ReqwestUcasDetailTransport),
@@ -586,6 +588,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 
     fn start_native_download(&mut self, url: &str) {
+        self.download_stages.push_back("download started");
         let plan = self.native_download_plan(url);
         if let Some(webview) = self.webview.as_ref() {
             let events = self.events.clone();
@@ -608,11 +611,17 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 
     fn enqueue_native_download(&mut self, plan: super::cookies::DownloadFetchPlan) {
-        let url = plan.url.clone();
-        if self.native_downloads.enqueue(plan).is_err() {
-            if let Ok(mut sink) = self.events.lock() {
-                sink.push(LoginShellEvent::DownloadCompleted(url, None, false));
-            }
+        if self.native_downloads.enqueue(plan.clone()).is_err() {
+            self.native_download_capture
+                .push_back(super::cookies::NativeDownloadCapture {
+                    url: plan.url,
+                    user_agent: plan.user_agent.unwrap_or_default(),
+                    content_disposition: String::new(),
+                    mime: String::new(),
+                    content_length: -1,
+                    body: Err("Download queue unavailable".into()),
+                });
+            self.download_stages.push_back("download failed");
         }
     }
 
@@ -642,7 +651,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 
     fn pump_native_downloads(&mut self) {
-        if let Some(capture) = self.native_downloads.take_capture() {
+        while let Some(capture) = self.native_downloads.take_capture() {
             if let Ok(mut sink) = self.events.lock() {
                 sink.push(LoginShellEvent::DownloadCompleted(
                     capture.url.clone(),
@@ -650,13 +659,37 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                     capture.body.is_ok(),
                 ));
             }
-            self.native_download_capture = Some(capture);
+            self.download_stages.push_back(if capture.body.is_ok() {
+                "download succeeded"
+            } else {
+                "download failed"
+            });
+            self.native_download_capture.push_back(capture);
         }
     }
 
     /// 后续诊断包接线的有界内存出口；不自动保存文件或输出正文。
     pub fn take_download_capture(&mut self) -> Option<super::cookies::NativeDownloadCapture> {
-        self.native_download_capture.take()
+        self.native_download_capture.pop_front()
+    }
+
+    pub fn drain_download_diagnostics<G: Fn() -> i64>(
+        &mut self,
+        session: &mut crate::screens::import::diag_dump::DiagSession<G>,
+    ) {
+        for stage in self.download_stages.drain(..) {
+            session.record_console("INFO", stage, None);
+        }
+        while let Some(capture) = self.take_download_capture() {
+            session.record_download(
+                &capture.url,
+                &capture.user_agent,
+                &capture.content_disposition,
+                &capture.mime,
+                capture.content_length,
+                capture.body.ok(),
+            );
+        }
     }
 
     /// jw-sg-asset 第 3 步接线: `pump` 之后每帧调用一次。对位
@@ -1423,6 +1456,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 析构销毁 (wry 语义); 仍 `Pending` 时落 `Closed`, 已有终态结果保留
     /// 不覆盖 (见模块文档末段)。
     pub fn close(&mut self) {
+        self.native_downloads.cancel();
         self.capture_parse_rx = None;
         if matches!(self.result, LoginHostResult::Pending) {
             self.result = LoginHostResult::Closed;
