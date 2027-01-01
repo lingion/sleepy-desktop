@@ -8751,16 +8751,31 @@ impl ShellApp {
                 }
                 let selected = self.display_segments[row.key].clone();
                 let mut picked = None;
-                ui.horizontal(|ui| {
-                    for (key, label) in options {
-                        if ui
-                            .selectable_label(selected == *key, resolve_string(label))
-                            .clicked()
-                        {
-                            picked = Some((*key).to_owned());
+                if settings_style.is_glasmio() {
+                    let choices: Vec<_> = options
+                        .iter()
+                        .map(|(key, label)| {
+                            sleepy_app::render::segmented::SegmentOption::new(
+                                (*key).to_owned(),
+                                *label,
+                            )
+                        })
+                        .collect();
+                    picked = sleepy_app::render::segmented::show_segmented(
+                        ui, scheme, true, row.key, &choices, &selected,
+                    );
+                } else {
+                    ui.horizontal(|ui| {
+                        for (key, label) in options {
+                            if ui
+                                .selectable_label(selected == *key, resolve_string(label))
+                                .clicked()
+                            {
+                                picked = Some((*key).to_owned());
+                            }
                         }
-                    }
-                });
+                    });
+                }
                 if let Some(key) = picked {
                     if sleepy_app::host::prefs_bridge::write_segmented(
                         self.repo.prefs_mut(),
