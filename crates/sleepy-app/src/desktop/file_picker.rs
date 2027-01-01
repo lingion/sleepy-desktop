@@ -83,14 +83,22 @@ pub trait FileRevealer {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemFileRevealer;
 
+#[cfg(any(target_os = "windows", test))]
+fn windows_explorer_select_arg(path: &Path) -> std::ffi::OsString {
+    let mut selected = std::ffi::OsString::from("/select,\"");
+    selected.push(path);
+    selected.push("\"");
+    selected
+}
+
 impl FileRevealer for SystemFileRevealer {
     fn reveal_file(&self, path: &Path) -> io::Result<()> {
         #[cfg(target_os = "windows")]
         {
-            let mut selected = std::ffi::OsString::from("/select,");
-            selected.push(path);
+            use std::os::windows::process::CommandExt;
+
             std::process::Command::new("explorer.exe")
-                .arg(selected)
+                .raw_arg(windows_explorer_select_arg(path))
                 .spawn()
                 .map(|_| ())
         }
@@ -111,6 +119,27 @@ impl FileRevealer for SystemFileRevealer {
                 .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
             open::that_detached(parent)
         }
+    }
+}
+
+#[cfg(test)]
+mod file_revealer_tests {
+    use super::*;
+
+    #[test]
+    fn windows_explorer_selection_quotes_paths_with_spaces() {
+        assert_eq!(
+            windows_explorer_select_arg(Path::new(r"C:\Sleepy User\Downloads\backup.zip")),
+            std::ffi::OsString::from(r#"/select,"C:\Sleepy User\Downloads\backup.zip""#),
+        );
+    }
+
+    #[test]
+    fn windows_explorer_selection_preserves_chinese_paths() {
+        assert_eq!(
+            windows_explorer_select_arg(Path::new(r"C:\用户\课表\排查包.zip")),
+            std::ffi::OsString::from(r#"/select,"C:\用户\课表\排查包.zip""#),
+        );
     }
 }
 
