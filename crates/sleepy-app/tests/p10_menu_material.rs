@@ -1,3 +1,6 @@
+#[path = "support/p10.rs"]
+mod p10;
+
 use sleepy_app::render::choice_menu::{paint_glass_menu, ChoiceOption};
 use sleepy_app::render::settings::set_settings_material_tier;
 use sleepy_glass::pipeline::decide::PipelineTier;
@@ -21,7 +24,7 @@ fn menu_carrier_uses_reported_gpu_tier_and_explicit_cpu_fallback() {
     ] {
         let ctx = egui::Context::default();
         set_settings_material_tier(&ctx, tier);
-        let output = ctx.run_ui(Default::default(), |ui| {
+        let output = p10::run_ui(&ctx, Default::default(), |ui| {
             paint_glass_menu(
                 ui,
                 &sleepy_app::theme::palette::light_scheme(),
@@ -50,7 +53,7 @@ fn menu_carrier_uses_reported_gpu_tier_and_explicit_cpu_fallback() {
 #[test]
 fn classic_menu_does_not_register_optical_callbacks() {
     let ctx = egui::Context::default();
-    let output = ctx.run_ui(Default::default(), |ui| {
+    let output = p10::run_ui(&ctx, Default::default(), |ui| {
         sleepy_app::render::choice_menu::paint_material_menu(
             ui,
             &sleepy_app::theme::palette::light_scheme(),

@@ -1,3 +1,6 @@
+#[path = "support/p10.rs"]
+mod p10;
+
 use egui::{Event, Modifiers, PointerButton, RawInput, Rect};
 use sleepy_app::render::settings::show_settings_action_button;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
@@ -24,7 +27,8 @@ fn glass_action_press_survives_small_move_and_disabled_release_does_not_click() 
                 2 => vec![Event::PointerMoved(pos)],
                 _ => vec![],
             };
-            let output = ctx.run_ui(
+            let output = p10::run_ui(
+                &ctx,
                 RawInput {
                     events,
                     ..Default::default()
@@ -56,7 +60,7 @@ fn glass_action_press_survives_small_move_and_disabled_release_does_not_click() 
 fn classic_tonal_action_retains_40_height_16_radius_and_secondary_fill() {
     let scheme = sleepy_app::theme::palette::light_scheme();
     let ctx = egui::Context::default();
-    let output = ctx.run_ui(Default::default(), |ui| {
+    let output = p10::run_ui(&ctx, Default::default(), |ui| {
         let response = show_settings_action_button(
             ui,
             &scheme,

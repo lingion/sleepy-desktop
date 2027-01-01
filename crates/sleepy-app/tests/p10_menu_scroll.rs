@@ -1,3 +1,6 @@
+#[path = "support/p10.rs"]
+mod p10;
+
 use egui::{Event, Modifiers, MouseWheelUnit, PointerButton, RawInput, Rect};
 use sleepy_app::render::choice_menu::{show_scrollable_menu, ChoiceMotion, ChoiceOption};
 
@@ -34,7 +37,8 @@ fn long_menu_scrolls_to_last_option_and_clips_hit_testing() {
                 ],
                 _ => vec![],
             };
-            let _ = ctx.run_ui(
+            let _ = p10::run_ui(
+                &ctx,
                 RawInput {
                     screen_rect: Some(Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -117,7 +121,8 @@ fn pressed_glass_row_keeps_08_capsule_until_release_and_closing_disables_input()
             }],
             _ => vec![],
         };
-        let output = ctx.run_ui(
+        let output = p10::run_ui(
+            &ctx,
             RawInput {
                 events,
                 ..Default::default()

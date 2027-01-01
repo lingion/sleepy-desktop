@@ -1,10 +1,13 @@
+#[path = "support/p10.rs"]
+mod p10;
+
 use sleepy_app::render::settings::{
     with_settings_page_insets, ABOUT_PAGE_MARGIN, SUBPAGE_BODY_GAP_DP,
 };
 
 fn check_margin(margin: egui::Margin, expected_top: f32) {
     let ctx = egui::Context::default();
-    let _ = ctx.run_ui(Default::default(), |ui| {
+    let _ = p10::run_ui(&ctx, Default::default(), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let outer = ui.available_rect_before_wrap();
         let start = ui.cursor().top();

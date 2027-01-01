@@ -1,3 +1,6 @@
+#[path = "support/p10.rs"]
+mod p10;
+
 use egui::{Event, Modifiers, PointerButton, RawInput};
 use sleepy_app::render::settings::show_display_mode_option;
 use sleepy_app::screens::mine::settings::display::{select_week_mode, week_mode_value, week_rows};
@@ -28,7 +31,8 @@ fn mode_rows_select_and_write_back_with_real_pointer_events() {
                 ]
             })
             .unwrap_or_default();
-        let _ = ctx.run_ui(
+        let _ = p10::run_ui(
+            &ctx,
             RawInput {
                 events,
                 ..Default::default()

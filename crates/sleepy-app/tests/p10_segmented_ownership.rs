@@ -1,3 +1,6 @@
+#[path = "support/p10.rs"]
+mod p10;
+
 use egui::{Event, Modifiers, PointerButton, RawInput, Rect};
 use sleepy_app::render::segmented::{show_segmented, SegmentOption};
 
@@ -37,7 +40,8 @@ fn glass_segment_press_owns_vertical_drag_until_release_inside_scroll_area() {
                 modifiers: Modifiers::NONE,
             });
         }
-        let _ = ctx.run_ui(
+        let _ = p10::run_ui(
+            &ctx,
             RawInput {
                 screen_rect: Some(Rect::from_min_size(
                     egui::Pos2::ZERO,

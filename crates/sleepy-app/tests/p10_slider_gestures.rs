@@ -1,3 +1,6 @@
+#[path = "support/p10.rs"]
+mod p10;
+
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use sleepy_app::render::settings::value_slider;
 use sleepy_app::screens::mine::settings::display::{
@@ -12,7 +15,8 @@ fn state() -> DisplaySliderState {
 }
 fn frame(ctx: &egui::Context, state: &mut DisplaySliderState, events: Vec<Event>) -> (Rect, bool) {
     let mut result = (Rect::NOTHING, false);
-    let _ = ctx.run_ui(
+    let _ = p10::run_ui(
+        &ctx,
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 250.0))),
             events,

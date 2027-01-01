@@ -1,3 +1,6 @@
+#[path = "support/p10.rs"]
+mod p10;
+
 use egui::{Event, Modifiers, PointerButton, RawInput, Rect};
 use sleepy_app::render::manage::{show_period_tables, PeriodsPageAction};
 use sleepy_core::{model::PeriodTable, prefs::store::UiStyle};
@@ -29,7 +32,8 @@ fn period_glass_row_and_prominent_create_keep_separate_pointer_actions() {
                 2 => vec![Event::PointerMoved(target + egui::vec2(1.0, 0.0))],
                 _ => vec![],
             };
-            let output = ctx.run_ui(
+            let output = p10::run_ui(
+                &ctx,
                 RawInput {
                     screen_rect: Some(Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -79,7 +83,7 @@ fn period_glass_row_and_prominent_create_keep_separate_pointer_actions() {
 fn classic_period_rows_keep_surface_container_and_have_no_gpu_callbacks() {
     let ctx = egui::Context::default();
     let scheme = sleepy_app::theme::palette::light_scheme();
-    let output = ctx.run_ui(Default::default(), |ui| {
+    let output = p10::run_ui(&ctx, Default::default(), |ui| {
         show_period_tables(
             ui,
             &scheme,

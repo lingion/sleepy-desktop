@@ -1,3 +1,6 @@
+#[path = "support/p10.rs"]
+mod p10;
+
 use sleepy_app::render::settings::{show_display_group, show_settings_footer};
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 
@@ -15,7 +18,7 @@ fn display_help_is_visible_localized_text_in_all_resource_locales() {
         let ctx = egui::Context::default();
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = SettingsStyle::resolve(true, true);
-        let output = ctx.run_ui(Default::default(), |ui| {
+        let output = p10::run_ui(&ctx, Default::default(), |ui| {
             show_settings_footer(ui, &scheme, style, keys[0]);
             show_display_group(ui, &scheme, style, |ui| {
                 for key in &keys[1..] {
@@ -48,7 +51,7 @@ fn visible_days_help_only_appears_inside_the_expanded_card() {
             let ctx = egui::Context::default();
             let mut state = ExpandableCardState::new(expanded);
             let mut days = (1..=7).collect();
-            let output = ctx.run_ui(Default::default(), |ui| {
+            let output = p10::run_ui(&ctx, Default::default(), |ui| {
                 assert!(!show_display_days_card(
                     ui,
                     &scheme,
