@@ -484,7 +484,7 @@ fn make_floating_shadow(
     let cross = |a: Vec2, b: Vec2| a.x * b.y - a.y * b.x;
     for row in &galley.rows {
         let visuals = &row.visuals;
-        for triangle in visuals.mesh.indices.chunks_exact(3) {
+        for triangle in visuals.mesh.indices.as_chunks::<3>().0 {
             if !triangle
                 .iter()
                 .all(|index| visuals.glyph_vertex_range.contains(&(*index as usize)))
