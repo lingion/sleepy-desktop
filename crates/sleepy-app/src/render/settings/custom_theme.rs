@@ -188,7 +188,8 @@ pub fn show_grid(
                             .iter()
                             .find(|preset| preset.key == key)
                             .expect("grid preset");
-                        let colors = if dark { &preset.dark } else { &preset.light };
+                        // 安卓 AppearanceScreen.kt:449: 深色界面的预设卡显示浅色色样, 浅色界面显示深色色样。
+                        let colors = if dark { &preset.light } else { &preset.dark };
                         let name = resolve_string(&format!("theme_name_{key}"));
                         if theme_card(
                             ui,

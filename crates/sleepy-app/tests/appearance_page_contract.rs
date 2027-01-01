@@ -319,3 +319,20 @@ fn system_theme_card_center_click_returns_apply_system() {
         )))
     );
 }
+
+#[test]
+fn preset_swatches_use_the_opposite_brightness_like_android() {
+    let scheme = light_scheme();
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let page = state("system", DOCK_THEME_CLASSIC);
+    let (_, shapes) = paint(&ctx, raw_input(0.0), &scheme, CLASSIC, &page);
+    let opposite = sleepy_app::theme::palette::all()[0].dark.primary;
+    let found = shapes.iter().any(|c| match &c.shape {
+        Shape::Circle(circle) => {
+            circle.fill == opposite && (circle.radius * 2.0 - 28.0).abs() <= 0.5
+        }
+        _ => false,
+    });
+    assert!(found, "浅色界面的预设色样应画深色主色 {opposite:?}");
+}
