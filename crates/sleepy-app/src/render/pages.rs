@@ -3187,6 +3187,9 @@ pub fn render_schedule_topbar(
         if history_interactive && has_redo && redo_response.clicked() {
             redo_clicked = true;
         }
+        // The following Check owns the next slot, including during popup exit.
+        // Reserve the same full capsule width as the toolbar budget.
+        x += 65.0 * scale;
     }
     // scale_keep 钮(:736-744): 捏合未提交时追加在第 3 位, 图标 Check 无底。
     if scale_uncommitted {

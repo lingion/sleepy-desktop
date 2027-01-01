@@ -1346,7 +1346,7 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | Some(PeriodPageRoute::DeleteConfirm)
             | Some(PeriodPageRoute::NameDialog)
             | Some(PeriodPageRoute::ShareSheet)
-    ) || target.header_variant == "float_lifted"
+    ) || matches!(target.header_variant, "float_lifted" | "p07_history_keep")
     {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
@@ -2679,9 +2679,9 @@ fn paint_schedule_pane(
         let _clicks = render_schedule_topbar(
             ui,
             scheme,
-            false,
-            false,
-            false,
+            header_variant == "p07_history_keep",
+            header_variant == "p07_history_keep",
+            header_variant == "p07_history_keep",
             week,
             week,
             &week_label,
