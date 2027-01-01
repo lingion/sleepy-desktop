@@ -2,7 +2,8 @@
 use crate::route_seam::schedule_page::refresh_schedule_detail_if_stale;
 use crate::{course_neutral_argb, ShellApp, RAIL_WIDTH_DP};
 use sleepy_app::render::nav::{
-    report_dock_measurement, show_bottom_nav, show_rail, NavStyle, ATTACHED_BAR_FALLBACK_DP,
+    cover_pane_corners, report_dock_measurement, show_bottom_nav, show_rail, NavStyle,
+    ATTACHED_BAR_FALLBACK_DP,
 };
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::shell::layout::{
@@ -98,6 +99,8 @@ pub(crate) fn paint_split(
         neutral,
         true,
     );
+    cover_pane_corners(ui.painter(), left, scheme.background);
+    cover_pane_corners(ui.painter(), right, scheme.background);
     refresh_schedule_detail_if_stale(app);
     app.paint_detail_sheet(ui, scheme, ui_style, dark);
 }

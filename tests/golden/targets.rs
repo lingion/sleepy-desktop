@@ -1223,7 +1223,7 @@ fn leak_id(id: String) -> &'static str {
 use sleepy_app::glass_host::pipeline::GlassHostState;
 use sleepy_app::host::wiring::{decide_shell_frame, ShellFrameDecision};
 use sleepy_app::render::conflict_paint::ConflictPaintConfig;
-use sleepy_app::render::nav::{show_bottom_nav, show_rail, NavStyle};
+use sleepy_app::render::nav::{cover_pane_corners, show_bottom_nav, show_rail, NavStyle};
 use sleepy_app::render::pages::{
     render_schedule_topbar, show_manage_tab_styled, show_schedule_page_dated, show_today_page,
     show_view_switcher, ScheduleCardStyle, ScheduleDateContext, SchedulePageEnv,
@@ -2179,6 +2179,8 @@ fn paint_shell_frame(
             true,
             header_variant,
         );
+        cover_pane_corners(ui.painter(), left, scheme.background);
+        cover_pane_corners(ui.painter(), right, scheme.background);
     } else {
         let full = ui.max_rect();
         let bar_height = match nav_form {

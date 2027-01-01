@@ -757,6 +757,18 @@ fn combined_rail_item(
     response.clicked()
 }
 
+/// 双栏面板内容画完后，用面板外的背景色盖住四角，等价于安卓的圆角裁剪。
+pub fn cover_pane_corners(painter: &egui::Painter, pane: Rect, background: Color32) {
+    painter
+        .with_clip_rect(pane.intersect(painter.clip_rect()))
+        .rect_stroke(
+            pane,
+            crate::shell::layout::CARD_CORNER_RADIUS,
+            Stroke::new(8.0, background),
+            StrokeKind::Outside,
+        );
+}
+
 /// 双栏 Rail(:642/:1019): Today/Manage/Mine 恒序; 派生当前 tab 落合成
 /// 跑道胶囊(选中), 其余普通项。点击回传 tab, 宿主 select。
 pub fn show_rail(
@@ -1561,3 +1573,35 @@ pub fn dock_optical_frame(
 
 /// plan_frame 漏层错误的执行层别名(与 glass_host::plan::PlanError 同一)。
 pub type DockPlanError = PlanError;
+
+#[cfg(test)]
+mod pane_corner_tests {
+    use super::*;
+
+    #[test]
+    fn cover_pane_corners_strokes_outside_pane_with_background() {
+        let pane = Rect::from_min_size(Pos2::new(16.0, 24.0), Vec2::new(320.0, 480.0));
+        let background = Color32::from_rgb(12, 34, 56);
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            cover_pane_corners(ui.painter(), pane, background);
+        });
+        output.textures_delta.clear();
+        let mut rects = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(shape) => Some((clipped.clip_rect, shape)),
+                _ => None,
+            });
+        let (clip_rect, shape) = rects.next().expect("cover_pane_corners must emit one rect");
+        assert!(rects.next().is_none(), "exactly one rect shape");
+        assert_eq!(shape.stroke.color, background);
+        assert!(matches!(shape.stroke_kind, StrokeKind::Outside));
+        assert_eq!(clip_rect, pane);
+    }
+}
