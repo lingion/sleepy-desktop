@@ -698,6 +698,62 @@ mod tests {
         run_frame_styled(ctx, classic(), UiStyle::Classic, target, vec![]).0
     }
 
+    fn settled_frame(
+        ctx: &Context,
+        settings_style: SettingsStyle,
+        ui_style: UiStyle,
+        target: &EditingTarget,
+    ) -> egui::FullOutput {
+        // egui 0.38.0 area.rs:486-487/696-698: 新 Area 先做不可见的测量帧,
+        // animation_time=0 也不会跳过。外壳还会按上一帧测得的正文外高度
+        // 更新滚动区限高, 再等一帧让居中 anchor 使用更新后的面板尺寸。
+        for _ in 0..2 {
+            let (action, _) = run_frame_styled(ctx, settings_style, ui_style, target, vec![]);
+            assert_eq!(action, None, "无输入的预备帧不应关闭弹窗");
+        }
+        let (action, output) = run_frame_styled(ctx, settings_style, ui_style, target, vec![]);
+        assert_eq!(action, None);
+        output
+    }
+
+    fn panel_layer() -> egui::LayerId {
+        egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("dialog_shell_panel").with("holiday_edit_dialog"),
+        )
+    }
+
+    fn popup_layer() -> egui::LayerId {
+        egui::LayerId::new(egui::Order::Foreground, popup_id())
+    }
+
+    fn start_calendar_center(ctx: &Context, output: &egui::FullOutput) -> egui::Pos2 {
+        // 日期弹窗尚未打开时, 正文的两个 Mesh 正是 paint_date_field 的
+        // 两个日历图标(其余单选圆点/按钮用 Circle/Rect 绘制)。按实际
+        // y 坐标取开始日期图标, 不再假定居中后的字段仍在旧的绝对坐标。
+        let mut icons: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Mesh(mesh) => {
+                    let rect = mesh.calc_bounds();
+                    c.clip_rect.contains(rect.center()).then_some(rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(icons.len(), 2, "开始/结束日期的日历图标都应可见");
+        icons.sort_by(|a, b| a.center().y.total_cmp(&b.center().y));
+        let pos = icons[0].center();
+        assert!(ctx.viewport_rect().contains(pos));
+        assert_eq!(
+            ctx.layer_id_at(pos),
+            Some(panel_layer()),
+            "挡板不应盖住日期按钮"
+        );
+        pos
+    }
+
     #[test]
     fn new_target_defaults_to_save_disabled_valid_dates() {
         // :943-944 新增目标默认当年 1/1 单日, start<=end, 保存应可用。
@@ -793,18 +849,39 @@ mod tests {
         // dialog_shell 挡板: 铺满整个视口的填充矩形, 对位安卓
         // `AlertDialog`(Material3 `Dialog`)自带的挡板, 本批外壳改接前
         // 遗漏了这一层。
-        let ctx = new_ctx();
-        let target = new_editing_target(2026, "new-scrim".to_string());
-        let (_, output) = run_frame_styled(&ctx, classic(), UiStyle::Classic, &target, vec![]);
-        let viewport = ctx.viewport_rect();
-        let has_scrim = output.shapes.iter().any(|c| match &c.shape {
-            egui::Shape::Rect(r) => {
-                (r.rect.min - viewport.min).length() < 0.5
-                    && (r.rect.max - viewport.max).length() < 0.5
+        for (settings_style, ui_style) in [
+            (classic(), UiStyle::Classic),
+            (glass_host(), UiStyle::LiquidGlass),
+        ] {
+            let ctx = new_ctx();
+            let target = new_editing_target(2026, "new-scrim".to_string());
+            let output = settled_frame(&ctx, settings_style, ui_style, &target);
+            let viewport = ctx.viewport_rect();
+            let has_scrim = output.shapes.iter().any(|c| match &c.shape {
+                egui::Shape::Rect(r) => {
+                    r.fill.a() > 0
+                        && (r.rect.min - viewport.min).length() < 0.5
+                        && (r.rect.max - viewport.max).length() < 0.5
+                        && c.clip_rect.contains_rect(viewport)
+                }
+                _ => false,
+            });
+            assert!(has_scrim, "{ui_style:?}: 应画出未被裁剪的全视口挡板");
+            let scrim_layer = egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("dialog_shell_scrim").with("holiday_edit_dialog"),
+            );
+            let inner = viewport.shrink(1.0);
+            for corner in [
+                inner.left_top(),
+                inner.right_top(),
+                inner.left_bottom(),
+                inner.right_bottom(),
+            ] {
+                assert_eq!(ctx.layer_id_at(corner), Some(scrim_layer));
             }
-            _ => false,
-        });
-        assert!(has_scrim, "应画出铺满视口的挡板矩形");
+            assert_eq!(ctx.layer_id_at(viewport.center()), Some(panel_layer()));
+        }
     }
 
     #[test]
@@ -839,58 +916,47 @@ mod tests {
 
     #[test]
     fn clicking_date_popup_does_not_return_cancel() {
-        let ctx = new_ctx();
-        let target = existing_target("seg-popup");
-        run_frame_styled(&ctx, classic(), UiStyle::Classic, &target, vec![]);
-        run_frame_styled(&ctx, classic(), UiStyle::Classic, &target, vec![]);
-        // 点开始日期字段, 打开日期弹窗(字段位于正文顶部附近)。
-        let field_pos = pos2(140.0, 110.0);
-        let press = Event::PointerButton {
-            pos: field_pos,
-            button: PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let release = Event::PointerButton {
-            pos: field_pos,
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let (action, _) = run_frame_styled(
-            &ctx,
-            classic(),
-            UiStyle::Classic,
-            &target,
-            vec![press, release],
-        );
-        assert_ne!(action, Some(DialogAction::Cancel));
-        let popup_open = ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_some();
-        assert!(popup_open, "点日期字段应打开日期弹窗");
-        // 再点一次日期弹窗内部(不是编辑弹窗外部), 编辑弹窗不应被当成
-        // "点外部"而返回 Cancel。
-        let inside_popup = pos2(60.0, 60.0);
-        let (action2, _) = run_frame_styled(
-            &ctx,
-            classic(),
-            UiStyle::Classic,
-            &target,
-            vec![
-                Event::PointerButton {
-                    pos: inside_popup,
-                    button: PointerButton::Primary,
-                    pressed: true,
-                    modifiers: egui::Modifiers::NONE,
-                },
-                Event::PointerButton {
-                    pos: inside_popup,
-                    button: PointerButton::Primary,
-                    pressed: false,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        );
-        assert_ne!(action2, Some(DialogAction::Cancel));
+        for (settings_style, ui_style) in [
+            (classic(), UiStyle::Classic),
+            (glass_host(), UiStyle::LiquidGlass),
+        ] {
+            let ctx = new_ctx();
+            let target = existing_target("seg-popup");
+            let output = settled_frame(&ctx, settings_style, ui_style, &target);
+            // DatePickerField 对位安卓 DateTimePickers.kt:467-479, 是日历
+            // IconButton 打开选择器; 文本区域并不是弹出按钮。
+            let field_pos = start_calendar_center(&ctx, &output);
+            let (action, _) = run_frame_styled(
+                &ctx,
+                settings_style,
+                ui_style,
+                &target,
+                click_events(field_pos),
+            );
+            assert_eq!(action, None);
+            let popup = ctx.data(|d| d.get_temp::<DatePopup>(popup_id()));
+            assert_eq!(
+                popup.expect("点日历按钮应打开日期弹窗").field,
+                ActiveField::Start
+            );
+            // 新 Window 也有自己的不可见测量帧, 等稳定后从真实 Area 矩形
+            // 取内部点, 并确认命中的是日期层, 而不是挡板或编辑面板。
+            settled_frame(&ctx, settings_style, ui_style, &target);
+            let inside_popup = ctx.memory(|m| m.area_rect(popup_id())).unwrap().center();
+            assert_eq!(ctx.layer_id_at(inside_popup), Some(popup_layer()));
+            let (action2, _) = run_frame_styled(
+                &ctx,
+                settings_style,
+                ui_style,
+                &target,
+                click_events(inside_popup),
+            );
+            assert_eq!(action2, None);
+            assert!(ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_some());
+            assert!(ctx
+                .data(|d| d.get_temp::<DialogBuffers>(buffers_id()))
+                .is_some());
+        }
     }
 
     #[test]
@@ -928,21 +994,10 @@ mod tests {
         let ctx = new_ctx();
         let target = new_editing_target(2026, "new-no-delete".to_string());
         let scheme = crate::theme::palette::light_scheme();
-        let string = |key: &str| key.to_string();
-        let mut output = ctx.run_ui(pane_input(vec![]), |ui| {
-            let _ = ui;
-            let _ = paint_holiday_edit_dialog(
-                &ctx,
-                &scheme,
-                classic(),
-                UiStyle::Classic,
-                false,
-                None,
-                &string,
-                &target,
-            );
-        });
-        output.textures_delta.clear();
+        let output = settled_frame(&ctx, classic(), UiStyle::Classic, &target);
+        assert!(output.shapes.iter().any(|c| matches!(
+            &c.shape, egui::Shape::Text(t) if t.galley.job.text == "save"
+        )));
         let delete_text = "holiday_delete_range";
         let has_delete_fill = output.shapes.iter().any(|c| match &c.shape {
             egui::Shape::Rect(r) => r.fill == scheme.error,
@@ -959,34 +1014,32 @@ mod tests {
         // :988-997 对位: 点单选行右侧空白(文字之后的整行区域)也应切换类型。
         let ctx = new_ctx();
         let target = existing_target("seg-radio");
-        run_frame_styled(&ctx, classic(), UiStyle::Classic, &target, vec![]);
-        run_frame_styled(&ctx, classic(), UiStyle::Classic, &target, vec![]);
-        // 第二个单选行(补班日)靠右的空白处(非圆点/文字本身)。
-        let trailing_blank = pos2(300.0, 260.0);
-        let press = Event::PointerButton {
-            pos: trailing_blank,
-            button: PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let release = Event::PointerButton {
-            pos: trailing_blank,
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        };
-        run_frame_styled(
+        let output = settled_frame(&ctx, classic(), UiStyle::Classic, &target);
+        let mut texts = Vec::new();
+        for clipped in &output.shapes {
+            collect_text_rects(&clipped.shape, &mut texts);
+        }
+        let label = find_text_rect(&texts, "holiday_type_workday");
+        let panel = ctx.memory(|m| m.area_rect(panel_layer().id)).unwrap();
+        // 同一正文各行共享右边界; 在真实文字右缘与正文右缘之间取空白点。
+        let row_right = panel.right() - 24.0;
+        assert!(label.right() < row_right);
+        let trailing_blank = pos2((label.right() + row_right) / 2.0, label.center().y);
+        assert_eq!(ctx.layer_id_at(trailing_blank), Some(panel_layer()));
+        let (action, _) = run_frame_styled(
             &ctx,
             classic(),
             UiStyle::Classic,
             &target,
-            vec![press, release],
+            click_events(trailing_blank),
         );
+        assert_eq!(action, None);
         let bid = buffers_id();
-        let buffers = ctx.data(|d| d.get_temp::<DialogBuffers>(bid));
-        // 不强行断言具体命中了哪一行(像素坐标依赖布局细节), 但缓冲应仍可读,
-        // 且本次点击流程不应导致弹窗产出 Cancel 或崩溃。
-        assert!(buffers.is_some());
+        let buffers = ctx.data(|d| d.get_temp::<DialogBuffers>(bid)).unwrap();
+        assert_eq!(
+            buffers.kind, TYPE_TRANSFER_WORKDAY,
+            "行尾空白点击应切换到补班日"
+        );
     }
 
     #[test]
@@ -994,21 +1047,13 @@ mod tests {
         let ctx = new_ctx();
         let target = new_editing_target(2026, "new-glass".to_string());
         let scheme = crate::theme::palette::light_scheme();
-        let string = |key: &str| key.to_string();
-        let mut output = ctx.run_ui(pane_input(vec![]), |ui| {
-            let _ = ui;
-            let _ = paint_holiday_edit_dialog(
-                &ctx,
-                &scheme,
-                glass_host(),
-                UiStyle::LiquidGlass,
-                false,
-                None,
-                &string,
-                &target,
-            );
-        });
-        output.textures_delta.clear();
+        let output = settled_frame(&ctx, glass_host(), UiStyle::LiquidGlass, &target);
+        let mut texts = Vec::new();
+        for clipped in &output.shapes {
+            collect_text_rects(&clipped.shape, &mut texts);
+        }
+        find_text_rect(&texts, "cancel");
+        find_text_rect(&texts, "save");
         let has_delete_fill = output.shapes.iter().any(|c| match &c.shape {
             egui::Shape::Rect(r) => r.fill == scheme.error,
             _ => false,
@@ -1047,6 +1092,7 @@ mod tests {
 
     fn click_events(pos: egui::Pos2) -> Vec<Event> {
         vec![
+            Event::PointerMoved(pos),
             Event::PointerButton {
                 pos,
                 button: PointerButton::Primary,
@@ -1120,57 +1166,89 @@ mod tests {
         // 先点编辑弹窗标题处(弹窗内部, 非"点外部"), 不应返回 Cancel, 日期
         // 弹窗也不应被这次点击关掉或吞掉事件; 再点日期弹窗自己的"取消",
         // 日期弹窗应关闭, 而编辑弹窗这次点击不应被当成 Cancel。
-        let ctx = new_ctx();
-        let target = existing_target("seg-popup-title");
-        run_frame_styled(&ctx, classic(), UiStyle::Classic, &target, vec![]);
-        run_frame_styled(&ctx, classic(), UiStyle::Classic, &target, vec![]);
+        for (settings_style, ui_style) in [
+            (classic(), UiStyle::Classic),
+            (glass_host(), UiStyle::LiquidGlass),
+        ] {
+            let ctx = new_ctx();
+            let target = existing_target("seg-popup-title");
+            let output = settled_frame(&ctx, settings_style, ui_style, &target);
+            let field_pos = start_calendar_center(&ctx, &output);
+            let (open_action, _) = run_frame_styled(
+                &ctx,
+                settings_style,
+                ui_style,
+                &target,
+                click_events(field_pos),
+            );
+            assert_eq!(open_action, None);
+            assert!(
+                ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_some(),
+                "点日历按钮应打开日期弹窗"
+            );
 
-        // 点开始日期字段, 打开日期弹窗, 顺带从这一帧的输出里取标题与日期
-        // 弹窗"取消"按钮的外接矩形(日期弹窗与编辑弹窗同帧画出, 见本文件
-        // paint_holiday_edit_dialog 尾部的 ctx.data 同帧写入即读回)。
-        let field_pos = pos2(140.0, 110.0);
-        let (open_action, open_output) = run_frame_styled(
-            &ctx,
-            classic(),
-            UiStyle::Classic,
-            &target,
-            click_events(field_pos),
-        );
-        assert_ne!(open_action, Some(DialogAction::Cancel));
-        let popup_open = ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_some();
-        assert!(popup_open, "点日期字段应打开日期弹窗");
+            // Window 首帧同样只测量, 不能立刻用该帧的取消文字定位。
+            settled_frame(&ctx, settings_style, ui_style, &target);
+            // 测试布局把可移动的日期 Window 放在视口右下, 露出编辑标题。
+            // 只改 egui 公共 AreaState 的位置, 保留其尺寸、感应和实际层级;
+            // 否则所谓"点编辑标题"可能实际点到了盖在它上面的日期面板。
+            let mut popup_area = egui::AreaState::load(&ctx, popup_id()).unwrap();
+            let size = popup_area.rect().size();
+            popup_area.set_left_top_pos(ctx.viewport_rect().max - size);
+            ctx.memory_mut(|m| m.areas_mut().set_state(popup_layer(), popup_area));
+            let output = settled_frame(&ctx, settings_style, ui_style, &target);
+            let mut texts = Vec::new();
+            for clipped in &output.shapes {
+                collect_text_rects(&clipped.shape, &mut texts);
+            }
+            let title_rect = find_text_rect(&texts, "holiday_edit_title");
+            assert_eq!(
+                ctx.layer_id_at(title_rect.center()),
+                Some(panel_layer()),
+                "编辑标题取点必须真实露出, 不能点到日期弹窗"
+            );
 
-        let mut texts = Vec::new();
-        for clipped in &open_output.shapes {
-            collect_text_rects(&clipped.shape, &mut texts);
+            let (title_action, title_output) = run_frame_styled(
+                &ctx,
+                settings_style,
+                ui_style,
+                &target,
+                click_events(title_rect.center()),
+            );
+            assert_eq!(title_action, None);
+            assert!(
+                ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_some(),
+                "点编辑弹窗标题不应关掉日期弹窗"
+            );
+
+            // 在点过父标题后的最新输出里重取取消按钮, 同时验证日期层仍在
+            // 最上面, 然后真的点击取消, 不只检查暂存态存在。
+            texts.clear();
+            for clipped in &title_output.shapes {
+                collect_text_rects(&clipped.shape, &mut texts);
+            }
+            let popup_cancel_rect = find_text_rect(&texts, "取消");
+            assert_eq!(
+                ctx.layer_id_at(popup_cancel_rect.center()),
+                Some(popup_layer())
+            );
+            let (cancel_action, _) = run_frame_styled(
+                &ctx,
+                settings_style,
+                ui_style,
+                &target,
+                click_events(popup_cancel_rect.center()),
+            );
+            assert_eq!(cancel_action, None);
+            assert!(
+                ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_none(),
+                "点日期弹窗的取消应关闭日期弹窗"
+            );
+            assert!(
+                ctx.data(|d| d.get_temp::<DialogBuffers>(buffers_id()))
+                    .is_some(),
+                "取消日期弹窗必须保留编辑草稿"
+            );
         }
-        let title_rect = find_text_rect(&texts, "holiday_edit_title");
-        let popup_cancel_rect = find_text_rect(&texts, "取消");
-
-        // 点编辑弹窗标题处: 仍在面板内部, 不是"点外部", 不应返回 Cancel,
-        // 日期弹窗也不应因此被关闭。
-        let (title_action, _) = run_frame_styled(
-            &ctx,
-            classic(),
-            UiStyle::Classic,
-            &target,
-            click_events(title_rect.center()),
-        );
-        assert_ne!(title_action, Some(DialogAction::Cancel));
-        let popup_still_open = ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_some();
-        assert!(popup_still_open, "点编辑弹窗标题不应关掉日期弹窗");
-
-        // 点日期弹窗自己的"取消": 日期弹窗应关闭, 编辑弹窗这次点击不应
-        // 被当成"点外部"而返回 Cancel。
-        let (cancel_action, _) = run_frame_styled(
-            &ctx,
-            classic(),
-            UiStyle::Classic,
-            &target,
-            click_events(popup_cancel_rect.center()),
-        );
-        assert_ne!(cancel_action, Some(DialogAction::Cancel));
-        let popup_closed = ctx.data(|d| d.get_temp::<DatePopup>(popup_id())).is_none();
-        assert!(popup_closed, "点日期弹窗的取消应关闭日期弹窗");
     }
 }
