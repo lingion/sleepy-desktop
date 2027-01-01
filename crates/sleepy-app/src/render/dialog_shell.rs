@@ -523,6 +523,33 @@ fn glass_backdrop_layers(
     layers
 }
 
+/// The common capture skips direct callbacks. The unified material entry can
+/// return Vec(callback, rim), so recursively remove callbacks before capturing
+/// a dialog or slider over another glass control. Keep its ordinary rim/content.
+pub(crate) fn glass_backdrop_shapes(
+    ctx: &egui::Context,
+    layers: &[LayerId],
+    origin: egui::Pos2,
+) -> Vec<egui::epaint::ClippedShape> {
+    fn content(shape: egui::Shape) -> Option<egui::Shape> {
+        match shape {
+            egui::Shape::Callback(_) | egui::Shape::Noop => None,
+            egui::Shape::Vec(shapes) => {
+                let children: Vec<_> = shapes.into_iter().filter_map(content).collect();
+                (!children.is_empty()).then_some(egui::Shape::Vec(children))
+            }
+            shape => Some(shape),
+        }
+    }
+    scene_capture_shapes(ctx, layers, origin)
+        .into_iter()
+        .filter_map(|mut entry| {
+            entry.shape = content(entry.shape)?;
+            Some(entry)
+        })
+        .collect()
+}
+
 /// The callback owns its uniforms, so egui's layer transform cannot update
 /// them. Build it in the final screen rectangle and only undo the transform
 /// on its outer shape before inserting it into the transformed panel layer.
@@ -602,7 +629,7 @@ fn glass_shell(
     // layers while the body is evaluated. They are above this pane.
     let scene = if material.is_some() {
         let layers = glass_backdrop_layers(ctx, scrim_layer, panel_layer);
-        scene_capture_shapes(ctx, &layers, egui::Pos2::ZERO)
+        glass_backdrop_shapes(ctx, &layers, egui::Pos2::ZERO)
     } else {
         Vec::new()
     };
@@ -784,6 +811,48 @@ fn dialog_shell_geometry(
 mod tests {
     use super::*;
     use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+
+    #[test]
+    fn g113_nested_material_callbacks_are_excluded_but_front_rims_remain() {
+        let ctx = app_ctx();
+        let mut output = ctx.run_ui(base_input(900.0, 700.0), |ui| {
+            let painter = ui.ctx().layer_painter(LayerId::background());
+            let rect = egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(30.0, 30.0));
+            let callback = Shape::Callback(egui::PaintCallback {
+                rect,
+                callback: std::sync::Arc::new(()),
+            });
+            painter.add(Shape::Vec(vec![
+                Shape::Vec(vec![callback]),
+                Shape::rect_filled(rect, 0.0, Color32::RED),
+            ]));
+            let snapshot =
+                glass_backdrop_shapes(ui.ctx(), &[LayerId::background()], egui::Pos2::ZERO);
+            // A child overlay painted later must not enter the retained snapshot.
+            painter.rect_filled(rect, 0.0, Color32::BLUE);
+            fn inspect(shape: &Shape, red: &mut usize) {
+                match shape {
+                    Shape::Callback(_) => panic!("recursive callback entered the backdrop"),
+                    Shape::Vec(children) => {
+                        for child in children {
+                            inspect(child, red);
+                        }
+                    }
+                    Shape::Rect(rect) if rect.fill == Color32::RED => *red += 1,
+                    Shape::Rect(rect) if rect.fill == Color32::BLUE => {
+                        panic!("later child entered the snapshot");
+                    }
+                    _ => {}
+                }
+            }
+            let mut red = 0;
+            for entry in &snapshot {
+                inspect(&entry.shape, &mut red);
+            }
+            assert_eq!(red, 1);
+        });
+        output.textures_delta.clear();
+    }
 
     #[test]
     fn g113_material_uses_scaled_screen_rect_and_stationary_backdrop() {

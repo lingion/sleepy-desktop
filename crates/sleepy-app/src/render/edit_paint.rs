@@ -2680,7 +2680,7 @@ fn paint_glass_slider(
         layers.push(ui.layer_id());
     }
     let scene =
-        crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, egui::Pos2::ZERO);
+        crate::render::dialog_shell::glass_backdrop_shapes(ui.ctx(), &layers, egui::Pos2::ZERO);
     for (x, is_start) in [(start_x, true), (end_x, false)] {
         let this_thumb = if is_start {
             ActiveThumb::Start
