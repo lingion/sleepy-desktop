@@ -58,6 +58,10 @@ rfd.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
 
+# Reuse notify-rust's existing Windows backend for nonblocking activation callbacks.
+[target.'cfg(windows)'.dependencies]
+winrt-notification = { package = "tauri-winrt-notification", version = "=0.8.1" }
+
 # desktop-2: GTK 共存冒烟(wry 0.58 build_gtk 实物核验用 gtk 0.19, 不 re-export)。
 # fix/jw-login-linux: 登录网页 wry webkitgtk 后端在 Linux 正式启动路径上
 # 也需要 gtk::init + 每帧 main_iteration_do 推进(否则不显示/不刷新),

@@ -7,6 +7,16 @@ use sleepy_app::theme::course_color::pick_course_color_int;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use std::collections::HashMap;
 
+mod notification_navigation;
+
+/// Consume an absolute-date click on the UI thread; native callbacks only enqueue.
+pub(crate) fn poll_notification_click(app: &mut ShellApp, ctx: &egui::Context) {
+    use sleepy_app::desktop::platform::notify::take_agenda_notification_action;
+    let action = take_agenda_notification_action(ctx);
+    let now = app.production_clock.now_epoch_ms();
+    notification_navigation::poll(app, ctx, action, now);
+}
+
 pub(crate) fn paint_today(
     app: &mut ShellApp,
     ui: &mut egui::Ui,
@@ -15,6 +25,16 @@ pub(crate) fn paint_today(
     neutral: u32,
     container: sleepy_app::render::pages::TodayContainer,
 ) {
+    if app.notification_agenda_date.is_some()
+        && ui
+            .button(sleepy_app::render::strings::resolve_string(
+                "today_back_to_today",
+            ))
+            .clicked()
+    {
+        app.notification_agenda_date = None;
+        app.today_override = true;
+    }
     let model = app.today_model();
     let mut colors: HashMap<i64, u32> = HashMap::new();
     for course in &model.courses {
@@ -27,8 +47,14 @@ pub(crate) fn paint_today(
         colors.get(&course.id).copied().unwrap_or(neutral)
     });
     match action {
-        Some(TodayPageAction::BackToToday) => app.today_override = true,
-        Some(TodayPageAction::JumpToNearestBusyDay) => app.today_override = false,
+        Some(TodayPageAction::BackToToday) => {
+            app.notification_agenda_date = None;
+            app.today_override = true;
+        }
+        Some(TodayPageAction::JumpToNearestBusyDay) => {
+            app.notification_agenda_date = None;
+            app.today_override = false;
+        }
         Some(TodayPageAction::OpenCourse(id)) => {
             if let Some(course) = model.courses.iter().find(|c| c.id == id) {
                 // 今日页详情(TodayScreen.kt:209-218): allCourses=
