@@ -50,6 +50,37 @@ fn probe(width: f32, mut paint: impl FnMut(&mut egui::Ui)) -> Vec<Shape> {
     flat
 }
 
+/// egui 0.38 wheel_state.rs 会平滑普通滚轮, ScrollArea 又在绘完正文后更新
+/// offset。推进模拟时间并耗尽滚轮余量, 返回下一帧已经应用 offset 的图形。
+fn wheel_scroll(
+    ctx: &Context,
+    input: RawInput,
+    delta_y: f32,
+    mut paint: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    let mut wheel_input = input.clone();
+    wheel_input.predicted_dt = 0.1;
+    wheel_input.events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta_y),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Default::default(),
+    });
+    let mut out = ctx.run_ui(wheel_input, &mut paint);
+    out.textures_delta.clear();
+    // 每 0.1s 消耗 90% 余量; 连 20000 点滚动也在第六帧清空,
+    // 再留两帧给正文坐标和交互矩形同步。这里不等待真实时间。
+    for _ in 0..8 {
+        let mut settle = input.clone();
+        settle.predicted_dt = 0.1;
+        settle.events.clear();
+        out = ctx.run_ui(settle, &mut paint);
+        out.textures_delta.clear();
+    }
+    out
+}
+
 /// (文本, 字色, 字号族, 左上角)。
 fn painted_texts(shapes: &[Shape]) -> Vec<(String, Color32, FontId, Pos2)> {
     shapes
@@ -1513,11 +1544,11 @@ fn format_help_dialog_copy_button_only_on_plain() {
 
     // 点击复制按钮: 弹窗正文滚动区限高 FORMAT_HELP_BODY_MAX_HEIGHT(440),
     // 与外层窗口高度无关; PLAIN 格式下 AI 提示块常被挤到这条限高之外。
-    // 先空画两帧取文字自身位置/大小与所在裁剪矩形; 若文字中心不在裁剪
-    // 矩形内, 把鼠标放到裁剪矩形中心, 用滚轮小步滚动直到文字中心进入
-    // 裁剪矩形, 再点文字中心(不点左上角)。
+    // AI 提示词本身就有 86 行, 20 * 40 点不足以翻到底。按实测剩余
+    // 距离决定滚动预算, 验证正文确实移动、整颗按钮可见, 最后点击复制。
     let ctx = Context::default();
     install_fonts(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
     let base = || RawInput {
         screen_rect: Some(Rect::from_min_size(
             egui::pos2(0.0, 0.0),
@@ -1526,67 +1557,67 @@ fn format_help_dialog_copy_button_only_on_plain() {
         ..Default::default()
     };
     let copy_label = resolve_string("copy_prompt");
-    let find_copy_button = |shapes: &[egui::epaint::ClippedShape],
-                            label: &str|
-     -> Option<(egui::Pos2, egui::Vec2, egui::Rect)> {
-        shapes.iter().find_map(|cl| match &cl.shape {
-            Shape::Text(t) if t.galley.job.text == label => {
-                Some((t.pos, t.galley.size(), cl.clip_rect))
-            }
-            _ => None,
-        })
-    };
-    let center =
-        |pos: egui::Pos2, size: egui::Vec2| egui::pos2(pos.x + size.x / 2.0, pos.y + size.y / 2.0);
+    let find_copy_button =
+        |shapes: &[egui::epaint::ClippedShape], label: &str| -> Option<(Rect, Rect)> {
+            shapes.iter().find_map(|cl| match &cl.shape {
+                Shape::Text(t) if t.galley.job.text == label => {
+                    let text_rect = Rect::from_min_size(t.pos, t.galley.size());
+                    shapes.iter().find_map(|button| match &button.shape {
+                        Shape::Rect(r)
+                            if r.fill == scheme.primary
+                                && (r.rect.height() - 48.0).abs() < 0.5
+                                && r.rect.contains_rect(text_rect) =>
+                        {
+                            Some((r.rect, cl.clip_rect))
+                        }
+                        _ => None,
+                    })
+                }
+                _ => None,
+            })
+        };
     let mut found = None;
-    for _ in 0..2 {
+    for _ in 0..3 {
         let mut out = ctx.run_ui(base(), |ui| {
             show_format_help_dialog(ui.ctx(), &scheme, ImportFormat::Plain, false, "zh-CN");
         });
         out.textures_delta.clear();
         found = find_copy_button(&out.shapes, &copy_label);
     }
-    let (mut text_pos, mut text_size, mut clip) = found.expect("复制按钮文案应上屏");
+    let (mut button, mut clip) = found.expect("应画出复制按钮及完整文案");
 
-    if !clip.contains(center(text_pos, text_size)) {
-        let scroll_pointer = clip.center();
+    if !clip.contains_rect(button) {
+        // 横向 clip 沿用视口, 不等于 ScrollArea 的实际宽度; 用按钮中心
+        // 的 x 与滚动正文中心的 y, 确保鼠标落在真实滚动区内。
+        let scroll_pointer = egui::pos2(button.center().x, clip.center().y);
         let mut move_input = base();
         move_input.events = vec![egui::Event::PointerMoved(scroll_pointer)];
         let mut moved = ctx.run_ui(move_input, |ui| {
             show_format_help_dialog(ui.ctx(), &scheme, ImportFormat::Plain, false, "zh-CN");
         });
         moved.textures_delta.clear();
+        let step_size = clip.height() * 0.75;
+        let max_steps = ((button.bottom() - clip.bottom()) / step_size).ceil() as usize + 2;
         let mut step = 0;
-        while !clip.contains(center(text_pos, text_size)) && step < 20 {
-            let mut wheel_input = base();
-            wheel_input.events = vec![egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -40.0),
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Wheel,
-                modifiers: Default::default(),
-            }];
-            let mut scrolled = ctx.run_ui(wheel_input, |ui| {
+        while !clip.contains_rect(button) && step < max_steps {
+            let previous_top = button.top();
+            let settled = wheel_scroll(&ctx, base(), -step_size, |ui| {
                 show_format_help_dialog(ui.ctx(), &scheme, ImportFormat::Plain, false, "zh-CN");
             });
-            scrolled.textures_delta.clear();
-            let mut settled = ctx.run_ui(base(), |ui| {
-                show_format_help_dialog(ui.ctx(), &scheme, ImportFormat::Plain, false, "zh-CN");
-            });
-            settled.textures_delta.clear();
-            if let Some((p, s, c)) = find_copy_button(&settled.shapes, &copy_label) {
-                text_pos = p;
-                text_size = s;
-                clip = c;
-            }
+            (button, clip) = find_copy_button(&settled.shapes, &copy_label)
+                .expect("滚动后仍应画出复制按钮及文案");
+            assert!(
+                button.top() < previous_top - 0.5,
+                "鼠标在正文内时滚轮应推动内容: before={previous_top} after={button:?} clip={clip:?}"
+            );
             step += 1;
         }
         assert!(
-            clip.contains(center(text_pos, text_size)),
-            "小步滚动 {step} 次后复制按钮文字中心仍不在裁剪区内: pos={text_pos:?} size={text_size:?} clip={clip:?}"
+            clip.contains_rect(button),
+            "滚动 {step}/{max_steps} 次后复制按钮应完整可见: button={button:?} clip={clip:?}"
         );
     }
-    let pos = center(text_pos, text_size);
+    let pos = button.center();
     let mut press = base();
     press.events = vec![
         egui::Event::PointerMoved(pos),
@@ -1984,26 +2015,13 @@ fn import_preview_diagnostics_row_scrolls_with_sections_pinned_actions_stay_visi
 
     // 滚轮推到底: 鼠标先要落在滚动区的裁剪范围内滚轮才会被滚动区消费;
     // 用上一帧诊断行文字自己的裁剪矩形中心作鼠标位置(而非随手写一个坐标),
-    // 单独一帧先移动鼠标, 再单独一帧发滚轮, 再空画两帧让滚动落定。
+    // 单独一帧先移动鼠标, 再发送滚轮并耗尽平滑余量。
     let scroll_pointer = diag_toggle.2.center();
     let mut move_input = input();
     move_input.events = vec![egui::Event::PointerMoved(scroll_pointer)];
     let mut moved = ctx.run_ui(move_input, |ui| paint(ui, &mut state));
     moved.textures_delta.clear();
-    let mut wheel_input = input();
-    wheel_input.events = vec![egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -20000.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Default::default(),
-    }];
-    let mut scrolled = ctx.run_ui(wheel_input, |ui| paint(ui, &mut state));
-    scrolled.textures_delta.clear();
-    let mut settled = ctx.run_ui(input(), |ui| paint(ui, &mut state));
-    settled.textures_delta.clear();
-    let mut settled = ctx.run_ui(input(), |ui| paint(ui, &mut state));
-    settled.textures_delta.clear();
+    let settled = wheel_scroll(&ctx, input(), -20000.0, |ui| paint(ui, &mut state));
     let texts_after: Vec<(String, Pos2, Rect)> = settled
         .shapes
         .iter()
@@ -2187,10 +2205,10 @@ fn preview_metric_cards_wrap_grows_height_and_text_stays_inside_card() {
         .rect
         .height();
 
-    // 窄到三张卡每张可用文字宽都远小于「导入课程/冲突课程/可追加」任一
-    // 标签的单行宽, 标签必然换行, 卡片应比宽弹窗下的单行基线更高。
+    // 160 宽时卡宽 (160 - 8 * 2) / 3 = 48, 扣掉左右各 10 后文字宽
+    // 28; 三个标签都放不下一行。220 宽时文字宽 48, 中文标签仍放得下。
     let mut narrow_state = PreviewDialogState::new(1);
-    let narrow_shapes = probe(220.0, |ui| {
+    let narrow_shapes = probe(160.0, |ui| {
         sleepy_app::render::import::show_import_preview(
             ui,
             &scheme,
@@ -2213,6 +2231,18 @@ fn preview_metric_cards_wrap_grows_height_and_text_stays_inside_card() {
         })
         .collect();
     let narrow_height = narrow_card_rects[0].rect.height();
+    let narrow_text_shapes = text_shapes(&narrow_shapes);
+    for label in ["导入课程", "冲突课程", "可追加"] {
+        let rows = narrow_text_shapes
+            .iter()
+            .find(|(text, ..)| text == label)
+            .unwrap_or_else(|| panic!("窄卡应画出标签 {label}"))
+            .3;
+        assert!(
+            rows > 1,
+            "窄宽 fixture 必须实际触发标签换行: {label} rows={rows}"
+        );
+    }
     assert!(
         narrow_height > wide_height + 0.5,
         "窄宽下标签换行应让卡片变高: 窄={narrow_height} 宽={wide_height}"
@@ -2324,7 +2354,7 @@ fn preview_diagnostics_row_click_trailing_blank_expands() {
     });
     out.textures_delta.clear();
     // 先滚到底(同上一条测试的办法): 用诊断行文字此刻的裁剪矩形中心做鼠标
-    // 位置, 单独一帧移动鼠标、再单独一帧发滚轮、再空画两帧让滚动落定,
+    // 位置, 单独一帧移动鼠标, 再发送滚轮并耗尽平滑余量,
     // 保证诊断行真的进了可见裁剪区再去点它。
     let diag_clip = out
         .shapes
@@ -2343,26 +2373,9 @@ fn preview_diagnostics_row_click_trailing_blank_expands() {
         paint(ui, &mut state);
     });
     moved_scroll.textures_delta.clear();
-    let mut wheel_input = input();
-    wheel_input.events = vec![egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -20000.0),
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Wheel,
-        modifiers: Default::default(),
-    }];
-    let mut scrolled = ctx.run_ui(wheel_input, |ui| {
+    let settled = wheel_scroll(&ctx, input(), -20000.0, |ui| {
         paint(ui, &mut state);
     });
-    scrolled.textures_delta.clear();
-    let mut settled = ctx.run_ui(input(), |ui| {
-        paint(ui, &mut state);
-    });
-    settled.textures_delta.clear();
-    let mut settled = ctx.run_ui(input(), |ui| {
-        paint(ui, &mut state);
-    });
-    settled.textures_delta.clear();
     // 用诊断行文字自身的位置与高度(而非裁剪矩形)算竖直中心; 横坐标仍按
     // 裁剪矩形右边减 4, 保证点的是"行尾空白"而不是文字本身。
     let (toggle_pos, toggle_h, toggle_clip) = settled
@@ -2539,8 +2552,8 @@ fn format_help_dialog_bullet_text_uses_on_surface_variant() {
 }
 // 指标卡行(717cc2c 要求各卡按自身内容定高、顶对齐, 实际仍整行拉伸到
 // row_height, 本用例锁回正确行为): 窄宽下用超大课程数撑大 incoming 卡的
-// 数值位数, 让它换行; 冲突/可追加卡 conflict_count=0 恒单行不换行。
-// 三张卡底色矩形(圆角 ShapeToken::Large=16)顶边应相同, incoming 卡更高。
+// 数值位数, 让它换行; 无冲突时 appendable 等于 incoming, 两张都换行,
+// conflict_count=0 单行。三张卡顶边应相同, 各按自身内容定高。
 #[test]
 fn preview_metric_cards_each_sized_to_own_content_top_aligned() {
     use sleepy_app::screens::import::preview_ui::PreviewDialogState;
@@ -2554,9 +2567,12 @@ fn preview_metric_cards_each_sized_to_own_content_top_aligned() {
     let mut preview =
         sleepy_jw::pipeline::preview::create_import_preview(parsed, 1, "甲", &[], Vec::new(), "");
     // 没有既存课程, conflict_count 恒为 0; 把 incoming 课程数灌到六位数,
-    // 让 incoming 卡的数值文字在窄卡宽下必须换行, 另外两张卡数值仍是 "0"。
+    // 让 incoming/appendable 卡的数值在窄卡宽下换行, conflict 仍是 "0"。
     let one = preview.parse_result.courses[0].clone();
     preview.parse_result.courses = std::iter::repeat_n(one, 100_000).collect();
+    assert_eq!(preview.incoming_count(), 100_000);
+    assert_eq!(preview.conflict_count(), 0);
+    assert_eq!(preview.clean_count(), 100_000);
     let mut state = PreviewDialogState::new(1);
 
     let ctx = Context::default();
@@ -2587,9 +2603,14 @@ fn preview_metric_cards_each_sized_to_own_content_top_aligned() {
     for clipped in &out.shapes {
         flatten(&clipped.shape, &mut flat);
     }
+    let card_bgs = [
+        scheme.primary_container,
+        scheme.secondary_container,
+        scheme.tertiary_container,
+    ];
     let cards: Vec<RectShape> = painted_rects(&flat)
         .into_iter()
-        .filter(|r| r.corner_radius == CornerRadius::same(16))
+        .filter(|r| r.corner_radius == CornerRadius::same(16) && card_bgs.contains(&r.fill))
         .collect();
     assert_eq!(cards.len(), 3, "应画出三张指标卡底色矩形: {cards:?}");
     let mut by_x = cards;
@@ -2597,6 +2618,9 @@ fn preview_metric_cards_each_sized_to_own_content_top_aligned() {
     let incoming = &by_x[0];
     let conflict = &by_x[1];
     let appendable = &by_x[2];
+    assert_eq!(incoming.fill, card_bgs[0]);
+    assert_eq!(conflict.fill, card_bgs[1]);
+    assert_eq!(appendable.fill, card_bgs[2]);
     assert!(
         (incoming.rect.min.y - conflict.rect.min.y).abs() < 0.5
             && (incoming.rect.min.y - appendable.rect.min.y).abs() < 0.5,
@@ -2612,9 +2636,9 @@ fn preview_metric_cards_each_sized_to_own_content_top_aligned() {
         conflict.rect.height()
     );
     assert!(
-        (conflict.rect.height() - appendable.rect.height()).abs() < 0.5,
-        "都未换行的 conflict/appendable 两卡高度应相同: conflict={} appendable={}",
-        conflict.rect.height(),
+        (incoming.rect.height() - appendable.rect.height()).abs() < 0.5,
+        "相同六位数的 incoming/appendable 两卡应同高, 都高于单行 conflict: incoming={} appendable={}",
+        incoming.rect.height(),
         appendable.rect.height()
     );
 }
