@@ -20814,10 +20814,9 @@ mod app_closeout_a11y {
                             walk(child, title, found);
                         }
                     }
+                    // 标题栏画在正文之后, 取最后一个同名文字才是标题栏。
                     egui::Shape::Text(text) if text.galley.job.text == title => {
-                        if found.is_none() {
-                            *found = Some(text.pos.y);
-                        }
+                        *found = Some(text.pos.y);
                     }
                     _ => {}
                 }
