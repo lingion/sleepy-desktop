@@ -1055,6 +1055,13 @@ impl ChoiceMotion {
         self.closing && !self.is_running()
     }
 
+    /// Popup output ends at the optical epsilon, independently of morph paths.
+    pub fn popup_can_remove(&self) -> bool {
+        self.closing
+            && (!self.progress.is_running()
+                || glass_menu_exit_output_gone(self.progress.value, self.progress.velocity))
+    }
+
     /// `alpha: Float get() = progress.value.coerceIn(0f, 1f)`（`:116`）。
     pub fn alpha(&self) -> f32 {
         self.progress.value.clamp(0.0, 1.0) as f32
@@ -1289,7 +1296,7 @@ pub fn glass_menu_exit_output_gone(progress: f64, velocity: f64) -> bool {
 /// （`GlassPopupMenu.kt:158-164`）。
 pub fn glass_popup_layer(progress: f64) -> (f32, f32) {
     let clamped = progress.clamp(0.0, 1.0);
-    let scale = 0.1 + 0.9 * clamped;
+    let scale = 0.1 + 0.9 * progress.max(0.0);
     (scale as f32, clamped as f32)
 }
 
@@ -1766,6 +1773,19 @@ pub fn paint_glass_field(
     enabled: bool,
     session_open: bool,
 ) -> (Rect, egui::Response) {
+    paint_glass_field_with_alpha(ui, scheme, title, label, enabled, session_open, 1.0)
+}
+
+/// 玻璃源卡片整体，透明度只影响绘制，不改变尺寸与点击响应。
+pub fn paint_glass_field_with_alpha(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    title: &str,
+    label: &str,
+    enabled: bool,
+    session_open: bool,
+    alpha: f32,
+) -> (Rect, egui::Response) {
     let width = ui.available_width().max(0.0);
     let height = glass_card_height(title.is_empty());
     let clickable = enabled && !session_open;
@@ -1775,7 +1795,7 @@ pub fn paint_glass_field(
         egui::Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), sense);
-    paint_glass_card(ui, scheme, rect, title, label, 1.0);
+    paint_glass_card(ui, scheme, rect, title, label, alpha);
     (rect, response)
 }
 
@@ -1831,7 +1851,7 @@ pub fn paint_glass_menu(
     hovered: Option<usize>,
 ) -> Vec<Rect> {
     let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, GLASS_MENU_CORNER_DP, glass_menu_container(scheme));
+    paint_menu_carrier(ui, scheme, rect);
     let rows = glass_menu_layout(rect, options.len());
     for (index, (row, option)) in rows.iter().zip(options.iter()).enumerate() {
         if hovered == Some(index) {
@@ -1964,7 +1984,13 @@ pub fn paint_glass_dropdown(
     let open = motion
         .map(|m| !m.closing || m.alpha() > 0.0)
         .unwrap_or(false);
-    let (card_rect, card_response) = paint_glass_field(ui, scheme, title, label, enabled, open);
+    let source_alpha = match motion {
+        Some(m) if m.alpha() <= 0.0 => 1.0,
+        Some(m) => m.anchor_content_alpha(),
+        None => 0.0,
+    };
+    let (card_rect, card_response) =
+        paint_glass_field_with_alpha(ui, scheme, title, label, enabled, open, source_alpha);
     match motion {
         Some(m) if m.alpha() <= 0.0 => GlassDropdownResult {
             card_rect,
@@ -2047,6 +2073,216 @@ pub fn paint_glass_menu_with_alpha(
         paint_single_line(&painter, text_rect, &option.label, format, 0.0);
     }
     rows
+}
+
+pub struct ScrollableMenuOutput {
+    pub picked: Option<String>,
+    pub rows: Vec<Rect>,
+    /// Actual content displacement, including rubber-band overscroll.
+    pub scroll_offset: f32,
+}
+
+/// The same spring layer is used by live settings and screenshot states.
+pub fn show_animated_glass_menu(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    id: egui::Id,
+    anchor: Rect,
+    rect: Rect,
+    options: &[ChoiceOption],
+    selected_id: &str,
+    progress: f64,
+    enabled: bool,
+) -> ScrollableMenuOutput {
+    let (scale, alpha) = glass_popup_layer(progress);
+    let (origin_x, origin_y) = glass_popup_origin(anchor, rect);
+    let origin = rect.min + rect.size() * egui::vec2(origin_x, origin_y);
+    let transform = egui::emath::TSTransform::new(origin.to_vec2() * (1.0 - scale), scale);
+    ui.with_visual_transform(transform, |ui| {
+        ui.multiply_opacity(alpha);
+        show_scrollable_menu(
+            ui,
+            scheme,
+            id,
+            rect,
+            options,
+            selected_id,
+            true,
+            // with_visual_transform changes paint positions, not hit testing.
+            // This also covers spring overshoot, where alpha is already one.
+            enabled && alpha >= 254.0 / 255.0 && (scale - 1.0).abs() <= f32::EPSILON,
+        )
+    })
+    .inner
+}
+
+fn paint_menu_carrier(ui: &egui::Ui, scheme: &WakeUpColorScheme, rect: Rect) {
+    let scene = super::settings::settings_backdrop(ui);
+    let shape = super::settings::settings_material_shape(
+        ui,
+        scheme,
+        rect,
+        [GLASS_MENU_CORNER_DP; 4],
+        sleepy_glass::control::GlassControl {
+            role: sleepy_glass::control::GlassMaterialRole::Menu,
+            ..Default::default()
+        },
+        scene,
+    );
+    ui.painter().with_clip_rect(rect).add(shape);
+}
+
+/// Shared live menu body. ScrollArea owns clipping and hit testing together.
+pub fn show_scrollable_menu(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    id: egui::Id,
+    rect: Rect,
+    options: &[ChoiceOption],
+    selected_id: &str,
+    glass: bool,
+    enabled: bool,
+) -> ScrollableMenuOutput {
+    if glass {
+        paint_glass_menu(ui, scheme, rect, &[], selected_id, None);
+    } else {
+        paint_material_menu(ui, scheme, rect, &[], selected_id, enabled);
+    }
+    let padding = if glass {
+        GLASS_MENU_PADDING_DP
+    } else {
+        MENU_VERTICAL_PADDING_DP + GROUP_PADDING_V_DP
+    };
+    let inner = rect.shrink2(egui::vec2(
+        if glass {
+            GLASS_MENU_PADDING_DP
+        } else {
+            ITEM_OUTER_PADDING_H_DP
+        },
+        padding,
+    ));
+    let mut picked = None;
+    let mut rows = Vec::new();
+    let output = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(inner));
+            ui.set_width(inner.width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            egui::ScrollArea::vertical()
+                .id_salt(id)
+                .auto_shrink([false, false])
+                .max_height(inner.height())
+                .show(ui, |ui| {
+                    for (index, option) in options.iter().enumerate() {
+                        let height = if glass {
+                            GLASS_ROW_MIN_HEIGHT_DP
+                        } else {
+                            ITEM_MIN_HEIGHT_DP
+                        };
+                        let (row, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), height),
+                            egui::Sense::hover(),
+                        );
+                        let response = ui.interact(
+                            row,
+                            id.with(("item", option.id.as_str())),
+                            if enabled {
+                                egui::Sense::click()
+                            } else {
+                                egui::Sense::hover()
+                            },
+                        );
+                        rows.push(row);
+                        response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::RadioButton,
+                                enabled,
+                                option.id == selected_id,
+                                &option.label,
+                            )
+                        });
+                        if glass {
+                            paint_live_glass_row(
+                                ui,
+                                scheme,
+                                row,
+                                option,
+                                option.id == selected_id,
+                                enabled
+                                    && (response.hovered() || response.is_pointer_button_down_on()),
+                            );
+                        } else {
+                            paint_material_item(
+                                ui,
+                                scheme,
+                                row,
+                                &option.label,
+                                option.id == selected_id,
+                                enabled,
+                                material_item_corners(
+                                    option.id == selected_id,
+                                    index,
+                                    options.len(),
+                                ),
+                            );
+                        }
+                        if enabled && menu_row_clicked(ui, row, &response) {
+                            picked = Some(option.id.clone());
+                        }
+                    }
+                })
+        })
+        .inner;
+    ScrollableMenuOutput {
+        picked,
+        rows,
+        scroll_offset: output.state.unclamped_offset().y,
+    }
+}
+
+fn menu_row_clicked(ui: &egui::Ui, row: Rect, response: &egui::Response) -> bool {
+    // egui 的命中半径会接受近边界松手，安卓在指针越出可见行时取消点击。
+    response.clicked()
+        && ui.input(|input| {
+            !input.pointer.primary_released()
+                || response
+                    .interact_pointer_pos()
+                    .or_else(|| input.pointer.interact_pos())
+                    .is_some_and(|pos| row.intersect(ui.clip_rect()).contains(pos))
+        })
+}
+
+fn paint_live_glass_row(
+    ui: &egui::Ui,
+    scheme: &WakeUpColorScheme,
+    row: Rect,
+    option: &ChoiceOption,
+    selected: bool,
+    active: bool,
+) {
+    let painter = ui.painter();
+    if active {
+        painter.rect_filled(row, row.height() / 2.0, glass_hover_color(scheme));
+    }
+    let (check_slot, text_rect) = glass_row_slots(row);
+    if selected {
+        let check = Rect::from_center_size(
+            check_slot.center(),
+            egui::vec2(GLASS_CHECK_SIZE_DP, GLASS_CHECK_SIZE_DP),
+        );
+        paint_rotated_icon(
+            painter,
+            &icons::CHECK_OUTLINED,
+            check,
+            glass_check_color(scheme),
+            false,
+        );
+    }
+    let mut format = text_format(TypeToken::BodyLarge);
+    format.font_id.size = GLASS_ROW_FONT_SIZE;
+    format.line_height = Some(GLASS_ROW_LINE_HEIGHT);
+    format.color = glass_row_text_color(scheme);
+    paint_single_line(painter, text_rect, &option.label, format, 0.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -2561,6 +2797,104 @@ mod tests {
         assert_eq!(menu_rect.width(), 250.0);
         assert_eq!(rows.len(), 3);
         assert_eq!(menu_rect.min.y, card_rect.min.y);
+    }
+
+    #[test]
+    fn glass_dropdown_open_hides_source_title_without_resizing_card() {
+        let ctx = egui::Context::default();
+        let s = scheme();
+        let opts = [ChoiceOption::new("one", "Menu row")];
+        let mut card_sizes = Vec::new();
+        for open in [false, true] {
+            let motion = ChoiceMotion::settled(open);
+            let mut card_rect = Rect::NOTHING;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(480.0, 760.0))),
+                    ..Default::default()
+                },
+                |ui| {
+                    let result = paint_glass_dropdown(
+                        ui,
+                        &s,
+                        ChoiceViewport::new(480.0, 760.0),
+                        "Source title",
+                        "Selected value",
+                        &opts,
+                        "one",
+                        true,
+                        Some(&motion),
+                    );
+                    card_rect = result.card_rect;
+                },
+            );
+            output.textures_delta.clear();
+            card_sizes.push(card_rect.size());
+            if open {
+                let title_alpha = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == "Source title" => text
+                        .galley
+                        .job
+                        .sections
+                        .first()
+                        .map(|section| section.format.color.a()),
+                    _ => None,
+                });
+                assert_eq!(title_alpha, Some(0));
+                let menu_alpha = output.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == "Menu row" => text
+                        .galley
+                        .job
+                        .sections
+                        .first()
+                        .map(|section| section.format.color.a()),
+                    _ => None,
+                });
+                assert!(menu_alpha.is_some_and(|alpha| alpha > 0));
+            }
+        }
+        assert_eq!(card_sizes[0], card_sizes[1]);
+    }
+
+    #[test]
+    fn glass_dropdown_closed_keeps_source_title_opaque() {
+        let ctx = egui::Context::default();
+        let s = scheme();
+        let opts = [ChoiceOption::new("one", "Menu row")];
+        let motion = ChoiceMotion::settled(false);
+        let mut menu_drawn = false;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(480.0, 760.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let result = paint_glass_dropdown(
+                    ui,
+                    &s,
+                    ChoiceViewport::new(480.0, 760.0),
+                    "Source title",
+                    "Selected value",
+                    &opts,
+                    "one",
+                    true,
+                    Some(&motion),
+                );
+                menu_drawn = result.menu.is_some();
+            },
+        );
+        output.textures_delta.clear();
+        assert!(!menu_drawn);
+        let title_alpha = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == "Source title" => text
+                .galley
+                .job
+                .sections
+                .first()
+                .map(|section| section.format.color.a()),
+            _ => None,
+        });
+        assert_eq!(title_alpha, Some(255));
     }
 
     #[test]

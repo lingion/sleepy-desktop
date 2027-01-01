@@ -51,6 +51,66 @@
     "surface_chroma": 8,
     "source": "CustomThemeEditorScreen.kt:102-111 (b356e2349 默认自定义主题草稿逐字)"
   },
+  "school_select_fixture": {
+    "city": "哈尔滨",
+    "query": "工程",
+    "schools": [
+      {
+        "id": "golden-harbin-engineering",
+        "name": "哈尔滨工程大学",
+        "sort_key": "haerbingongchengdaxue",
+        "url": "https://harbin-engineering.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["哈尔滨"]
+      },
+      {
+        "id": "golden-harbin-institute",
+        "name": "哈尔滨工业大学",
+        "sort_key": "haerbingongyedaxue",
+        "url": "https://harbin-institute.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["哈尔滨"]
+      },
+      {
+        "id": "golden-heilongjiang",
+        "name": "黑龙江大学",
+        "sort_key": "heilongjiangdaxue",
+        "url": "https://heilongjiang.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["哈尔滨"]
+      },
+      {
+        "id": "golden-nanjing-engineering",
+        "name": "南京工程学院",
+        "sort_key": "nanjinggongchengxueyuan",
+        "url": "https://nanjing-engineering.example.invalid/",
+        "type": "zf",
+        "status": "pending",
+        "cities": ["南京"]
+      },
+      {
+        "id": "golden-nanjing",
+        "name": "南京大学",
+        "sort_key": "nanjingdaxue",
+        "url": "https://nanjing.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["南京"]
+      },
+      {
+        "id": "golden-shanghai",
+        "name": "上海大学",
+        "sort_key": "shanghaidaxue",
+        "url": "https://shanghai.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["上海"]
+      }
+    ]
+  },
   "layouts": {
     "dual_pane": {
       "width": 1280,
@@ -385,6 +445,28 @@
       "fixture": "golden"
     },
     {
+      "id": "jw_glass_toolbar_production_scenes",
+      "batch": "P15-G06-11b",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["glass_light", "glass_dark"],
+      "components": ["jw_glass_toolbar_production_rest", "jw_glass_toolbar_production_lifted"],
+      "width": 600,
+      "height": 320,
+      "fixture": "golden"
+    },
+    {
+      "id": "jw_glass_capture_production_scenes",
+      "batch": "P15-G06-11e",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["glass_light", "glass_dark"],
+      "components": ["jw_glass_capture_production"],
+      "width": 600,
+      "height": 320,
+      "fixture": "golden"
+    },
+    {
       "id": "jw_glass_capture_bar_scenes",
       "batch": "G06-11",
       "enabled": true,
@@ -556,6 +638,42 @@
         "period_edit_share_sheet"
       ],
       "note": "作息表页六个场景: 列表整页(两张作息表, 其中一张正在使用/已绑定课表)、编辑整页(12 节, 含上午/下午/晚上)、保存预览弹窗、删除确认弹窗、复制命名弹窗、分享面板。全部复用已有的独立绘制入口(render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,draw_period_preview_dialog,draw_period_delete_dialog,draw_period_copy_dialog,draw_period_share_sheet}), 画布复用单栏壳尺寸。固定种子夹具在 targets.rs 的 paint_period_page_frame 构造, 不取当前时间。"
+    },
+    {
+      "id": "school_select",
+      "batch": "float-sheet-glass",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "glass_dark", "custom_light"],
+      "components": ["school_select_city_list", "school_select_search_results"],
+      "width": 412,
+      "height": 915,
+      "fixture": "school_select_fixture",
+      "note": "选校页走正式绘制入口；热门城市列表态展开哈尔滨推荐，搜索态固定查询工程。学校目录、城市与网址均来自本文件夹具，不访问网络。"
+    },
+    {
+      "id": "overlay_material",
+      "batch": "float-sheet-glass",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark", "custom_light"],
+      "components": ["float_actions_row", "float_actions_stacked", "bottom_sheet_material"],
+      "width": 480,
+      "height": 560,
+      "fixture": "golden",
+      "note": "浮卡横排胶囊、末列上下胶囊与底部整板调用正式材质入口，后方条纹横线用于观察公共玻璃的位置采样、模糊与折射；实色主题使用同一背景。"
+    },
+    {
+      "id": "p10_settings_controls",
+      "batch": "P10",
+      "enabled": true,
+      "kind": "component",
+      "width": 412,
+      "height": 800,
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": ["p10_display_modes", "p10_slider_dragged", "p10_segmented_held", "p10_menu_held", "p10_menu_scrolled", "p10_menu_opening", "p10_menu_closing", "p10_action_held", "p10_actions_disabled", "p10_period_held", "p10_days_expanded", "p10_about_page", "p10_appearance_page", "p10_reminder_page"],
+      "fixture": "golden",
+      "note": "P10 production renderers. Pointer press, movement and wheel events create live states. No baseline images are modified."
     },
     {
       "id": "widget_screens",

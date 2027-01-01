@@ -711,11 +711,25 @@ pub fn show_period_tables(
             ui.spacing_mut().item_spacing.y = LIST_GAP_DP;
             for period in periods {
                 let mut row_action: Option<PeriodsPageAction> = None;
+                let glass = style == UiStyle::LiquidGlass;
+                let scene = glass.then(|| super::settings::settings_backdrop(ui));
+                let carrier = glass.then(|| ui.painter().add(egui::Shape::Noop));
+                let state_layer = glass.then(|| ui.painter().add(egui::Shape::Noop));
                 let frame_resp = egui::Frame::new()
-                    .fill(scheme.surface_container)
+                    .fill(if glass {
+                        Color32::TRANSPARENT
+                    } else {
+                        scheme.surface_container
+                    })
                     .corner_radius(period_row_corner(style))
-                    .inner_margin(egui::Margin::same(LIST_INSET_DP as i8))
+                    .inner_margin(egui::Margin::symmetric(
+                        LIST_INSET_DP as i8,
+                        if glass { 12 } else { LIST_INSET_DP as i8 },
+                    ))
                     .show(ui, |ui| {
+                        if glass {
+                            ui.set_min_height(44.0);
+                        }
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 // :158 itemStyle.copy(fontWeight=Medium)。
@@ -787,7 +801,18 @@ pub fn show_period_tables(
                             );
                         });
                     });
-                if row_action.is_none() && style == UiStyle::LiquidGlass {
+                if let (Some(carrier), Some(scene)) = (carrier, scene) {
+                    let shape = super::settings::settings_material_shape(
+                        ui,
+                        scheme,
+                        frame_resp.response.rect,
+                        [period_row_corner(style); 4],
+                        sleepy_glass::control::GlassControl::default(),
+                        scene,
+                    );
+                    ui.painter().set(carrier, shape);
+                }
+                if glass {
                     // 仅液态玻璃主题整行可点进入编辑(PeriodTablesScreen.kt:134-158
                     // `SettingsListRow(onClick = openEdit)` 整行可点; 经典主题的
                     // `Row` 无 `clickable`, 只能点编辑图标) — 行级 interact
@@ -797,7 +822,19 @@ pub fn show_period_tables(
                         ui.scope_id().with(("period_row", period.id)),
                         egui::Sense::click(),
                     );
-                    if row.clicked() {
+                    if row.hovered() || row.is_pointer_button_down_on() {
+                        if let Some(state_layer) = state_layer {
+                            ui.painter().set(
+                                state_layer,
+                                egui::Shape::rect_filled(
+                                    frame_resp.response.rect,
+                                    period_row_corner(style),
+                                    super::theme::with_alpha(scheme.on_surface, 0.08),
+                                ),
+                            );
+                        }
+                    }
+                    if row_action.is_none() && row.clicked() {
                         row_action = Some(PeriodsPageAction::Edit(period.id));
                     }
                 }
@@ -811,17 +848,31 @@ pub fn show_period_tables(
             } else {
                 &crate::render::icons::ADD_OUTLINED
             };
-            if icon_label_button(
-                ui,
-                add_icon,
-                18.0,
-                &s("period_table_new"),
-                scheme.primary,
-                scheme.on_primary,
-                corner_radius(ShapeToken::Large),
-            )
-            .clicked()
-            {
+            let add_response = if glass {
+                ui.add_space(12.0);
+                let response = super::settings::show_settings_action_button(
+                    ui,
+                    scheme,
+                    crate::screens::mine::settings::layout::SettingsStyle::resolve(true, true),
+                    "period_table_new",
+                    false,
+                    true,
+                    Some(add_icon),
+                );
+                ui.add_space(12.0);
+                response
+            } else {
+                icon_label_button(
+                    ui,
+                    add_icon,
+                    18.0,
+                    &s("period_table_new"),
+                    scheme.primary,
+                    scheme.on_primary,
+                    corner_radius(ShapeToken::Large),
+                )
+            };
+            if add_response.clicked() {
                 action = Some(PeriodsPageAction::CreateNew);
             }
         });
