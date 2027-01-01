@@ -369,6 +369,70 @@ pub(crate) fn read_capped(
     Ok(body)
 }
 
+/// wry 装配辅助: SEP 门命中时给 WebViewBuilder 挂异步自定义协议。
+/// handler 在 wry 工作线程执行 (Send+Sync), jar 加锁串行化逐跳回写;
+/// Set-Cookie 双路镜像由传入的 MirroredCookieJar 保证 (WebView 侧经宿主通道)。
+///
+/// 功能错误#4: Linux WebKitGTK 后端的自定义协议是注册在 `WebContext`
+/// 上的, 不是注册在某一个 `WebView` 上——同一个 `context` 第二次调用
+/// `with_asynchronous_custom_protocol(SEP_CUSTOM_SCHEME, ...)` 会返回
+/// `DuplicateCustomProtocol`(wry 0.58.2 webkitgtk/web_context.rs:130-134、
+/// lib.rs:1152-1157)。调用方(`open_login_webview`)因此只能在"这个
+/// context 还没注册过"时调用本函数一次, 此后每次重建(切换标识、UA
+/// 切换)都复用已经注册好的处理器, 不再重新调用——处理器于是不能再把
+/// `webview_user_agent` 当成注册时就固定下来的值, 要从 `current_
+/// identifier` 这个共享单元格里现读, 调用方每次重建(不论要不要重新
+/// 注册)都把它更新成当前 UA, 处理器才能跟上后续的标识变化。
+pub fn attach_sep_protocol(
+    builder: wry::WebViewBuilder<'_>,
+    jar: Arc<Mutex<dyn CookieJar + Send>>,
+    transport: Arc<dyn SepTransport + Send + Sync>,
+    current_identifier: Arc<Mutex<Option<String>>>,
+) -> wry::WebViewBuilder<'_> {
+    builder.with_asynchronous_custom_protocol(
+        SEP_CUSTOM_SCHEME.to_string(),
+        move |_id, request, responder| {
+            let url = request.uri().to_string();
+            // 修复轮 I1: 读真实 method (wry Request<Vec<u8>> 携带 method/body;
+            // body 仅在非 GET 放行通路经 307 由 WebView 原生重放, 代理只拦
+            // GET 无体, 故不读 body — 禁静默丢体的裁决见模块头与报告)。
+            let method = request.method().as_str().to_string();
+            let headers: Vec<(String, String)> = request
+                .headers()
+                .iter()
+                .filter_map(|(k, v)| {
+                    v.to_str()
+                        .ok()
+                        .map(|v| (k.as_str().to_string(), v.to_string()))
+                })
+                .collect();
+            // 功能错误#4: 从共享单元格现读当前标识, 不吃注册时捕获的
+            // 固定值——UA 会随 `toggle_desktop_ua` 变化, 这里必须跟得上
+            // 最新值。Linux 上协议处理器随 `WebContext` 存续、可能跨越
+            // 好几次重建都不重新注册, 更需要这个共享单元格; Windows 上
+            // 虽然每次重建都重新注册(处理器闭包本身就是新的, 天然能
+            // 捕获当时的 UA), 但统一经共享单元格现读, 不必按平台分叉
+            // 两套闭包写法。
+            let webview_user_agent = current_identifier
+                .lock()
+                .ok()
+                .and_then(|guard| guard.clone());
+            let response = match jar.lock() {
+                Ok(mut jar) => handle_sep_request(
+                    &url,
+                    &headers,
+                    webview_user_agent.as_deref(),
+                    &method,
+                    &mut *jar,
+                    &*transport,
+                ),
+                Err(_) => native_fallback(sep_url_to_https(&url).as_deref().unwrap_or(&url)),
+            };
+            responder.respond(response);
+        },
+    )
+}
+
 #[cfg(test)]
 mod read_budget_tests {
     use super::*;
@@ -435,68 +499,4 @@ mod read_budget_tests {
         assert_eq!(read_capped(&b"abcd"[..], 4, true).unwrap(), b"abcd");
         assert!(read_capped(&b"abcde"[..], 4, true).is_err());
     }
-}
-
-/// wry 装配辅助: SEP 门命中时给 WebViewBuilder 挂异步自定义协议。
-/// handler 在 wry 工作线程执行 (Send+Sync), jar 加锁串行化逐跳回写;
-/// Set-Cookie 双路镜像由传入的 MirroredCookieJar 保证 (WebView 侧经宿主通道)。
-///
-/// 功能错误#4: Linux WebKitGTK 后端的自定义协议是注册在 `WebContext`
-/// 上的, 不是注册在某一个 `WebView` 上——同一个 `context` 第二次调用
-/// `with_asynchronous_custom_protocol(SEP_CUSTOM_SCHEME, ...)` 会返回
-/// `DuplicateCustomProtocol`(wry 0.58.2 webkitgtk/web_context.rs:130-134、
-/// lib.rs:1152-1157)。调用方(`open_login_webview`)因此只能在"这个
-/// context 还没注册过"时调用本函数一次, 此后每次重建(切换标识、UA
-/// 切换)都复用已经注册好的处理器, 不再重新调用——处理器于是不能再把
-/// `webview_user_agent` 当成注册时就固定下来的值, 要从 `current_
-/// identifier` 这个共享单元格里现读, 调用方每次重建(不论要不要重新
-/// 注册)都把它更新成当前 UA, 处理器才能跟上后续的标识变化。
-pub fn attach_sep_protocol(
-    builder: wry::WebViewBuilder<'_>,
-    jar: Arc<Mutex<dyn CookieJar + Send>>,
-    transport: Arc<dyn SepTransport + Send + Sync>,
-    current_identifier: Arc<Mutex<Option<String>>>,
-) -> wry::WebViewBuilder<'_> {
-    builder.with_asynchronous_custom_protocol(
-        SEP_CUSTOM_SCHEME.to_string(),
-        move |_id, request, responder| {
-            let url = request.uri().to_string();
-            // 修复轮 I1: 读真实 method (wry Request<Vec<u8>> 携带 method/body;
-            // body 仅在非 GET 放行通路经 307 由 WebView 原生重放, 代理只拦
-            // GET 无体, 故不读 body — 禁静默丢体的裁决见模块头与报告)。
-            let method = request.method().as_str().to_string();
-            let headers: Vec<(String, String)> = request
-                .headers()
-                .iter()
-                .filter_map(|(k, v)| {
-                    v.to_str()
-                        .ok()
-                        .map(|v| (k.as_str().to_string(), v.to_string()))
-                })
-                .collect();
-            // 功能错误#4: 从共享单元格现读当前标识, 不吃注册时捕获的
-            // 固定值——UA 会随 `toggle_desktop_ua` 变化, 这里必须跟得上
-            // 最新值。Linux 上协议处理器随 `WebContext` 存续、可能跨越
-            // 好几次重建都不重新注册, 更需要这个共享单元格; Windows 上
-            // 虽然每次重建都重新注册(处理器闭包本身就是新的, 天然能
-            // 捕获当时的 UA), 但统一经共享单元格现读, 不必按平台分叉
-            // 两套闭包写法。
-            let webview_user_agent = current_identifier
-                .lock()
-                .ok()
-                .and_then(|guard| guard.clone());
-            let response = match jar.lock() {
-                Ok(mut jar) => handle_sep_request(
-                    &url,
-                    &headers,
-                    webview_user_agent.as_deref(),
-                    &method,
-                    &mut *jar,
-                    &*transport,
-                ),
-                Err(_) => native_fallback(sep_url_to_https(&url).as_deref().unwrap_or(&url)),
-            };
-            responder.respond(response);
-        },
-    )
 }
