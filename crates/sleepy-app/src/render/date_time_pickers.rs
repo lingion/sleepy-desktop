@@ -349,7 +349,22 @@ pub fn paint_date_panel(
     show_mode_toggle: bool,
     selectable: &dyn Fn(NaiveDate) -> bool,
 ) {
-    let panel_w = ui.available_width().max(PANEL_MIN_W_DP);
+    paint_date_panel_impl(ui, scheme, state, show_mode_toggle, selectable, false);
+}
+
+fn paint_date_panel_impl(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    state: &mut DatePickerState,
+    show_mode_toggle: bool,
+    selectable: &dyn Fn(NaiveDate) -> bool,
+    glass: bool,
+) {
+    let panel_w = if glass {
+        ui.available_width()
+    } else {
+        ui.available_width().max(PANEL_MIN_W_DP)
+    };
     // 头部（`:198-222`）：最小高 120dp，标题 labelLarge + 标题 headlineLarge + 模式切换。
     // `allocate_exact_size` 先申报占用的矩形再在其中绘制：闭包只用 painter 画而不
     // 申报空间会让光标几乎不动，后面的导航行/月网格会从头部同一起点画起，
@@ -369,8 +384,17 @@ pub fn paint_date_panel(
     );
     let headline = state
         .selected
-        .map(|d| format!("{}年{}月{}日", d.year(), d.month(), d.day()))
-        .unwrap_or_else(|| "选择日期".to_string());
+        .map(|d| {
+            if glass {
+                crate::render::strings::format_string(
+                    "date_long_format",
+                    &[&d.month().to_string(), &d.day().to_string()],
+                )
+            } else {
+                format!("{}年{}月{}日", d.year(), d.month(), d.day())
+            }
+        })
+        .unwrap_or_else(|| resolve_string("select_date"));
     let headline_galley = painter.layout_no_wrap(
         headline,
         text_format(TypeToken::HeadlineLarge).font_id,
@@ -437,7 +461,11 @@ pub fn paint_date_panel(
     let nav = Rect::from_min_size(ui.cursor().min, egui::vec2(panel_w, NAV_ROW_DP));
     let painter = ui.painter();
     let month_galley = painter.layout_no_wrap(
-        month_label(state),
+        if glass {
+            format!("{:04}-{:02}", state.displayed_year, state.displayed_month)
+        } else {
+            month_label(state)
+        },
         text_format(TypeToken::LabelLarge).font_id,
         scheme.on_surface,
     );
@@ -514,7 +542,7 @@ pub fn paint_date_panel(
     }
     ui.allocate_rect(nav, egui::Sense::hover());
 
-    paint_month_grid(ui, scheme, state, panel_w, selectable);
+    paint_month_grid(ui, scheme, state, panel_w, selectable, glass);
 }
 
 fn paint_month_grid(
@@ -523,6 +551,7 @@ fn paint_month_grid(
     state: &mut DatePickerState,
     panel_w: f32,
     selectable: &dyn Fn(NaiveDate) -> bool,
+    glass: bool,
 ) {
     let left = ui.cursor().min.x + 12.0;
     let width = panel_w - 24.0;
@@ -535,7 +564,11 @@ fn paint_month_grid(
             egui::vec2(col_w, WEEKDAY_ROW_DP),
         );
         let galley = ui.painter().layout_no_wrap(
-            label.to_string(),
+            if glass {
+                resolve_string(&format!("reminder_preview_weekday_{}", i + 1))
+            } else {
+                label.to_string()
+            },
             text_format(TypeToken::BodyLarge).font_id,
             scheme.on_surface,
         );
@@ -718,6 +751,62 @@ pub enum DatePickerOutcome {
     Confirm(String),
     Cancel,
     None,
+}
+
+/// Full glass date overlay. The host must replace its old Modal/Window wrapper
+/// with this entry, supplying the resolved theme and material tier.
+pub fn show_glass_date_picker(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    state: &mut DatePickerState,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    selectable: &dyn Fn(NaiveDate) -> bool,
+) -> DatePickerOutcome {
+    use crate::render::dialog_actions::{
+        show_glass_dialog_actions, DialogActionChoice, DialogActionSpec,
+    };
+    use crate::render::dialog_shell::{dismiss_requested, glass_picker_dialog};
+    let cancel = resolve_string("cancel");
+    let confirm = resolve_string("ok");
+    let (response, mut outcome) = glass_picker_dialog(
+        ctx,
+        scheme,
+        theme,
+        id,
+        |ui, _| {
+            paint_date_panel_impl(ui, scheme, state, true, selectable, true);
+            state
+                .selected
+                .filter(|date| selectable(*date))
+                .and_then(|_| state.confirm_text())
+        },
+        |ui, width, value| match show_glass_dialog_actions(
+            ui,
+            scheme,
+            &DialogActionSpec {
+                dismiss: Some(&cancel),
+                third: None,
+                confirm: &confirm,
+                destructive: false,
+                third_destructive: false,
+            },
+            width,
+            value.is_some(),
+        ) {
+            Some(DialogActionChoice::Confirm) => {
+                value.map_or(DatePickerOutcome::None, DatePickerOutcome::Confirm)
+            }
+            Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => {
+                DatePickerOutcome::Cancel
+            }
+            None => DatePickerOutcome::None,
+        },
+    );
+    if outcome == DatePickerOutcome::None && dismiss_requested(&response) {
+        outcome = DatePickerOutcome::Cancel;
+    }
+    outcome
 }
 
 /// 画完整日期选择对话框内容（容器 + 面板 + 动作行）。

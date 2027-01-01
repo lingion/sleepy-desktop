@@ -82,6 +82,54 @@ fn g097_glass_actions_have_native_type_and_body_keeps_its_style() {
 }
 
 #[test]
+fn g114_date_overlay_uses_360_pane_34_corners_and_keeps_window_margins() {
+    use sleepy_app::render::date_time_pickers::{show_glass_date_picker, DatePickerState};
+    use sleepy_app::render::dialog_shell::DialogTheme;
+    for width in [300.0, 700.0] {
+        let ctx = context();
+        let mut state = DatePickerState::new(chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap());
+        for frame in 0..5 {
+            let mut raw = input(f64::from(frame));
+            raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 800.0)));
+            let out = ctx.run_ui(raw, |ui| {
+                show_glass_date_picker(
+                    ui.ctx(),
+                    &light_scheme(),
+                    &mut state,
+                    DialogTheme {
+                        style: UiStyle::LiquidGlass,
+                        dark: false,
+                        tier: None,
+                    },
+                    egui::Id::unique("p09_date"),
+                    &|_| true,
+                );
+            });
+            if frame == 4 {
+                let panel = out
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        Shape::Rect(rect)
+                            if rect.fill == light_scheme().surface_container_high
+                                && rect.corner_radius.nw == 34 =>
+                        {
+                            Some(rect)
+                        }
+                        _ => None,
+                    })
+                    .unwrap();
+                assert!(panel.rect.width() <= 360.5);
+                assert!(panel.rect.left() >= 16.0);
+                assert!(panel.rect.right() <= width - 16.0);
+                assert!(panel.rect.bottom() <= 784.0);
+            }
+        }
+        assert_eq!(state.confirm_text().as_deref(), Some("2026-12-07"));
+    }
+}
+
+#[test]
 fn g099_equal_cells_use_widest_label_and_three_actions_stack() {
     use sleepy_app::render::dialog_actions::{glass_action_layout, DialogActionLayout};
     assert_eq!(

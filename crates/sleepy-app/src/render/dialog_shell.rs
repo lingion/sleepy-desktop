@@ -51,6 +51,13 @@ const GLASS_TITLE_BODY_GAP_DP: f32 = 7.0;
 /// 分开计(安卓按钮组是独立 slot, 不共享内容区内边距)。
 const GLASS_BUTTON_PAD: i8 = 16;
 
+#[derive(Clone, Copy)]
+enum GlassShellKind {
+    Alert,
+    /// GlassOverlays.kt:283-347: calendar owns its header and fills a 360dp pane.
+    Picker,
+}
+
 /// `GlassOverlays.kt:19-20` `NativeLightModalDimAmount`/`NativeDarkModalDimAmount`。
 const GLASS_LIGHT_SCRIM_ALPHA: f32 = 0.2;
 const GLASS_DARK_SCRIM_ALPHA: f32 = 0.48;
@@ -132,9 +139,54 @@ pub fn themed_dialog<B, R>(
     body: impl FnOnce(&mut egui::Ui, f32) -> B,
     buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
 ) -> (egui::Response, R) {
+    themed_dialog_geometry(
+        ctx,
+        scheme,
+        theme,
+        id,
+        title,
+        body,
+        buttons,
+        GlassShellKind::Alert,
+    )
+}
+
+/// Complete picker overlay. Call instead of wrapping picker content in a Modal/Window.
+/// The calendar supplies its own header; material, scrim, footer and press motion
+/// remain the same as alerts.
+pub fn glass_picker_dialog<B, R>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+    buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
+) -> (egui::Response, R) {
+    themed_dialog_geometry(
+        ctx,
+        scheme,
+        theme,
+        id,
+        "",
+        body,
+        buttons,
+        GlassShellKind::Picker,
+    )
+}
+
+fn themed_dialog_geometry<B, R>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+    buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
+    kind: GlassShellKind,
+) -> (egui::Response, R) {
     let value = std::cell::RefCell::new(None);
     let result = std::cell::RefCell::new(None);
-    let response = dialog_shell(
+    let response = dialog_shell_geometry(
         ctx,
         scheme,
         theme.style,
@@ -152,6 +204,7 @@ pub fn themed_dialog<B, R>(
                 .expect("dialog body precedes actions");
             *result.borrow_mut() = Some(buttons(ui, width, body));
         },
+        kind,
     );
     (
         response,
@@ -480,10 +533,24 @@ fn glass_shell(
     dark: bool,
     glass_tier: Option<PipelineTier>,
     scrim_layer: LayerId,
+    kind: GlassShellKind,
 ) -> egui::Response {
     let viewport_width = ctx.viewport_rect().width();
-    let outer_width = glass_safe_width(viewport_width, GLASS_MAX_WIDTH_DP);
-    let content_width = (outer_width - 2.0 * GLASS_CONTENT_PAD_LEFT_RIGHT as f32).max(0.0);
+    let (maximum, content_margin) = match kind {
+        GlassShellKind::Alert => (
+            GLASS_MAX_WIDTH_DP,
+            Margin {
+                left: GLASS_CONTENT_PAD_LEFT_RIGHT,
+                right: GLASS_CONTENT_PAD_LEFT_RIGHT,
+                top: GLASS_CONTENT_PAD_TOP,
+                bottom: GLASS_CONTENT_PAD_BOTTOM,
+            },
+        ),
+        GlassShellKind::Picker => (360.0, Margin::ZERO),
+    };
+    let outer_width = glass_safe_width(viewport_width, maximum);
+    let content_width =
+        (outer_width - f32::from(content_margin.left + content_margin.right)).max(0.0);
     let button_width = (outer_width - 2.0 * GLASS_BUTTON_PAD as f32).max(0.0);
     let body_max_height = (body_max_height(ctx, dialog_id)
         - 2.0 * glass_drawing_halo(ctx.viewport_rect().height()))
@@ -525,29 +592,24 @@ fn glass_shell(
                 .show(ui, |ui| {
                     ui.set_width(outer_width);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    Frame::new()
-                        .inner_margin(Margin {
-                            left: GLASS_CONTENT_PAD_LEFT_RIGHT,
-                            right: GLASS_CONTENT_PAD_LEFT_RIGHT,
-                            top: GLASS_CONTENT_PAD_TOP,
-                            bottom: GLASS_CONTENT_PAD_BOTTOM,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width(content_width);
-                            ui.spacing_mut().item_spacing.y = 0.0;
+                    Frame::new().inner_margin(content_margin).show(ui, |ui| {
+                        ui.set_width(content_width);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        if matches!(kind, GlassShellKind::Alert) {
                             glass_title_label(ui, title, scheme.on_surface);
                             ui.add_space(GLASS_TITLE_BODY_GAP_DP);
-                            let scroll_out = ScrollArea::vertical()
-                                .id_salt(Id::unique("dialog_shell_body_scroll").with(dialog_id))
-                                .auto_shrink([false, true])
-                                .max_height(body_max_height)
-                                .min_scrolled_height(body_max_height)
-                                .show(ui, |ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    body(ui, content_width);
-                                });
-                            body_shown_height = scroll_out.inner_rect.height();
-                        });
+                        }
+                        let scroll_out = ScrollArea::vertical()
+                            .id_salt(Id::unique("dialog_shell_body_scroll").with(dialog_id))
+                            .auto_shrink([false, true])
+                            .max_height(body_max_height)
+                            .min_scrolled_height(body_max_height)
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                body(ui, content_width);
+                            });
+                        body_shown_height = scroll_out.inner_rect.height();
+                    });
                     Frame::new()
                         .inner_margin(Margin::same(GLASS_BUTTON_PAD))
                         .show(ui, |ui| {
@@ -633,6 +695,32 @@ pub fn dialog_shell(
     body: impl FnOnce(&mut egui::Ui, f32),
     buttons: impl FnOnce(&mut egui::Ui, f32),
 ) -> egui::Response {
+    dialog_shell_geometry(
+        ctx,
+        scheme,
+        ui_style,
+        dark,
+        glass_tier,
+        dialog_id,
+        title,
+        body,
+        buttons,
+        GlassShellKind::Alert,
+    )
+}
+
+fn dialog_shell_geometry(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    ui_style: UiStyle,
+    dark: bool,
+    glass_tier: Option<PipelineTier>,
+    dialog_id: &str,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32),
+    buttons: impl FnOnce(&mut egui::Ui, f32),
+    kind: GlassShellKind,
+) -> egui::Response {
     let viewport = ctx.viewport_rect();
     let scrim_id = Id::unique("dialog_shell_scrim").with(dialog_id);
     let scrim_layer = LayerId::new(Order::Foreground, scrim_id);
@@ -656,6 +744,7 @@ pub fn dialog_shell(
             dark,
             glass_tier,
             scrim_layer,
+            kind,
         ),
         UiStyle::Classic => classic_shell(ctx, scheme, dialog_id, title, body, buttons),
     };
