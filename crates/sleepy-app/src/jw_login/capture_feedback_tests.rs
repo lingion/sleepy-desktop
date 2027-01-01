@@ -90,18 +90,162 @@ fn both_host_paths_show_all_three_empty_results_in_the_current_language() {
 }
 
 #[test]
+fn frame_and_script_empty_courses_reach_all_seven_localized_diagnostics() {
+    // Android JwParseDiagnostics:83-237、DiagMapper:1623-1678。
+    // private-* 只在内存测试输入里；最终错误只含固定资源和安全指纹。
+    let cases = [
+        (
+            "thu",
+            "<body>请输入账号<input value='private-account'></body>",
+            "jw_diag_session_expired",
+            "",
+        ),
+        (
+            "thu",
+            "<body>private-page</body>",
+            "jw_diag_no_container",
+            "",
+        ),
+        (
+            "thu",
+            "<table id='kbtable'><tr><td>private-page</td></tr></table>",
+            "jw_diag_header_no_node",
+            "",
+        ),
+        (
+            "thu",
+            "<table id='kbtable'><tr><td>第1节<img alt='private-page'></td></tr></table>",
+            "jw_diag_image_cells",
+            "",
+        ),
+        (
+            "thu",
+            "<body>本学期暂无课程 private-page</body>",
+            "jw_diag_empty_semester",
+            "",
+        ),
+        ("cf", r#"{"kbList":[]}"#, "jw_diag_wrong_protocol", ""),
+        ("thu", r#"{"kbList":[]}"#, "jw_diag_unknown_empty", "kbList"),
+    ];
+    for frame in [false, true] {
+        for locale in ["zh-CN", "en"] {
+            for (ty, html, key, features) in cases {
+                let mut host = LoginHost::new_without_window(school(ty), (|| 0) as fn() -> i64);
+                host.locale = locale.to_string();
+                let mut expected = resolve_string_locale(key, locale)
+                    .replacen("%1$s", "测试大学", 1)
+                    .replacen("%2$s", features, 1);
+                if !features.is_empty() {
+                    expected.push_str(&format!("（{features}）"));
+                }
+                deliver(&mut host, html, frame);
+                assert_eq!(
+                    host.take_retryable_error(),
+                    Some(expected.clone()),
+                    "frame={frame}, locale={locale}, category={key}"
+                );
+                assert!(!expected.contains("private-"));
+                assert_eq!(host.result(), &LoginHostResult::Pending);
+                assert!(!host.is_capturing());
+            }
+        }
+    }
+}
+
+#[test]
+fn empty_course_failures_append_campus_hint_before_qz_hint() {
+    let campus_hosts = [
+        "jwgl.lyu.edu.cn",
+        "jwxt.lyu.edu.cn",
+        "jwxt.neu.edu.cn",
+        "newxk.urp.seu.edu.cn",
+        "xsjw2018.jw.scut.edu.cn",
+        "jxglstu.hfut.edu.cn",
+        "zdbk.zju.edu.cn",
+        "jw.ustc.edu.cn",
+        "jwms.bit.edu.cn",
+        "jxzxehallapp.bit.edu.cn",
+        "csujwc.its.csu.edu.cn",
+        "jwxt.whut.edu.cn",
+        "jwxt.scnu.edu.cn",
+        "hdjw.hnu.edu.cn",
+        "jw.ruc.edu.cn",
+        "jw.dhu.edu.cn",
+        "jw.ahu.edu.cn",
+        "jwxt.cumtb.edu.cn",
+        "jwxt.ybu.edu.cn",
+        "jwgl.shzu.edu.cn",
+        "eams.uestc.edu.cn",
+        "eams.sufe.edu.cn",
+        "jwglnew.hunnu.edu.cn",
+        "aao-eas.nuaa.edu.cn",
+        "jwgl.gzhmu.edu.cn",
+        "scu.edu.cn",
+    ];
+    let html = "<table id='kbtable'><tr><td>第1节</td></tr></table>";
+    for frame in [false, true] {
+        for locale in ["zh-CN", "en"] {
+            let campus = resolve_string_locale("jw_diag_campus_vpn_hint", locale);
+            let qz = resolve_string_locale("jw_diag_qz_vpn_hint", locale);
+            for host_name in campus_hosts.into_iter().chain(["example.edu.cn"]) {
+                let mut config = school("qz");
+                config.url = format!("https://{host_name}/");
+                let mut host = LoginHost::new_without_window(config, (|| 0) as fn() -> i64);
+                host.locale = locale.to_string();
+                deliver(&mut host, html, frame);
+                let message = host.take_retryable_error().unwrap();
+                if host_name == "example.edu.cn" {
+                    assert!(message.ends_with(&format!("\n\n{qz}")));
+                    assert!(!message.contains(&campus));
+                } else {
+                    assert!(
+                        message.ends_with(&format!("\n\n{campus}")),
+                        "{host_name}: {message}"
+                    );
+                    assert!(!message.contains(&qz));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn script_unknown_failures_use_parse_empty_instead_of_private_bridge_hint() {
+    for locale in ["zh-CN", "en"] {
+        for raw in [
+            r#"{"ok":false,"captureId":"unknown","err":"private-account private-cookie private-body"}"#,
+            r#"{"ok":true,"captureId":"unknown","data":""}"#,
+            "invalid-json",
+        ] {
+            let mut host = LoginHost::new_without_window(school("thu"), || 0);
+            host.locale = locale.to_string();
+            host.session
+                .runtime_mut()
+                .evaluate_fetch_with_timeout("js", 5000, "unknown", false);
+            host.push_event_for_test(LoginShellEvent::WiseduResult(raw.to_string()));
+            host.pump();
+            assert_eq!(
+                host.take_retryable_error(),
+                Some(resolve_string_locale("jw_parse_empty", locale))
+            );
+            assert_eq!(host.result(), &LoginHostResult::Pending);
+        }
+    }
+}
+
+#[test]
 fn script_blank_response_is_retryable_before_capture_parsing() {
     use crate::render::strings::{current_ui_locale, set_ui_locale};
 
     // Android JwWebViewLoginScreen.kt:308-314：空白 data 上报 UNKNOWN/
-    // jw_fetch_failed_no_response，不调用 onHtmlCaptured。这里锁宿主桥的 hint；
-    // Activity:1267 对 UNKNOWN 的最终映射属于后续界面出口。
+    // jw_fetch_failed_no_response，不调用 onHtmlCaptured。Activity:1267
+    // 最终统一映射到 jw_parse_empty，桥内部 hint 不应直接显示。
     let original_locale = current_ui_locale();
     for (locale, expected) in [
-        ("zh-CN", "抓取失败：网页无响应（可能还在加载）"),
+        ("zh-CN", "解析结果为空，请确认已到达「个人课表」页（而非首页/登录页）"),
         (
             "en",
-            "Fetch failed: No response from page (may still be loading)",
+            "Parse result is empty. Please make sure you are on the My Schedule page (not home/login page)",
         ),
     ] {
         set_ui_locale(locale); // 线程局部，与现有语言测试一致，不影响并行测试。

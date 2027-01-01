@@ -53,7 +53,7 @@ use wry::{WebContext, WebView};
 use crate::host::jw_capture_dispatch;
 use crate::host::jw_fetch_runtime::JwFetchRuntime;
 use crate::host::jw_fetch_session::{JwFetchSession, JwFetchSessionAction};
-use crate::host::jw_frame_host::{FrameHostOutcome, JwFrameHost};
+use crate::host::jw_frame_host::{route_capture_result, FrameHostOutcome, JwFrameHost};
 use crate::host::jw_wisedu::WiseduCapture;
 use crate::jw_login::capture_bridge::{resolve_protocol_type, CaptureBridgeError, ParsedCapture};
 use crate::jw_login::capture_feedback::{parse_capture, CaptureDelivery};
@@ -1232,7 +1232,17 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 self.finalize_capture(capture, current_url);
             }
             JwFetchSessionAction::Error(err) => {
-                self.result = LoginHostResult::FetchError(err.hint.clone());
+                // 与 Frame 回调共用 Activity 的最终映射；UNKNOWN 不能透传脚本内部提示。
+                let message = match route_capture_result(
+                    err.result,
+                    self.session.runtime().school().ty.as_deref(),
+                    &self.capture_url(),
+                    &self.locale,
+                ) {
+                    FrameHostOutcome::Error { hint, .. } => hint,
+                    _ => resolve_string_locale("jw_parse_empty", &self.locale),
+                };
+                self.result = LoginHostResult::FetchError(message);
             }
         }
     }
@@ -3536,13 +3546,11 @@ mod tests {
 
     /// zf_new 三种脚本内失败(`NOT_ON_TIMETABLE`/`SESSION_EXPIRED`/
     /// `FORMAT_ERROR`)均走通用 `{ok:false,kind,err}` 信封, 桌面通用
-    /// `handle_wisedu_result` 的 `!ok` 分支只消费 `err`(`kind` 字段与
-    /// cf_new/其余脚本一致地不读, 仅脚本自带诊断用), 按
-    /// `jw_fetch_failed` 文案套用户可读错误文案落 `FetchError`, 与安卓
-    /// `JwWebViewLoginScreen.kt` 的处理(:404-410, 均停在原地给用户重试)
-    /// 一致, 不关闭登录窗口。
+    /// `handle_wisedu_result` 的 `!ok` 分支产生 UNKNOWN。宿主按安卓
+    /// `JwImportActivity.kt:1267` 的最终映射显示 jw_parse_empty，
+    /// 不把中间桥提示误当成 Activity 的最终错误。
     #[test]
-    fn zf_new_three_failure_kinds_report_fetch_error_from_script_message() {
+    fn zf_new_three_failure_kinds_use_activity_unknown_error_message() {
         for (kind, err_text) in [
             (
                 "NOT_ON_TIMETABLE",
@@ -3568,8 +3576,7 @@ mod tests {
             .to_string();
             host.push_event_for_test(LoginShellEvent::WiseduResult(envelope));
             host.pump();
-            let expected =
-                crate::render::strings::resolve_string("jw_fetch_failed").replace("%1$s", err_text);
+            let expected = resolve_string_locale("jw_parse_empty", "zh-CN");
             match host.into_result() {
                 LoginHostResult::FetchError(hint) => {
                     assert_eq!(hint, expected, "kind={kind}");
