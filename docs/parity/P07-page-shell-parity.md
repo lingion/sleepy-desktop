@@ -12,7 +12,7 @@
 - 桌面业务路径前缀为 `crates/sleepy-app/src/`。修改限于 `render/pages.rs`、`render/subpage_shell.rs`、`route_seam/schedule_page.rs`、`screens/schedule/float_drag.rs` 和 `route_seam/nav_shell.rs:175` 起的 `paint_pane` 过渡段。
 - 没改 `main.rs`、`render/mod.rs`、`nav.rs`、设置各页、`render/edit_paint.rs`、各弹窗，以及导航清栈与返回逻辑。没有修改基线图片。
 
-桌面行号以本报告所在提交的源码为准。以下未另写路径的回归均在 `crates/sleepy-app/tests/p07_page_shell.rs`。
+下文十五项保留初次交付 `bc6663e1` 的源码行号和状态。PR 184 合并移植分支后的当前证据见文末补充；补充覆盖同一事项的旧描述。以下未另写路径的回归均在 `crates/sleepy-app/tests/p07_page_shell.rs`。
 
 ## 逐项证据与结果
 
@@ -180,3 +180,80 @@
 其余缺口为 SemiBold 600、颜色反向速度完整保留、冻结 Material3 1.5.0-beta02 数值和 GPU callback 采样验证。当前 defaultEffects 为 damping 1/stiffness 1600，fastEffects 为 damping 1/stiffness 3800，fastSpatial 为 damping 0.6/stiffness 800；数值来自官方 AndroidX 当前源码，不作为冻结二进制已经核实的结论。
 
 后续独立修正提交：`1fe4ee6b`（切换器起始帧）、`2637a3bc`（按压起始帧）、`545fee0d`（翻周方向）、`39e7167f`（截图与预热契约）、`79045faa`（egui 0.38 标识接口）。
+
+## PR 184 合并与静态核对补充
+
+本轮从 `bc6663e1653ff0ea9ab062787737d2df09cdc1e6` 开始，在原分支和原工作树执行 `git fetch origin`，合入 `origin/feat/desktop-port` 的 `3121d311f15724d1eb17b7a420b3b9f10841fcda`。PR base 为 `feat/desktop-port`。合并提交 `ad8964fa` 保留双亲，没有变基或改写已有提交。
+
+### 冲突取舍与截图清单
+
+只有 `tests/golden/targets.rs` 发生文本冲突。合并结果保留双方分支的场景与预热行为：
+
+- `targets.rs:1416` 的选课弹窗采用移植分支的固定时间：0 秒测量，1 秒稳定，2 秒采集；两次预热的纹理增量都保留。
+- `targets.rs:1353` 起保留 P07 状态预热，1432 行起的切换器目标变化帧、1455 行起的页面过渡预热，以及按住和滚动事件都保留。
+- `targets.rs:1343` 的两个更新弹窗预热分支保留。`merge_frame_textures` 在 1533 行按编号保留每帧完整上传和局部更新的先后顺序。
+- 基线图片全部采用移植分支版本。没有生成、手工修改或替换基线图；当前 `tests/golden/baselines` 与上述移植提交完全相同。
+
+静态解析 JSON 和目标生成器，并用 `git ls-tree` 核对基线，得到：
+
+| 清单 | 数量 | ID 集合结果 |
+| --- | ---: | --- |
+| 移植分支截图目标 | 289 | 全部保留，全部已有基线 |
+| P07 新目标 | 179 | 与移植基线 ID 集合不相交，全部没有基线 |
+| 合并后目标 | 468 | 468 个唯一 ID，等于双方目标并集 |
+| 合并后基线 PNG | 289 | 与移植分支树一致 |
+
+`tests/golden/scenes.json:3` 声明上述清单数量，370 行保留 `p07_page_shell` 场景组。`golden_targets_contract.rs:120` 检查 P07 完整状态和主题集合及总数，177 行的 `merged_target_ids_preserve_port_baselines_and_p07_additions` 检查基线 ID 与 P07 ID 的不相交并集。原有截图目标和回调数量断言保留。
+
+### 子页标题栏档位
+
+独立提交 `6ec8fc3f` 删除隐式使用 Full 的 `show_subpage_header`。保留的 `render/subpage_shell.rs:779` 的 `show_subpage_header_material` 必须显式接收 `Option<PipelineTier>`，并在 789 行的滚动版本继续原样转发。
+
+- `route_seam/header_settings.rs:26` 和 `route_seam/custom_theme_editor.rs:89` 传入实际 `app.glass_tier`。字段名和类型已按 `main.rs:844` 核对，为 `Option<PipelineTier>`。
+- 同文件原 886 行附近的调用现为 `subpage_shell.rs:880`。其外层 `paint_subpage_shell` 在 873 行增加必传档位参数；唯一截图消费者 `tests/golden/targets.rs:2068` 也显式传入夹具档位。截图的 Full 是固定场景配置，生产消费者取应用状态。
+- `subpage_shell.rs:431` 的共享执行器构造保留调用者传入的 tier，绘制继续经 `SeatFrameExecutor::into_shape()`。
+- 新回归 `subpage_chrome_executor_keeps_explicit_fallback_tiers` 位于 `subpage_shell.rs:891`，分别断言 BlurVibrancy 与 TintOnly 的执行器档位等于请求值且不等于 Full，并检查 TintOnly 没有 GPU 回调。测试尚未运行，低档机器的实际绘制没有核实。
+
+已用仓库全量调用搜索确认，没有旧 `show_subpage_header(` 调用者；`paint_subpage_shell` 的定义和唯一消费者签名一致。
+
+### 本分支增量的静态核对
+
+以下第三方源码均来自本机指定 registry 的 0.38.0 版本，只读源码，没有执行编译、测试或渲染。
+
+| 检查项 | 当前代码和源码依据 | 结果或修正 |
+| --- | --- | --- |
+| 滚动状态可见性 | `egui/src/containers/scroll_area.rs:34` 的 offset 私有，121 行的 `clamped_offset()` 公开 | `bc7c144d` 改 `subpage_shell.rs:667`、675 和 `p07_page_shell.rs:214`，读有效范围内偏移，避免回弹被当成正文重叠 |
+| UI 作用域与变换 | `egui/src/ui.rs:376`、2443、3017；`egui/src/id.rs:91` | `scope_id`、`scope_builder`、`with_visual_transform`、`Id::unique` 的可见性和签名一致；本分支新增调用未使用弃用的 `Ui::id` 或 `Id::new` |
+| 绘图列表与快照 | `egui/src/context.rs:1328`、1334；`egui/src/layers.rs:121`、165、209；`epaint/src/lib.rs:128`、166 | `graphics`、`graphics_mut`、`next_idx`、`mutate_shape`、`all_entries` 和快照变换均为公开接口；使用的 ClippedShape 字段公开 |
+| 纹理引用寿命 | `epaint/src/texture_handle.rs:59`；`epaint/src/textures.rs:88`、107 | `retain` 后创建快照 TextureHandle，随快照销毁释放；现有图片寿命回归保留，未运行 |
+| 手势和帧接口 | `egui/src/context.rs:978`、1663；`egui/src/response.rs:471`、511、523、534、624、673 | `run_ui`、`read_response`、drag 系列和按住状态接口公开，签名及返回值与调用一致；关键接口附近没有弃用标记 |
+| 结构体构造 | `TextWrapping`、`Vertex`、`TSTransform`、`ThemeResolution`、`ConflictPaintConfig`、`FloatLift`、`ScheduleDateContext` 及新增页面状态 | 对照完整字段定义核对，未发现新增漏字段；RawInput、CourseFloatState 夹具用默认值补齐其余字段 |
+| 材质签名与消费处 | `SeatFrameExecutor::new`、`for_component`、`into_shape`；两个生产标题栏与截图外壳 | 参数顺序、Option 档位和返回类型已核对；档位修正见上一节 |
+| 稳定整周分派 | `route_seam/schedule_page.rs:434` | `6dd40840` 让稳定页恢复调用 `app.paint_full_week_page`，运动页仍按可见周绘制，避免原私有方法失去调用；没有修改 main.rs |
+| 可变绑定警告 | `p07_page_shell.rs:789` | `97b83077` 去掉没有可变捕获的帧闭包绑定上的 mut，保留事件和断言 |
+| 直接返回集合 | `p07_page_shell.rs:297`；`.github/workflows/ci.yml:117` | `e92b5c70` 在清理前移后直接返回颜色集合，避免多余绑定；CI 配置检查 all-targets 并拒绝警告，未在本机执行 clippy |
+| FullOutput 丢弃 | `epaint/src/textures.rs:329`、335 | `2438bf18` 将六个 P07 回归的清理前移到断言与解包前，其他新增帧输出也有显式清理 |
+| 截图契约丢弃纹理 | `golden_targets_contract.rs:106`、256、279 | `2f72e67d` 先取图集上传存在性，再清理纹理增量，最后断言；截图预热的增量仍合并后交给渲染器 |
+
+与上述修正对应、仍保留的回归包括：
+
+- `p07_nested_tab_week_content_keeps_native_click_and_wheel_routing`、`p07_subpage_topbar_stays_fixed_when_body_scrolls_and_reports_offset`。
+- `p07_glass_foreground_alpha_follows_lift_and_recovers_after_pointer_release`，继续使用真实按下、移动、抬起及固定时间。
+- `p07_pager_commits_models_only_at_rest_and_cancels_on_semester_switch`，以及 `row_scale_syncs_to_new_table_on_first_frame_full_view`。
+- `p07_transition_frames_include_the_warmup_font_atlas`、`p07_other_week_scene_has_no_active_grid_blur`、`lifted_float_card_targets_include_a_real_blur_callback` 和 `same_texture_keeps_warmup_before_frame_updates`。
+
+以上回归均未在本机运行，没有红绿执行证据。静态比对不能证明编译成功，也不能替代 CI 的 `-D warnings` 检查。
+
+### 实际验证与交接范围
+
+合并验证三项结果：
+
+1. `main.rs` 合并前 22144 行，移植分支相对已核对合并基点的净增量为 10 行，合并后 22154 行；当前文件与移植提交逐字节一致。
+2. `git diff --check origin/feat/desktop-port..HEAD`、`git diff --check bc6663e1..HEAD` 和 `git ls-files -u` 均无输出；修改文件没有遗留冲突标记。
+3. 逐文件扫描顶层 use 和函数名。P07 修改文件没有重复项；main.rs 的两个 `instance_backend` 分别由 `cfg(unix)`、`cfg(windows)` 控制，属于移植分支已有互斥定义。
+
+另已实际执行十个改动 Rust 文件的 `rustfmt --edition 2021 --check`，无格式差异；执行 `git diff --exit-code origin/feat/desktop-port -- crates/sleepy-app/src/main.rs tests/golden/baselines`，无差异。推送前扫描待推送提交的自动关闭关键词与协作者尾注，并核对本轮提交作者。没有执行 cargo build、check、clippy、test，也没有执行 golden 渲染或截图比较。
+
+本轮独立提交为 `ad8964fa`（合并和目标集合）、`6ec8fc3f`（实际档位）、`bc7c144d`（公开滚动接口）、`97b83077`（可变绑定）、`2438bf18`（FullOutput 清理）、`2f72e67d`（截图契约清理）、`6dd40840`（稳定整周分派）、`e92b5c70`（直接返回颜色集合）。报告另作独立文档提交。
+
+线上检查和 PR 审查结果未核查。179 个新目标仍没有基线图。本轮没有补接原报告中的 P00 主程序入口，也没有完成整页玻璃退场合成、第六语言、SemiBold 600 或冻结 Material3 依赖数值核验；这些原有缺口继续保留，不因本轮静态修正视为完成。

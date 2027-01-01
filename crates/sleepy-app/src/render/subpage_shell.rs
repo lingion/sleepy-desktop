@@ -775,7 +775,7 @@ const NAV_TITLE_GAP_DP: f32 = 16.0;
 /// - 标题: 单行、TitleLarge, onBackground(:65-69 maxLines=1 + Ellipsis);
 /// - 内容区: 左右 16 内边距(SettingsLayout.pageInset)。
 ///
-/// 本函数只做外壳的组件级绘制(不接页面), 供 golden 组件场景消费。
+/// 子页与 golden 共用此标题栏绘制；调用者必须传入实际材质档位。
 pub fn show_subpage_header_material(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
