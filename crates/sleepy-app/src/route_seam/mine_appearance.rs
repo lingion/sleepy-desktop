@@ -22,26 +22,32 @@ pub(crate) fn paint(
     let themes = CustomThemeStore::get_all(app.repo.prefs().store());
     let selected = app.repo.prefs().get_theme_key();
     let mut grid_action = None;
-    show_appearance_sections(ui, scheme, settings_style, |ui, key| {
-        if key == "appearance_section_theme" {
-            for (mode_key, label) in theme_mode_options() {
-                if ui
-                    .selectable_label(mode_key == current.as_str(), label)
-                    .clicked()
-                {
-                    picked = Some(mode_key);
+    sleepy_app::render::settings::with_settings_page_insets(
+        ui,
+        sleepy_app::render::settings::APPEARANCE_PAGE_MARGIN,
+        |ui| {
+            show_appearance_sections(ui, scheme, settings_style, |ui, key| {
+                if key == "appearance_section_theme" {
+                    for (mode_key, label) in theme_mode_options() {
+                        if ui
+                            .selectable_label(mode_key == current.as_str(), label)
+                            .clicked()
+                        {
+                            picked = Some(mode_key);
+                        }
+                    }
+                    grid_action = show_grid(
+                        ui,
+                        scheme,
+                        settings_style,
+                        &themes,
+                        &selected,
+                        scheme.background.r() < 128,
+                    );
                 }
-            }
-            grid_action = show_grid(
-                ui,
-                scheme,
-                settings_style,
-                &themes,
-                &selected,
-                scheme.background.r() < 128,
-            );
-        }
-    });
+            });
+        },
+    );
     if let Some(action) = grid_action {
         super::custom_theme_editor::dispatch_grid(app, action);
     }

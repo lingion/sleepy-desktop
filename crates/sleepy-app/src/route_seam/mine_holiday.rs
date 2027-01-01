@@ -248,6 +248,22 @@ pub(crate) fn paint(
     settings_style: SettingsStyle,
     initial_table_id: Option<i64>,
 ) {
+    sleepy_app::render::settings::with_settings_page_insets(
+        ui,
+        sleepy_app::render::settings::HOLIDAY_PAGE_MARGIN,
+        |ui| {
+            paint_content(app, ui, scheme, settings_style, initial_table_id);
+        },
+    );
+}
+
+fn paint_content(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    settings_style: SettingsStyle,
+    initial_table_id: Option<i64>,
+) {
     let locale = app.repo.prefs().get_language();
     let string = |key: &str| resolve_string_locale(key, &locale);
     let default_year = app.data_now().date().year();
@@ -330,23 +346,33 @@ pub(crate) fn paint(
         let workday_dates = compute_workday_dates(&merged.active);
         let transfers = app.pipeline.transfers().to_vec();
         let mut pick: Option<(String, chrono::NaiveDate, Option<chrono::NaiveDate>)> = None;
+        let dialog_theme = sleepy_app::render::dialog_shell::DialogTheme {
+            style: sleepy_app::host::prefs_bridge::to_shell_ui_style(
+                app.repo.prefs().get_ui_style(),
+            ),
+            dark: ui.ctx().global_style().visuals.dark_mode,
+            tier: app.glass_tier,
+        };
+        let dialog_ctx = ui.ctx().clone();
         for seg in &holiday_segments {
             let group_key = transfer_group_key(seg, &user_range_ids);
             let card = build_transfer_card(seg, &transfers);
             ui.add_space(CARD_GAP_DP);
-            paint_transfer_card(
-                ui,
-                scheme,
-                settings_style,
-                &string,
-                &mut expansion,
-                &group_key,
-                &card,
-                &workday_dates,
-                |source_date, target_date| {
-                    pick = Some((seg.id.clone(), source_date, target_date));
-                },
-            );
+            sleepy_app::render::dialog_shell::with_dialog_theme(&dialog_ctx, dialog_theme, || {
+                paint_transfer_card(
+                    ui,
+                    scheme,
+                    settings_style,
+                    &string,
+                    &mut expansion,
+                    &group_key,
+                    &card,
+                    &workday_dates,
+                    |source_date, target_date| {
+                        pick = Some((seg.id.clone(), source_date, target_date));
+                    },
+                );
+            });
         }
         if let (Some(table_id), Some((segment_id, source_date, target_date))) =
             (active_table_id, pick)

@@ -3,7 +3,10 @@
 //! (对位 `EditTableScreen.kt:360-366` `onOpenHoliday(table.id)`), 其余绘制体
 //! 仍零变化。
 use crate::{styled_label, ShellApp, Subpage};
+use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
+use sleepy_app::render::theme::EguiOsTheme;
 use sleepy_app::screens::manage::edit_table::SchedulePolicy;
+use sleepy_app::theme::mode::resolve_theme;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_app::theme::type_scale::{text_format, TypeToken};
 use sleepy_core::prefs::store::UiStyle;
@@ -86,19 +89,32 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
         app.edit_pending_new.is_some(),
     );
     let today = app.data_now().date();
-    let action = sleepy_app::render::manage::show_edit_table_form_with_editor(
-        ui,
-        scheme,
-        &mut app.edit_form,
-        policy,
-        delete_visible,
-        app.glass_available && app.repo.prefs().get_ui_style() == UiStyle::LiquidGlass,
-        app.edit_error.as_deref(),
-        &mut app.edit_editor_state,
-        &period_options,
-        app.edit_pending_bind,
-        today,
-    );
+    let glass = app.glass_available && app.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
+    let dialog_ctx = ui.ctx().clone();
+    let theme = DialogTheme {
+        style: if glass {
+            sleepy_app::shell::nav::UiStyle::LiquidGlass
+        } else {
+            sleepy_app::shell::nav::UiStyle::Classic
+        },
+        dark: resolve_theme(app.repo.prefs(), &EguiOsTheme(dialog_ctx.system_theme())),
+        tier: app.glass_tier,
+    };
+    let action = with_dialog_theme(&dialog_ctx, theme, || {
+        sleepy_app::render::manage::show_edit_table_form_with_editor(
+            ui,
+            scheme,
+            &mut app.edit_form,
+            policy,
+            delete_visible,
+            glass,
+            app.edit_error.as_deref(),
+            &mut app.edit_editor_state,
+            &period_options,
+            app.edit_pending_bind,
+            today,
+        )
+    });
     // P2-2: SmartPeriodEditor 拒收 Toast(SmartPeriodEditor.kt:93
     // updateConfig 拒收即 Toast, 编辑页当场可见)— 独立
     // edit_toast 槽, 本页短条上屏; 不借道 schedule_toast

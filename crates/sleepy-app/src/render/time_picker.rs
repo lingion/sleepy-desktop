@@ -23,7 +23,7 @@
 //! `onSurface`；中间冒号区 24dp 宽、`onSurface`。点时块/分块切换表盘编辑字段，
 //! 不改时间值。色块到表盘间距 36dp，表盘到动作行间距 24dp。
 
-use egui::{Color32, Pos2, Rect, Stroke};
+use egui::{Pos2, Rect, Stroke};
 
 use crate::render::strings::resolve_string;
 use crate::theme::palette::WakeUpColorScheme;
@@ -523,6 +523,28 @@ pub fn paint_dialog_actions(
     glass_host_present: bool,
 ) -> (bool, bool) {
     let glass = style == UiStyle::LiquidGlass && glass_host_present;
+    if glass {
+        let cancel = resolve_string("cancel");
+        let ok = resolve_string("ok");
+        let width = ui.available_width();
+        let choice = crate::render::dialog_actions::show_glass_dialog_actions(
+            ui,
+            scheme,
+            &crate::render::dialog_actions::DialogActionSpec {
+                dismiss: Some(&cancel),
+                third: None,
+                confirm: &ok,
+                destructive: false,
+                third_destructive: false,
+            },
+            width,
+            true,
+        );
+        return (
+            choice == Some(crate::render::dialog_actions::DialogActionChoice::Confirm),
+            choice == Some(crate::render::dialog_actions::DialogActionChoice::Dismiss),
+        );
+    }
     let ok = resolve_string("ok");
     let cancel = resolve_string("cancel");
     let mut confirmed = false;
@@ -531,13 +553,8 @@ pub fn paint_dialog_actions(
         ui.spacing_mut().item_spacing.x = 8.0;
         let total = ui.available_width();
         let cell = ((total - 8.0) / 2.0).max(0.0);
-        if glass {
-            cancelled = native_glass_action(ui, scheme, &cancel, cell);
-            confirmed = native_glass_action(ui, scheme, &ok, cell);
-        } else {
-            cancelled = block_button(ui, scheme, &cancel, cell, false);
-            confirmed = block_button(ui, scheme, &ok, cell, true);
-        }
+        cancelled = block_button(ui, scheme, &cancel, cell, false);
+        confirmed = block_button(ui, scheme, &ok, cell, true);
     });
     (confirmed, cancelled)
 }
@@ -568,33 +585,57 @@ pub(crate) fn block_button(
     response.clicked()
 }
 
-/// 玻璃态原生动作按钮（`GlassOverlayContent.kt:331-377`）：`primary` 12% 底、
-/// 内容色 `primary`、胶囊、17sp 居中、高 ≥48dp、水平内边距 12dp。
-pub(crate) fn native_glass_action(
-    ui: &mut egui::Ui,
+/// 字段弹窗的完整玻璃入口。表盘内容、动作与遮罩只各绘制一次。
+pub fn show_glass_time_picker(
+    ctx: &egui::Context,
     scheme: &WakeUpColorScheme,
-    text: &str,
-    width: f32,
-) -> bool {
-    let fill = tint_alpha(scheme.primary, 0.12);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 48.0), egui::Sense::click());
-    let radius = rect.height() / 2.0;
-    ui.painter().rect_filled(rect, radius, fill);
-    let mut format = text_format(TypeToken::LabelLarge);
-    format.font_id.size = 17.0;
-    format.line_height = Some(21.0);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_string(), format.font_id, scheme.primary);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, scheme.primary);
-    response.clicked()
-}
-
-/// 颜色带 alpha 覆盖。
-fn tint_alpha(color: Color32, alpha: f32) -> Color32 {
-    let a = (alpha * 255.0).round() as u8;
-    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
+    state: &mut TimePickerState,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+) -> TimePickerOutcome {
+    let (response, outcome) = crate::render::dialog_shell::themed_dialog(
+        ctx,
+        scheme,
+        theme,
+        id,
+        &resolve_string("select_time"),
+        |ui, _| {
+            paint_time_header(ui, scheme, state);
+            ui.add_space(36.0);
+            paint_dial(ui, scheme, state);
+            ui.add_space(24.0);
+            state.confirm_text()
+        },
+        |ui, width, text| {
+            let cancel = resolve_string("cancel");
+            let ok = resolve_string("ok");
+            match crate::render::dialog_actions::show_dialog_actions(
+                ui,
+                scheme,
+                &crate::render::dialog_actions::DialogActionSpec {
+                    dismiss: Some(&cancel),
+                    third: None,
+                    confirm: &ok,
+                    destructive: false,
+                    third_destructive: false,
+                },
+                width,
+            ) {
+                Some(crate::render::dialog_actions::DialogActionChoice::Confirm) => {
+                    TimePickerOutcome::Confirm(text)
+                }
+                Some(_) => TimePickerOutcome::Cancel,
+                None => TimePickerOutcome::None,
+            }
+        },
+    );
+    if outcome == TimePickerOutcome::None
+        && crate::render::dialog_shell::dismiss_requested(&response)
+    {
+        TimePickerOutcome::Cancel
+    } else {
+        outcome
+    }
 }
 
 /// 弹窗内容：表盘 + 动作行。返回三态：确认(写回字符串) / 取消 / 未关闭。
@@ -633,6 +674,7 @@ pub fn paint_time_dialog(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::Color32;
 
     #[test]
     fn parse_initial_falls_back_to_8_00() {

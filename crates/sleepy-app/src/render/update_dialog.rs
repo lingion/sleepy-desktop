@@ -31,6 +31,7 @@ use crate::theme::type_scale::{text_format, TypeToken};
 const DIALOG_MIN_WIDTH_DP: f32 = 280.0;
 const DIALOG_MAX_WIDTH_DP: f32 = 560.0;
 const DIALOG_PADDING_DP: f32 = 24.0;
+const WINDOW_EDGE_MARGIN_DP: f32 = 24.0;
 const BUTTON_GAP_DP: f32 = 8.0;
 const BUTTON_HEIGHT_DP: f32 = 40.0;
 const CHANGELOG_MAX_HEIGHT_DP: f32 = 320.0;
@@ -188,8 +189,9 @@ pub fn paint_update_dialog(
     let dialog_width = ctx
         .viewport_rect()
         .width()
-        .clamp(DIALOG_MIN_WIDTH_DP, DIALOG_MAX_WIDTH_DP);
-    let content_width = dialog_width - 2.0 * DIALOG_PADDING_DP;
+        .clamp(DIALOG_MIN_WIDTH_DP, DIALOG_MAX_WIDTH_DP)
+        .min((ctx.viewport_rect().width() - 2.0 * WINDOW_EDGE_MARGIN_DP).max(0.0));
+    let content_width = (dialog_width - 2.0 * DIALOG_PADDING_DP).max(0.0);
     let dialog_frame = egui::Frame::new()
         .fill(scheme.surface_container_high)
         .corner_radius(corner_radius(ShapeToken::ExtraLarge))
@@ -201,6 +203,60 @@ pub fn paint_update_dialog(
     } else {
         resolve_string("update_download")
     };
+    if let Some(theme) = crate::render::dialog_shell::current_dialog_theme(ctx)
+        .filter(|theme| theme.style == crate::shell::nav::UiStyle::LiquidGlass)
+    {
+        use crate::render::dialog_actions::{
+            show_dialog_actions, DialogActionChoice, DialogActionSpec,
+        };
+        let (response, action) = crate::render::dialog_shell::themed_dialog(
+            ctx,
+            scheme,
+            theme,
+            egui::Id::unique("about_update_dialog"),
+            &title,
+            |ui, _| {
+                if let Some(message) = &view.fail_message {
+                    crate::render::dialog_shell::glass_body_label(
+                        ui,
+                        &resolve_string("update_download_failed").replacen("%1$s", message, 1),
+                        scheme.error,
+                    );
+                    ui.add_space(8.0);
+                }
+                paint_changelog(
+                    ui,
+                    &view.changelog,
+                    scheme.on_surface_variant,
+                    scheme.primary,
+                );
+            },
+            |ui, width, ()| {
+                show_dialog_actions(
+                    ui,
+                    scheme,
+                    &DialogActionSpec {
+                        dismiss: Some(&resolve_string("update_cancel")),
+                        third: None,
+                        confirm: &primary_label,
+                        destructive: false,
+                        third_destructive: false,
+                    },
+                    width,
+                )
+            },
+        );
+        return match action {
+            Some(DialogActionChoice::Confirm) => UpdateDialogOutcome::Primary,
+            Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => {
+                UpdateDialogOutcome::Dismiss
+            }
+            None if crate::render::dialog_shell::dismiss_requested(&response) => {
+                UpdateDialogOutcome::Dismiss
+            }
+            None => UpdateDialogOutcome::None,
+        };
+    }
     let modal = egui::Modal::new(egui::Id::unique("about_update_dialog"))
         .frame(dialog_frame)
         .show(ctx, |ui| {
@@ -312,6 +368,79 @@ mod tests {
             changelog: String::new(),
             url: String::new(),
             is_check_failure: true,
+        }
+    }
+
+    #[test]
+    fn narrow_update_dialog_keeps_window_margins() {
+        for width in [280.0, 360.0, 480.0] {
+            let ctx = app_ctx();
+            for frame in 0..4 {
+                let mut input = screen_input(vec![]);
+                input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(width, 700.0)));
+                input.time = Some(f64::from(frame));
+                let mut output = ctx.run_ui(input, |ui| {
+                    paint_update_dialog(ui.ctx(), &light_scheme(), &update_available_state());
+                });
+                output.textures_delta.clear();
+                if frame == 3 {
+                    let rect =
+                        find_rect_by_fill(&output, light_scheme().surface_container_high).unwrap();
+                    assert!(rect.left() >= WINDOW_EDGE_MARGIN_DP - 0.5);
+                    assert!(rect.right() <= width - WINDOW_EDGE_MARGIN_DP + 0.5);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn failed_download_retains_supplied_version_in_title() {
+        let ctx = app_ctx();
+        let state = UpdateUiState::Failed {
+            message: resolve_string("error_unknown"),
+            version: "9.9.9".into(),
+            changelog: String::new(),
+            url: "https://example.invalid/release".into(),
+            is_check_failure: false,
+        };
+        let output = settled_output(&ctx, &light_scheme(), &state);
+        let title = resolve_string("update_found_title").replacen("%1$s", "9.9.9", 1);
+        assert!(output.shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == title)
+        ));
+        assert_eq!(
+            update_dialog_view(&state, false).retry_is_recheck,
+            Some(false)
+        );
+        assert!(update_dialog_view(&failed_state(), false)
+            .version
+            .is_empty());
+    }
+
+    #[test]
+    fn scoped_glass_update_uses_shared_pane() {
+        use crate::render::dialog_shell::{with_dialog_theme, DialogTheme};
+        let ctx = app_ctx();
+        for frame in 0..4 {
+            let mut input = screen_input(vec![]);
+            input.time = Some(f64::from(frame));
+            let mut output = ctx.run_ui(input, |ui| {
+                with_dialog_theme(
+                    ui.ctx(),
+                    DialogTheme {
+                        style: crate::shell::nav::UiStyle::LiquidGlass,
+                        dark: false,
+                        tier: None,
+                    },
+                    || {
+                        paint_update_dialog(ui.ctx(), &light_scheme(), &update_available_state());
+                    },
+                );
+            });
+            output.textures_delta.clear();
+            if frame == 3 {
+                assert!(output.shapes.iter().any(|entry| matches!(&entry.shape, egui::Shape::Rect(rect) if rect.corner_radius.nw == 34 && (rect.rect.width() - 320.0).abs() < 0.5)));
+            }
         }
     }
 
