@@ -744,6 +744,30 @@ pub enum TodayPaintAction {
     BackToToday,
 }
 
+fn today_header_title_galley(
+    ui: &egui::Ui,
+    title: &str,
+    right_text: Option<&str>,
+    color: Color32,
+) -> std::sync::Arc<egui::Galley> {
+    let right_w = right_text.map_or(0.0, |right| {
+        ui.painter()
+            .layout_job(egui::text::LayoutJob::single_section(
+                right.to_owned(),
+                text_format(TypeToken::LabelSmall),
+            ))
+            .size()
+            .x
+            + ui.spacing().item_spacing.x
+    });
+    let available_width = (ui.available_width() - 4.0 - right_w).max(40.0);
+    let mut format = text_format(TypeToken::BodyMedium);
+    format.color = color;
+    let mut job = egui::text::LayoutJob::single_section(title.to_owned(), format);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(available_width);
+    ui.painter().layout_job(job)
+}
+
 /// Today 族绘制(Today/TodaySmall/TodayWide 共用):
 /// 表头 → 固定窗行 → 胶囊/状态页脚。窗口切分与内容高走 geometry 单点。整幅底与表头、右槽、页脚文字取
 /// WidgetInk(小组件自身配色); scheme 只供窗行块内的块底与块内文字。
@@ -808,7 +832,13 @@ pub fn show_today_widget(
                 ui.add_space((content_top_dp(true) - 4.0).max(0.0));
             }
             ui.horizontal(|ui| {
-                styled_label(ui, &parts.title, TypeToken::BodyMedium, ink.on_surface);
+                let title = today_header_title_galley(
+                    ui,
+                    &parts.title,
+                    parts.right_text.as_deref(),
+                    ink.on_surface,
+                );
+                ui.add(egui::Label::new(title));
                 if let Some(right) = &parts.right_text {
                     let color = if parts.right_is_action {
                         ink.primary
@@ -2110,4 +2140,62 @@ pub fn show_week_grid_wide_widget(
         |size| crate::render::wide_shell::measured_font_metrics(&painter, size),
         empty_hint,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn today_header_title_ellipsizes_only_when_width_is_limited() {
+        let title = "本学期很长的课表名称与今日课程安排".repeat(3);
+        for (header_width, expected_elided) in [(160.0, true), (1200.0, false)] {
+            for right_text in [None, Some("返回今天")] {
+                let ctx = egui::Context::default();
+                crate::theme::fonts::install_fonts(&ctx);
+                let mut title_galley = None;
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(header_width, 100.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            let galley =
+                                today_header_title_galley(ui, &title, right_text, Color32::WHITE);
+                            title_galley = Some(galley.clone());
+                            ui.add(egui::Label::new(galley));
+                        });
+                    },
+                );
+                output.textures_delta.clear();
+                let galley = title_galley.expect("应排出今日标题");
+                assert_eq!(
+                    galley.elided, expected_elided,
+                    "标题只在宽度不足时省略: 宽度 {header_width}, 右侧文字 {right_text:?}"
+                );
+                assert!(
+                    galley.size().x <= galley.job.wrap.max_width,
+                    "标题宽度不能超过可用宽度: {} > {}",
+                    galley.size().x,
+                    galley.job.wrap.max_width
+                );
+                let painted = output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) if text.galley.job.text == title => {
+                            Some(&text.galley)
+                        }
+                        _ => None,
+                    })
+                    .expect("Label 应画出预排的标题 galley");
+                assert_eq!(painted.elided, expected_elided, "Label 应保留预排省略结果");
+                assert!(painted.size().x <= galley.job.wrap.max_width);
+            }
+        }
+    }
 }
