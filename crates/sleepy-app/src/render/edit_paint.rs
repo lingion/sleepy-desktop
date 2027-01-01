@@ -259,6 +259,44 @@ pub fn show_delete_table_confirm(
     scheme: &WakeUpColorScheme,
     message: &str,
 ) -> DeleteTableAnswer {
+    match show_page_confirm(
+        ui,
+        scheme,
+        egui::Id::unique("delete_table_confirm"),
+        &resolve_string("edit_table_delete_confirm"),
+        message,
+        &resolve_string("delete"),
+        true,
+    ) {
+        Some(true) => DeleteTableAnswer::Confirm,
+        Some(false) => DeleteTableAnswer::Cancel,
+        None => DeleteTableAnswer::None,
+    }
+}
+
+/// 换绑作息确认框(EditTableScreen.kt:587-631)。返回 Some(true) 为确认,
+/// Some(false) 为取消, None 为本帧没有操作。
+pub fn show_rebind_confirm(ui: &mut Ui, scheme: &WakeUpColorScheme) -> Option<bool> {
+    show_page_confirm(
+        ui,
+        scheme,
+        egui::Id::unique("period_rebind_dialog"),
+        &resolve_string("period_table_bind_preview_title"),
+        &resolve_string("period_table_bind_preview_body"),
+        &resolve_string("period_table_preview_confirm"),
+        false,
+    )
+}
+
+fn show_page_confirm(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    id: egui::Id,
+    title: &str,
+    message: &str,
+    confirm: &str,
+    destructive: bool,
+) -> Option<bool> {
     let theme = crate::render::dialog_shell::current_dialog_theme(ui.ctx()).unwrap_or(
         crate::render::dialog_shell::DialogTheme {
             style: crate::shell::nav::UiStyle::Classic,
@@ -270,8 +308,8 @@ pub fn show_delete_table_confirm(
         ui.ctx(),
         scheme,
         theme,
-        egui::Id::unique("delete_table_confirm"),
-        &resolve_string("edit_table_delete_confirm"),
+        id,
+        title,
         |ui, _| {
             crate::render::dialog_shell::dialog_body_label(
                 ui,
@@ -287,8 +325,8 @@ pub fn show_delete_table_confirm(
                 &DialogActionSpec {
                     dismiss: Some(&resolve_string("cancel")),
                     third: None,
-                    confirm: &resolve_string("delete"),
-                    destructive: true,
+                    confirm,
+                    destructive,
                     third_destructive: false,
                 },
                 width,
@@ -296,12 +334,10 @@ pub fn show_delete_table_confirm(
         },
     );
     match answer {
-        Some(DialogActionChoice::Confirm) => DeleteTableAnswer::Confirm,
-        Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => DeleteTableAnswer::Cancel,
-        None if crate::render::dialog_shell::dismiss_requested(&response) => {
-            DeleteTableAnswer::Cancel
-        }
-        None => DeleteTableAnswer::None,
+        Some(DialogActionChoice::Confirm) => Some(true),
+        Some(DialogActionChoice::Dismiss | DialogActionChoice::Third) => Some(false),
+        None if crate::render::dialog_shell::dismiss_requested(&response) => Some(false),
+        None => None,
     }
 }
 

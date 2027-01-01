@@ -4074,48 +4074,10 @@ impl ShellApp {
         if self.pending_rebind.is_none() {
             return;
         }
-        let mut confirm = false;
-        let mut dismiss = false;
-        egui::Area::new(egui::Id::unique("period_rebind_dialog"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(scheme.surface_container)
-                    .corner_radius(16.0)
-                    .inner_margin(egui::Margin::same(20))
-                    .show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 8.0;
-                            styled_label(
-                                ui,
-                                &resolve_string("period_table_bind_preview_title"),
-                                TypeToken::TitleMedium,
-                                scheme.on_surface,
-                            );
-                            styled_label(
-                                ui,
-                                &resolve_string("period_table_bind_preview_body"),
-                                TypeToken::BodyMedium,
-                                scheme.on_surface_variant,
-                            );
-                            ui.horizontal(|ui| {
-                                if ui.button(resolve_string("cancel")).clicked() {
-                                    dismiss = true;
-                                }
-                                if ui
-                                    .button(resolve_string("period_table_preview_confirm"))
-                                    .clicked()
-                                {
-                                    confirm = true;
-                                }
-                            });
-                        });
-                    });
-            });
-        if confirm {
-            self.confirm_rebind();
-        } else if dismiss {
-            self.pending_rebind = None;
+        match sleepy_app::render::edit_paint::show_rebind_confirm(ui, scheme) {
+            Some(true) => self.confirm_rebind(),
+            Some(false) => self.pending_rebind = None,
+            None => {}
         }
     }
 
@@ -10572,6 +10534,62 @@ mod host_data_wiring {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         panic!("about_update_rx 迟迟未落结果, 测试 fixture 未在预期时间内完成");
+    }
+
+    #[test]
+    fn about_update_dialog_uses_glass_panel_in_glass_style() {
+        fn callbacks(shape: &egui::Shape) -> usize {
+            match shape {
+                egui::Shape::Vec(children) => children.iter().map(callbacks).sum(),
+                egui::Shape::Callback(_) => 1,
+                _ => 0,
+            }
+        }
+        let mut app = wired_app();
+        app.repo.prefs_mut().set_ui_style(UiStyle::LiquidGlass);
+        app.glass_available = true;
+        app.glass_tier = Some(PipelineTier::Full);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let count = |app: &mut ShellApp| {
+            let mut total = 0;
+            for _ in 0..3 {
+                let scheme = sleepy_app::theme::palette::light_scheme();
+                let style = app.settings_style(UiStyle::LiquidGlass);
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(480.0, 900.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    app.paint_subpage(
+                        ui,
+                        Subpage::Mine(MineRoute::About),
+                        &scheme,
+                        style,
+                        sleepy_app::shell::nav::UiStyle::LiquidGlass,
+                        false,
+                    );
+                });
+                output.textures_delta.clear();
+                total = output.shapes.iter().map(|s| callbacks(&s.shape)).sum();
+            }
+            total
+        };
+        let idle = count(&mut app);
+        app.about_update_state = sleepy_app::screens::mine::about::UpdateUiState::UpdateAvailable {
+            version: "9.9.9".into(),
+            changelog: "说明".into(),
+            url: "https://example.invalid/app.apk".into(),
+        };
+        let open = count(&mut app);
+        assert!(
+            open > idle,
+            "玻璃风格下更新弹窗应画玻璃面板: {idle} -> {open}"
+        );
     }
 
     #[test]
