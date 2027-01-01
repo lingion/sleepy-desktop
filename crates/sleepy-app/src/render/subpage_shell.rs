@@ -248,6 +248,36 @@ pub struct PinnedSubpageResponse<R> {
     pub header_rect: egui::Rect,
 }
 
+pub fn course_editor_title_key(full_editor: bool, editing: bool) -> &'static str {
+    if !full_editor {
+        "occurrence_add_title"
+    } else if editing {
+        "edit_course"
+    } else {
+        "create_course"
+    }
+}
+
+pub fn show_course_editor_scaffold<R>(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    full_editor: bool,
+    editing: bool,
+    content: impl FnOnce(&mut egui::Ui) -> R,
+) -> PinnedSubpageResponse<R> {
+    show_pinned_subpage(
+        ui,
+        scheme,
+        style,
+        course_editor_title_key(full_editor, editing),
+        tier,
+        egui::Id::unique("course-editor-scaffold"),
+        content,
+    )
+}
+
 /// A fixed top bar consumes the actual body ScrollArea offset. P00 calls this
 /// around paint_subpage_body after moving the former inline header out of it.
 pub fn show_pinned_subpage<R>(
@@ -475,7 +505,21 @@ pub fn show_subpage_header_scrolled(
     let back_icon_dp = 24.0;
     let back_rect =
         egui::Rect::from_center_size(back_center, egui::vec2(back_icon_dp, back_icon_dp));
-    let back_tint = scheme.on_background;
+    let response = ui.interact(
+        egui::Rect::from_center_size(back_center, egui::Vec2::splat(chrome_dp)),
+        ui.make_persistent_id(("settings-subpage-back", title)),
+        egui::Sense::click(),
+    );
+    let back_tint = if style.is_glasmio() && tier.is_some() {
+        let seat = egui::Rect::from_center_size(back_center, egui::Vec2::splat(36.0));
+        paint_chrome_material(ui, seat, scheme, tier, [18.0; 4]);
+        crate::render::theme::with_alpha(
+            scheme.on_background,
+            glass_control_content_alpha(0.5, control_press_lift(ui, &response)),
+        )
+    } else {
+        scheme.on_background
+    };
     let back_icon: &'static crate::render::icons::Icon =
         if matches!(chrome, BackButtonChrome::GlasmioIsolated) {
             // GlasmioIsolatedIconButton(Rounded.ArrowBack)。
@@ -506,11 +550,6 @@ pub fn show_subpage_header_scrolled(
         egui::pos2(title_x, title_y),
         title_galley,
         scheme.on_background,
-    );
-    let response = ui.interact(
-        egui::Rect::from_center_size(back_center, egui::Vec2::splat(chrome_dp)),
-        ui.make_persistent_id(("settings-subpage-back", title)),
-        egui::Sense::click(),
     );
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))

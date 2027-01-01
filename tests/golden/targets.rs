@@ -1360,6 +1360,9 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | "p07_manage_held"
             | "p07_subpage_scrolled"
             | "p07_subpage_color_middle"
+            | "p07_course_new"
+            | "p07_course_edit"
+            | "p07_course_quick"
     ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
@@ -1513,6 +1516,24 @@ fn paint_shell_frame(
     nav_dock: bool,
     header_variant: &'static str,
 ) {
+    if matches!(
+        header_variant,
+        "p07_course_new" | "p07_course_edit" | "p07_course_quick"
+    ) {
+        let glass = ui_style == UiStyle::LiquidGlass;
+        sleepy_app::render::subpage_shell::show_course_editor_scaffold(
+            ui,
+            scheme,
+            sleepy_app::screens::mine::settings::layout::SettingsStyle::resolve(glass, glass),
+            glass.then_some(PipelineTier::Full),
+            header_variant != "p07_course_quick",
+            header_variant == "p07_course_edit",
+            |ui| {
+                ui.label(sleepy_app::render::strings::resolve_string("course_name"));
+            },
+        );
+        return;
+    }
     if matches!(
         header_variant,
         "p07_subpage_scrolled" | "p07_subpage_color_middle"

@@ -150,6 +150,51 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_course_editor_uses_shared_chrome_and_title_keys_for_every_mode_and_locale() {
+    use sleepy_app::render::strings::{resolve_string_locale, set_ui_locale};
+    use sleepy_app::render::subpage_shell::{course_editor_title_key, show_course_editor_scaffold};
+    use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+    for locale in ["zh-CN", "zh-TW", "en", "es", "ja"] {
+        set_ui_locale(locale);
+        for (full, editing, key) in [
+            (false, false, "occurrence_add_title"),
+            (true, false, "create_course"),
+            (true, true, "edit_course"),
+        ] {
+            assert_eq!(course_editor_title_key(full, editing), key);
+            assert_ne!(resolve_string_locale(key, locale), key);
+            for glass in [false, true] {
+                let ctx = Context::default();
+                install_fonts(&ctx);
+                let mut back = Rect::NOTHING;
+                let mut out = ctx.run_ui(RawInput::default(), |ui| {
+                    let response = show_course_editor_scaffold(
+                        ui,
+                        &light_scheme(),
+                        SettingsStyle::resolve(glass, glass),
+                        glass.then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+                        full,
+                        editing,
+                        |ui| {
+                            ui.label(resolve_string_locale("course_name", locale));
+                        },
+                    );
+                    back = response.back.rect;
+                });
+                assert_eq!(back.width(), if glass { 44.0 } else { 48.0 });
+                assert!(out
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Text(t)
+                    if t.galley.job.text == resolve_string_locale(key, locale))));
+                out.textures_delta.clear();
+            }
+        }
+    }
+    set_ui_locale("zh-CN");
+}
+
+#[test]
 fn p07_pinned_back_hit_target_survives_scroll_and_title_is_one_line() {
     use sleepy_app::render::subpage_shell::show_pinned_subpage;
     use sleepy_app::screens::mine::settings::layout::SettingsStyle;
