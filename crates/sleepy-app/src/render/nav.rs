@@ -371,7 +371,7 @@ pub fn show_bottom_nav(
                 // 绘制前录, 故贴在 match 分支里、nav_item 循环之前)。
                 if form == NavForm::GlassAttachedNavigationBar {
                     let density = ui.ctx().pixels_per_point();
-                    let dark = ui.ctx().global_style().visuals.dark_mode;
+                    let dark = ui.visuals().dark_mode;
                     let tier = style.tier.expect("glass_pipeline_available gate");
                     let backing = glass_attached_nav_backing(rect, dark, density, tier);
                     let scene = crate::glass_host::dock_frame::scene_capture_shapes(
@@ -588,7 +588,8 @@ fn show_glass_dock(
         stretch_y: None,
         glow: LiquidGlassGlow::NONE,
         scheme: style.scheme,
-        dark: ui.ctx().global_style().visuals.dark_mode,
+        // 主界面通过 Ui::set_style 注入主题，Context 的全局主题可能不同。
+        dark: ui.visuals().dark_mode,
         tier: style.tier.expect("glass_pipeline_available gate"),
     };
     let frame = assemble_dock_frame(&input);

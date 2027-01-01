@@ -525,7 +525,10 @@ mod lens_motion {
     use sleepy_app::glass_host::dock_frame::dock_lens_shadow;
     use sleepy_app::render::nav::motion::LensMotion;
     use sleepy_app::render::nav::{assemble_dock_frame, show_bottom_nav, DockFrameInput, NavStyle};
-    use sleepy_app::theme::{fonts::install_fonts, palette::light_scheme};
+    use sleepy_app::theme::{
+        fonts::install_fonts,
+        palette::{dark_scheme, light_scheme},
+    };
     use sleepy_glass::material::LiquidGlassGlow;
     use std::time::Duration;
 
@@ -605,18 +608,32 @@ mod lens_motion {
     }
 
     fn draw(ctx: &Context, frame: usize, events: Vec<Event>) -> egui::FullOutput {
+        draw_themed(ctx, frame, events, false, 1.0)
+    }
+
+    fn draw_themed(
+        ctx: &Context,
+        frame: usize,
+        events: Vec<Event>,
+        dark: bool,
+        opacity: f32,
+    ) -> egui::FullOutput {
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 800.0))),
             time: Some(frame as f64 * 0.05),
+            predicted_dt: 0.05,
             events,
             ..Default::default()
         };
         let style = NavStyle {
-            scheme: light_scheme(),
+            scheme: if dark { dark_scheme() } else { light_scheme() },
             tier: Some(PipelineTier::Full),
             locale: "zh",
         };
         let mut output = ctx.run_ui(input, |ui| {
+            // main.rs 通过 ui.set_style 注入主题，不能依赖 Context 的默认深色。
+            ui.visuals_mut().dark_mode = dark;
+            ui.set_opacity(opacity);
             show_bottom_nav(
                 ui,
                 Rect::from_min_size(egui::pos2(0.0, 500.0), egui::vec2(420.0, 74.0)),
@@ -629,6 +646,25 @@ mod lens_motion {
         });
         output.textures_delta.clear();
         output
+    }
+
+    fn dock_shadow(output: &egui::FullOutput) -> Option<&egui::epaint::RectShape> {
+        let mut shadows = output.shapes.windows(3).filter_map(|shapes| {
+            match (&shapes[0].shape, &shapes[1].shape, &shapes[2].shape) {
+                (Shape::Callback(platter), Shape::Rect(shadow), Shape::Callback(lens))
+                    if platter.rect == lens.rect && shadow.blur_width == 8.0 =>
+                {
+                    Some(shadow)
+                }
+                _ => None,
+            }
+        });
+        let shadow = shadows.next();
+        assert!(
+            shadows.next().is_none(),
+            "镜片两段 callback 之间只能有一份投影"
+        );
+        shadow
     }
 
     fn button(pressed: bool) -> Vec<Event> {
@@ -659,6 +695,7 @@ mod lens_motion {
         assert_eq!(shadow.fill, Color32::from_black_alpha(16));
         assert_eq!(shadow.blur_width, 8.0);
         assert!(matches!(end[2].shape, Shape::Callback(_)));
+        assert_eq!(dock_shadow(&middle), Some(shadow));
         let _ = draw(&ctx, 3, button(false));
         let mut final_frame = draw(&ctx, 4, vec![]);
         for frame in 5..200 {
@@ -682,11 +719,9 @@ mod lens_motion {
         ctx.all_styles_mut(|style| style.animation_time = 0.0);
         let _ = draw(&ctx, 0, vec![]);
         let pressed = draw(&ctx, 1, button(true));
-        assert!(pressed
-            .shapes
-            .iter()
-            .any(|s| matches!(&s.shape, Shape::Rect(r)
-            if r.blur_width == 8.0 && r.fill == Color32::from_black_alpha(45))));
+        let shadow = dock_shadow(&pressed).expect("按下帧缺少镜片独立阴影");
+        assert_eq!(shadow.blur_width, 8.0);
+        assert_eq!(shadow.fill, Color32::from_black_alpha(45));
         let _ = draw(&ctx, 2, button(false));
         let mut settled = draw(&ctx, 3, vec![]);
         for frame in 4..10 {
@@ -697,6 +732,32 @@ mod lens_motion {
             .iter()
             .any(|s| matches!(&s.shape, Shape::Rect(r) if r.blur_width == 8.0)));
         assert!(settled.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO);
+    }
+
+    #[test]
+    fn glass_dock_shadow_uses_local_theme_and_painter_opacity() {
+        for (dark, terminal_alpha, faded_alpha) in [(false, 45, 23), (true, 89, 45)] {
+            for (opacity, alpha) in [(1.0, terminal_alpha), (0.5, faded_alpha)] {
+                let ctx = Context::default();
+                install_fonts(&ctx);
+                ctx.set_theme(egui::Theme::from_dark_mode(!dark));
+                ctx.all_styles_mut(|style| style.animation_time = 0.0);
+                assert_ne!(ctx.global_style().visuals.dark_mode, dark);
+                let _ = draw_themed(&ctx, 0, vec![], dark, opacity);
+                let pressed = draw_themed(&ctx, 1, button(true), dark, opacity);
+                let shadow = dock_shadow(&pressed).expect("零时长按压必须绘制镜片投影");
+                assert_eq!(shadow.fill, Color32::from_black_alpha(alpha));
+                assert_eq!(shadow.blur_width, 8.0);
+                // 420dp 载体：span=412、pitch=101、lens=109；lift=1 后为 125×70。
+                // 左边为 4+4-12，顶部为 500+12+4-8，再加 8dp 阴影偏移。
+                assert_eq!(
+                    shadow.rect,
+                    Rect::from_min_max(egui::pos2(-4.0, 516.0), egui::pos2(121.0, 586.0))
+                );
+                let released = draw_themed(&ctx, 2, button(false), dark, opacity);
+                assert!(dock_shadow(&released).is_none());
+            }
+        }
     }
 }
 
