@@ -294,15 +294,13 @@ fn p07_subpage_snapshot_is_inert_and_rapid_pop_restores_opaque_target() {
         );
         out.textures_delta.clear();
         assert_eq!(calls, 1, "only the current page executes");
-        let fills: Vec<_> = out
-            .shapes
+        out.shapes
             .iter()
             .filter_map(|s| match &s.shape {
                 egui::Shape::Rect(r) if r.fill.r() > 0 || r.fill.g() > 0 => Some(r.fill),
                 _ => None,
             })
-            .collect();
-        fills
+            .collect::<Vec<_>>()
     };
     assert_eq!(render(0, 0.0), [egui::Color32::RED]);
     assert_eq!(render(1, 1.0), [egui::Color32::RED, egui::Color32::GREEN]);
