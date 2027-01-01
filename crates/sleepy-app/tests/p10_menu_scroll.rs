@@ -81,3 +81,68 @@ fn spring_exit_keeps_output_until_removal_and_reaches_idle_geometry() {
     assert!(motion.can_remove());
     assert_eq!(motion.alpha(), 0.0);
 }
+
+#[test]
+fn pressed_glass_row_keeps_08_capsule_until_release_and_closing_disables_input() {
+    let ctx = egui::Context::default();
+    let scheme = sleepy_app::theme::palette::light_scheme();
+    let options = vec![
+        ChoiceOption::new("one", "One"),
+        ChoiceOption::new("two", "Two"),
+    ];
+    let menu = Rect::from_min_size(egui::pos2(16.0, 16.0), egui::vec2(250.0, 150.0));
+    let mut first = Rect::NOTHING;
+    for phase in 0..5 {
+        let pos = if phase <= 1 {
+            first.center()
+        } else {
+            egui::pos2(menu.right() + 20.0, first.center().y)
+        };
+        let events = match phase {
+            1 => vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+            2 => vec![Event::PointerMoved(pos)],
+            3 => vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+            _ => vec![],
+        };
+        let output = ctx.run_ui(
+            RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let result = show_scrollable_menu(
+                    ui,
+                    &scheme,
+                    egui::Id::unique("pressed_menu"),
+                    menu,
+                    &options,
+                    "two",
+                    true,
+                    phase != 4,
+                );
+                first = result.rows[0];
+                assert!(result.picked.is_none());
+            },
+        );
+        let active = output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == sleepy_app::render::choice_menu::glass_hover_color(&scheme) && (r.rect.height()-42.0).abs()<0.1));
+        if phase == 1 || phase == 2 {
+            assert!(active);
+        }
+        if phase >= 3 {
+            assert!(!active);
+        }
+    }
+}

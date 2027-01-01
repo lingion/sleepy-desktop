@@ -2131,7 +2131,8 @@ pub fn show_scrollable_menu(
                                 row,
                                 option,
                                 option.id == selected_id,
-                                response.hovered(),
+                                enabled
+                                    && (response.hovered() || response.is_pointer_button_down_on()),
                             );
                         } else {
                             paint_material_item(
