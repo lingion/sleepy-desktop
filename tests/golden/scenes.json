@@ -368,7 +368,7 @@
       "kind": "schedule_header_variant",
       "layouts": ["single_pane", "dual_pane"],
       "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
-      "variants": ["p07_history_keep", "p07_week_start", "p07_week_middle", "p07_week_end", "p07_switch_middle", "p07_week_held", "p07_action_held", "p07_manage_held"],
+      "variants": ["p07_history_keep", "p07_week_start", "p07_week_middle", "p07_week_end", "p07_switch_middle", "p07_week_held", "p07_action_held", "p07_manage_held", "p07_subpage_scrolled"],
       "fixture": "golden"
     },
     {

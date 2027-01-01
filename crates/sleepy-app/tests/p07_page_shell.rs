@@ -150,6 +150,87 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_scroll_overlap_selects_real_container_roles_for_both_themes() {
+    use sleepy_app::render::subpage_shell::topbar_backing_target;
+    let scheme = light_scheme();
+    assert_eq!(
+        topbar_backing_target(&scheme, false, false, 0.0),
+        scheme.background
+    );
+    assert_eq!(
+        topbar_backing_target(&scheme, false, false, 1.0),
+        scheme.surface_container
+    );
+    assert_eq!(
+        topbar_backing_target(&scheme, true, false, 0.0),
+        egui::Color32::TRANSPARENT
+    );
+    assert_eq!(
+        topbar_backing_target(&scheme, true, false, 1.0),
+        sleepy_app::render::theme::with_alpha(scheme.surface_container, 0.65)
+    );
+    assert_eq!(
+        topbar_backing_target(&scheme, true, true, 1.0),
+        sleepy_app::render::theme::with_alpha(scheme.surface_container, 0.72)
+    );
+}
+
+#[test]
+fn p07_subpage_topbar_stays_fixed_when_body_scrolls_and_reports_offset() {
+    use sleepy_app::render::subpage_shell::show_pinned_subpage;
+    use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+    for glass in [false, true] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let frame = |time, events| {
+            let mut header = Rect::NOTHING;
+            let mut offset = 0.0;
+            let mut out = ctx.run_ui(
+                RawInput {
+                    time: Some(time),
+                    events,
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(412.0, 500.0))),
+                    ..Default::default()
+                },
+                |ui| {
+                    let response = show_pinned_subpage(
+                        ui,
+                        &light_scheme(),
+                        SettingsStyle::resolve(glass, glass),
+                        "create_course",
+                        glass.then_some(sleepy_glass::pipeline::decide::PipelineTier::TintOnly),
+                        egui::Id::unique("p07-pinned"),
+                        |ui| {
+                            ui.allocate_space(egui::vec2(100.0, 1600.0));
+                        },
+                    );
+                    header = response.header_rect;
+                    offset = response.scroll_offset;
+                },
+            );
+            out.textures_delta.clear();
+            (header, offset)
+        };
+        let (header, offset) = frame(0.0, vec![]);
+        assert_eq!(offset, 0.0);
+        frame(
+            0.01,
+            vec![
+                Event::PointerMoved(egui::pos2(200.0, 250.0)),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -180.0),
+                    modifiers: Default::default(),
+                },
+            ],
+        );
+        let (scrolled_header, scrolled) = frame(1.0, vec![]);
+        assert_eq!(scrolled_header, header);
+        assert!(scrolled > 0.01);
+    }
+}
+
+#[test]
 fn p07_whole_topbar_material_is_glass_only_and_precedes_foreground() {
     use sleepy_app::render::subpage_shell::show_subpage_header_material;
     use sleepy_app::screens::mine::settings::layout::SettingsStyle;

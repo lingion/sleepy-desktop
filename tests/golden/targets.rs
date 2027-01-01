@@ -1358,6 +1358,7 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | "p07_week_held"
             | "p07_action_held"
             | "p07_manage_held"
+            | "p07_subpage_scrolled"
     ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
@@ -1421,6 +1422,23 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             delta,
         ));
         final_input.time = Some(1.5);
+    }
+    if target.header_variant == "p07_subpage_scrolled" {
+        let mut scroll = make_input();
+        scroll.time = Some(0.01);
+        scroll.events = vec![
+            egui::Event::PointerMoved(egui::pos2(w * 0.5, 240.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -180.0),
+                modifiers: Default::default(),
+            },
+        ];
+        let delta = ctx.run_ui(scroll, paint).textures_delta;
+        warmup_textures_delta = Some(merge_frame_textures(
+            warmup_textures_delta.unwrap_or_default(),
+            delta,
+        ));
     }
     let output = ctx.run_ui(final_input, paint);
     let primitives = ctx.tessellate(output.shapes, 1.0);
@@ -1489,6 +1507,27 @@ fn paint_shell_frame(
     nav_dock: bool,
     header_variant: &'static str,
 ) {
+    if header_variant == "p07_subpage_scrolled" {
+        use sleepy_app::render::subpage_shell::show_pinned_subpage;
+        use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+        let glass = ui_style == UiStyle::LiquidGlass;
+        let id = egui::Id::unique("p07-subpage-scene");
+        show_pinned_subpage(
+            ui,
+            scheme,
+            SettingsStyle::resolve(glass, glass),
+            "create_course",
+            glass.then_some(PipelineTier::Full),
+            id,
+            |ui| {
+                for _ in 0..20 {
+                    ui.label(sleepy_app::render::strings::resolve_string("course_name"));
+                    ui.add_space(56.0);
+                }
+            },
+        );
+        return;
+    }
     let tab = if header_variant == "p07_manage_held" {
         GoldenTab::Manage
     } else {

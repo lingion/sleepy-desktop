@@ -126,6 +126,122 @@ pub fn paint_chrome_material(
     }
 }
 
+/// GlassTopAppBar.kt:69-93. Scroll overlap is a state input, not a theme change.
+pub fn topbar_backing_target(
+    scheme: &WakeUpColorScheme,
+    glass: bool,
+    dark: bool,
+    offset: f32,
+) -> egui::Color32 {
+    let overlapped = offset > 0.01;
+    if glass {
+        if overlapped {
+            crate::render::theme::with_alpha(
+                scheme.surface_container,
+                if dark { 0.72 } else { 0.65 },
+            )
+        } else {
+            egui::Color32::TRANSPARENT
+        }
+    } else if overlapped {
+        scheme.surface_container
+    } else {
+        scheme.background
+    }
+}
+
+pub fn paint_topbar_backing(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    scheme: &WakeUpColorScheme,
+    glass: bool,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    offset: f32,
+) {
+    if glass {
+        paint_chrome_material(ui, rect, scheme, tier, [0.0; 4]);
+    }
+    let color = topbar_backing_target(scheme, glass, ui.visuals().dark_mode, offset);
+    ui.painter().rect_filled(rect, 0.0, color);
+}
+
+pub struct PinnedSubpageResponse<R> {
+    pub back: egui::Response,
+    pub inner: R,
+    pub scroll_offset: f32,
+    pub header_rect: egui::Rect,
+}
+
+/// A fixed top bar consumes the actual body ScrollArea offset. P00 calls this
+/// around paint_subpage_body after moving the former inline header out of it.
+pub fn show_pinned_subpage<R>(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title_key: &str,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    id: egui::Id,
+    content: impl FnOnce(&mut egui::Ui) -> R,
+) -> PinnedSubpageResponse<R> {
+    let full = ui.available_rect_before_wrap();
+    let header_rect =
+        egui::Rect::from_min_size(full.min, egui::vec2(full.width(), TOP_APP_BAR_HEIGHT_DP));
+    let glass = style.is_glasmio() && tier.is_some();
+    let body_rect = if glass {
+        full
+    } else {
+        egui::Rect::from_min_max(egui::pos2(full.left(), header_rect.bottom()), full.max)
+    };
+    let body = ui
+        .scope_builder(
+            egui::UiBuilder::new()
+                .id_salt(id.with("body"))
+                .max_rect(body_rect),
+            |ui| {
+                ui.set_clip_rect(body_rect);
+                egui::ScrollArea::vertical().id_salt(id).show(ui, |ui| {
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(
+                            content_horizontal_inset_dp() as i8,
+                            0,
+                        ))
+                        .show(ui, |ui| {
+                            if glass {
+                                ui.add_space(TOP_APP_BAR_HEIGHT_DP);
+                            }
+                            content(ui)
+                        })
+                        .inner
+                })
+            },
+        )
+        .inner;
+    let back = ui
+        .scope_builder(
+            egui::UiBuilder::new()
+                .id_salt(id.with("header"))
+                .max_rect(header_rect),
+            |ui| {
+                ui.set_clip_rect(header_rect);
+                show_subpage_header_scrolled(
+                    ui,
+                    scheme,
+                    style,
+                    title_key,
+                    tier,
+                    body.state.offset.y,
+                )
+            },
+        )
+        .inner;
+    PinnedSubpageResponse {
+        back,
+        inner: body.inner,
+        scroll_offset: body.state.offset.y,
+        header_rect,
+    }
+}
+
 /// 返回键铬样式。Glasmio 走 GlasmioIsolatedIconButton(iOS 44pt 人体工学),
 /// 其余走 GlassIconButton(Material 48dp 触控靶)(SleepySubpageScaffold.kt:72-86)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,18 +365,31 @@ pub fn show_subpage_header_material(
     title: &str,
     tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
 ) -> egui::Response {
+    show_subpage_header_scrolled(ui, scheme, style, title, tier, 0.0)
+}
+
+pub fn show_subpage_header_scrolled(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    scroll_offset: f32,
+) -> egui::Response {
     let bar_h = TOP_APP_BAR_HEIGHT_DP;
     let (bar_rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), bar_h),
         egui::Sense::hover(),
     );
     // 顶部栏容器色 background(:95)。
-    if style.is_glasmio() && tier.is_some() {
-        paint_chrome_material(ui, bar_rect, scheme, tier, [0.0; 4]);
-    } else {
-        ui.painter()
-            .rect_filled(bar_rect, egui::CornerRadius::ZERO, scheme.background);
-    }
+    paint_topbar_backing(
+        ui,
+        bar_rect,
+        scheme,
+        style.is_glasmio() && tier.is_some(),
+        tier,
+        scroll_offset,
+    );
     let chrome = resolve_back_button_chrome(style);
     let chrome_dp = chrome.touch_target_dp();
     let back_center = egui::pos2(
