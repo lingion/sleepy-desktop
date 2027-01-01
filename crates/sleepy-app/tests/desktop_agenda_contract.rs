@@ -303,6 +303,43 @@ fn single_table_notification_shows_only_actionable_fields() {
     assert_eq!("08:00–09:00", r.items[0].time_text("Unknown"));
 }
 
+// Android b356e2349 DailyAgenda.kt:13-19 插值 java.time.LocalTime, 不是
+// 原始输入文本: 零秒省略, 非零秒保留, 小数秒按 3/6/9 位规范化。
+#[test]
+fn agenda_time_text_preserves_android_seconds_and_fraction_precision() {
+    for (start, end, expected) in [
+        ("08:00:00", "09:00:00", "08:00–09:00"),
+        ("08:00:30", "09:00:45", "08:00:30–09:00:45"),
+        ("08:00:00.1", "09:00:00.01", "08:00:00.100–09:00:00.010"),
+        ("08:00:30.000001", "09:00:00", "08:00:30.000001–09:00"),
+        ("08:00:00.000000001", "09:00:00", "08:00:00.000000001–09:00"),
+        ("08:00:00.000", "09:00:00.000", "08:00–09:00"),
+    ] {
+        let r = agenda(&[entry_with(1, 1, start, end, "A", "101")]);
+        assert_eq!(r.items[0].time_text("Unknown"), expected, "{start}–{end}");
+    }
+}
+
+#[test]
+fn notification_line_uses_android_local_time_including_seconds() {
+    for (start, expected) in [
+        ("08:00:00", "08:00 · Math · 101"),
+        ("08:00:30", "08:00:30 · Math · 101"),
+        ("08:00:00.1", "08:00:00.100 · Math · 101"),
+        ("08:00:30.000001", "08:00:30.000001 · Math · 101"),
+        ("08:00:00.000000001", "08:00:00.000000001 · Math · 101"),
+        ("08:00:00.000", "08:00 · Math · 101"),
+    ] {
+        let r = agenda(&[entry_with(1, 1, start, "09:00", "A", "101")]);
+        let labels = r.notification_sources("Unnamed");
+        assert_eq!(
+            r.items[0].notification_line("Unknown", "Unknown", &labels),
+            expected,
+            "{start}"
+        );
+    }
+}
+
 #[test]
 fn enabled_empty_table_keeps_attribution_but_does_not_inflate_contributing_count() {
     let r = agenda(&[entry(1), wrap(entry(2).table, vec![])]);

@@ -8,9 +8,14 @@ use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::time_table::parse_nodes;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn format_hm(time: NaiveTime) -> String {
+/// DailyAgenda.kt:13-19 插值 LocalTime: 整分省略秒, 其余保留秒与小数秒。
+fn format_local_time(time: NaiveTime) -> String {
     use chrono::Timelike;
-    format!("{:02}:{:02}", time.hour(), time.minute())
+    if time.second() == 0 && time.nanosecond() == 0 {
+        time.format("%H:%M").to_string()
+    } else {
+        time.to_string()
+    }
 }
 
 /// Kotlin Char.isWhitespace — core-5 收敛后表名 trim 消费 core 公共谓词单点
@@ -96,9 +101,9 @@ impl DailyAgendaItem {
         match self.first().start_time {
             Some(start) => format!(
                 "{}{}",
-                format_hm(start),
+                format_local_time(start),
                 self.end_time
-                    .map(|e| format!("–{}", format_hm(e)))
+                    .map(|e| format!("–{}", format_local_time(e)))
                     .unwrap_or_default()
             ),
             None => unknown_time.to_string(),
@@ -121,7 +126,7 @@ impl DailyAgendaItem {
         let start = self
             .first()
             .start_time
-            .map(format_hm)
+            .map(format_local_time)
             .unwrap_or_else(|| unknown_time.to_string());
         let room = if crate::theme::course_color::kotlin_is_blank(&self.first().course.room) {
             unknown_room.to_string()
