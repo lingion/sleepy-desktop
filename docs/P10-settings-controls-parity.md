@@ -130,6 +130,50 @@ G10-087 与 M-103 按同一个页面布局问题处理，其余条目各有独�
 
 尚未完成的完整对齐部分为 Glasmio Large 按钮精确高度及按压形变、菜单过渡全程光学采样、第六种独立界面语言、节假日整页截图入口。多指、RTL 与系统触觉也没有验证证据。
 
+## PR 182 的 egui 0.38.0 静态复核
+
+本轮先执行 `git fetch origin`，沿用 `feat/settings-controls-parity` 及原工作树。审查开始时 `origin/feat/desktop-port` 为 `21c64a6c3e55d292726dfc90ed8f3146126ede5b`，按其共同祖先 `fa1acb347a39f26ced97a96a2902b90a46ff5ad5` 到 HEAD 的全部三十五个差异文件复核，包含分支预置的 PR 175 材质入口。
+
+收尾时共享远端引用已经前进到 `3121d311f15724d1eb17b7a420b3b9f10841fcda`，出现 `fa1acb34` 和 PR 175 的 `f50477f1` 两个共同祖先。为保持审查范围可复现，使用显式的 `git diff fa1acb347a39f26ced97a96a2902b90a46ff5ad5 HEAD` 再核对三十五文件范围和差异格式。这也保留对 PR 175 依赖的复核。两端直接比较显示的对端新增导航、教务和通知等反向差异没有被当作本分支新增，也没有修改或合入；与这些新基线提交的整合仍未验证。
+
+### 本轮修正
+
+| 独立提交 | 位置 | 根因和修正 | 回归来源与未核实部分 |
+| --- | --- | --- | --- |
+| `d2e7d963` | `render/choice_menu.rs:2062,2220`；`tests/p10_segmented_ownership.rs:94` | `State.offset` 是私有字段。改为公开且未弃用的 `unclamped_offset().y`，包含回弹位移。分段回归也观察实际位移，避免钳制后的零掩盖父级捕获拖动。 | 既有 `long_menu_scrolls_to_last_option_and_clips_hit_testing` 和 `glass_segment_press_owns_vertical_drag_until_release_inside_scroll_area`；未执行。 |
+| `aac0a748` | `render/choice_menu.rs:2094`；`tests/p10_menu_scroll.rs:78` | `with_visual_transform` 只变换绘制。弹簧过冲时透明度已经为一，但缩放尚未归位，旧条件可能让行画面与命中错位。行选择恢复条件增加缩放归位检查。 | 新增 `animated_menu_does_not_pick_while_visual_scale_differs_from_hit_testing`，以真实按下、移动、抬起对照过冲和归位；未执行。此修正只限制行选择，没有额外关闭滚轮。 |
+| `c84aa9f8` | `tests/p10_menu_scroll.rs:23`；`tests/golden/targets.rs:1403` | `Event::MouseWheel` 的具名构造漏了 `phase` 和 `source`。两处统一补为 `TouchPhase::Move` 与 `MouseWheelSource::Wheel`，其余三个字段保留。 | 长菜单回归和 `P10MenuScrolled` 截图热身；未编译、未执行、未渲染。 |
+
+`ScrollableMenuOutput.scroll_offset` 的全部消费者已查阅：目前只有 `p10_menu_scroll.rs` 读取它。生产代码消费 `picked`，行矩形由 ScrollArea 内容布局产生，再直接传入 `ui.interact` 和绘制函数。egui 的 `scroll_area.rs:115-148` 区分合法范围内的 `clamped_offset()` 与包含回弹、对应实际绘制位置的 `unclamped_offset()`；同处的 `offset()` 已弃用，因此本轮没有使用它。
+
+### 注册表 API 与构造核对
+
+全部依赖声明对照本机 `rsproxy.cn-e3de039b2554c837` 中的 `egui-0.38.0`、`egui-wgpu-0.38.0`，以及其 `epaint`、`emath`、`ecolor` 0.38.0 源码。核对方法按实际接收类型区分同名方法，并查阅公开声明、参数及相邻弃用属性。没有新增 `eframe` 字段或函数调用。
+
+| 增量文件 | 核对内容与源码依据 |
+| --- | --- |
+| `render/settings.rs`、`choice_menu.rs`、`manage.rs`、`segmented.rs`、`value_slider.rs` | `Ui` 的布局、作用域、交互、透明度、裁剪、标签与输入方法；`UiBuilder` 和 `UiStack` 标签；`Context` 的临时状态、帧号与图层；`Response` 的点击、按住、焦点、改变及无障碍信息；`Painter` 的图形和文字入口。声明分别在 `ui.rs`、`ui_builder.rs`、`ui_stack.rs`、`context.rs`、`response.rs`、`painter.rs`、`util/id_type_map.rs`。`Ui` 可经 Deref 使用 `Context` 方法。 |
+| `glass_host/pipeline.rs`、`glass_host/seat_frame.rs` | `Callback::new_paint_callback` 的两个参数和返回值、`CallbackTrait::prepare` 与 `paint` 的完整签名，与 `egui-wgpu/src/renderer.rs:33-41,89-124` 相符；`PathStroke::new_uv` 的双参数闭包、`PathShape::convex_polygon`、圆角轮廓与 `Shape` 变体对照 `epaint`。 |
+| `main.rs`、五个 `route_seam/mine_*.rs`、`screens/mine/settings/display.rs` | 逐处对照新增调用。`main.rs` 仍限 `paint_display_row`；路由使用公开的 `Ui::scope_id`、`Context::cumulative_frame_nr` 及 IdTypeMap，参数类型和返回值相符。滑杆与模式写回、页面包装函数也与本仓声明核对。 |
+| 十一份 `p10_*.rs`、`tests/support/p10.rs`、`glass_host_contract.rs`、`golden_targets_contract.rs` | `RawInput` 的公开字段和默认补全，`PointerButton` 的四字段、`MouseWheel` 的五字段；`ScrollSource` 的 `drag` 字段和默认补全；`FullOutput`、形状、文本、网格、描边及回调矩形的公开字段。`unclamped_offset` 和滚轮构造已按上表修正。 |
+| `tests/golden/targets.rs` | 新增事件、`RawInput`、`Frame`、`Context::run_ui`、临时状态读写、控件调用及热身纹理移交。提醒页的现有快照构造与本仓结构声明逐字段核对。 |
+| `sleepy-glass/src/fallback.rs`、两份 `sleepy-glass/tests`、`glass_host/fallback.wgsl` | 无新增 egui、eframe、egui-wgpu 调用。`FallbackInput`、`FallbackUniform` 及梯度载荷与本仓声明对照；没有运行 WGSL 验证器或 GPU。 |
+| `tests/golden/scenes.json`、本报告 | 清单解析与分支差异核对；没有运行截图。 |
+
+具名构造另行核对：`Margin` 四个字段为 `i8`，`CornerRadiusF32` 四个字段为 `f32`；`GlassControl`、`PeriodTable` 和 `ScrollSource` 的其余字段由现有 Default 补全；`Gesture`、`SliderOutput`、`SliderSession`、`SettingsMaterialTier`、`ThemeResolution`、`FallbackInput`、`ReminderGatesSnapshot`、`DateRuleChoices`、`DailyReminderChoices`、`ReminderDayPreview`、`AboutUpdateUi` 的新增构造未发现缺项。`TextFormat.font_id/line_height/color`、`FontId.size`、`ClippedShape.shape/clip_rect`、`LayerId.order` 及回归读取的网格和文本字段均为公开字段。增量中的 `.size()` 接收者为 Rect 或 Galley，没有调用已弃用的纹理尺寸方法。
+
+滚动及输入的关键定义位置为 `egui/src/containers/scroll_area.rs:115-148,262-289,445,502,552,652,675,1063`、`egui/src/data/input/event.rs:106-118,171-199`、`raw_input.rs:18-104`。变换限制见 `egui/src/ui.rs:3011-3021`。修正后全仓 `state.offset` 扫描无命中；静态核对没有发现其他公开性、签名或弃用问题。该结论没有经过 Rust 类型检查，不能等同于编译成功。
+
+### 测试输出、首帧与数量
+
+P10 中产生 FullOutput 的无头回归统一使用 `tests/support/p10.rs:8-9`，在返回输出前先清空 `textures_delta`。P10 截图契约也在断言前清空纹理增量。`compose_target_frame` 的热身帧将纹理增量移给 `merge_frame_textures`，与正式帧一同返回给渲染器；没有将非空增量直接丢弃。此要求来自 `epaint/src/textures.rs:335-342` 的析构断言。
+
+本包没有新增 Area 构造。现有教务弹窗、关于页更新弹窗、作息弹窗和冲突选课弹窗的热身分支继续保留；Area 首帧不可见的源码依据为 `egui/src/containers/area.rs:432-437`。P10 按住及拖动场景先绘制测量帧再注入事件；长菜单滚轮后继续运行 ScrollArea 四十五帧再捕获。以上时序仅做源码核对，没有运行。
+
+按 `golden_targets()` 的展开规则只读计算清单：十四个 P10 组件乘四主题为五十六，全部启用组共三百四十五。`settings` 组按六路由乘三主题再加三个提醒页底部场景计为二十一。总量断言 `289 + 56` 与清单一致，无需修改。
+
+本轮实际执行 `cargo fmt --all`、`git diff --check`、`git diff --check origin/feat/desktop-port...HEAD`、`git diff --check fa1acb347a39f26ced97a96a2902b90a46ff5ad5 HEAD`，以及 Git/registry 源码读取和 Python JSON 静态计数。三点比较提示存在多个共同祖先，显式基线比较没有差异格式错误。没有本机编译、构建、测试或截图结果。真实手势仲裁、菜单弹簧收敛、纹理上传、WGSL 和 GPU 画面、跨平台警告与所有线上检查仍未核实；后续编译错误仍可能由 CI 揭示。没有修改 PNG 或截图基线。
+
 [a-mode]: https://github.com/lingion/sleepy/blob/b356e2349f2faa35fb760a9d76a66e573ba207dc/app/src/main/java/com/lingion/sleepy/ui/component/SettingsCards.kt#L318-L369
 [a-week]: https://github.com/lingion/sleepy/blob/b356e2349f2faa35fb760a9d76a66e573ba207dc/app/src/main/java/com/lingion/sleepy/ui/screen/mine/ScheduleDisplayGroups.kt#L248-L287
 [a-footer]: https://github.com/lingion/sleepy/blob/b356e2349f2faa35fb760a9d76a66e573ba207dc/app/src/main/java/com/lingion/sleepy/ui/component/SettingsLayout.kt#L289-L310
