@@ -1,5 +1,6 @@
 //! P06：备份恢复经系统选择器读入，主线程再显示合并或覆盖确认。
 use crate::ShellApp;
+use sleepy_app::desktop::file_picker::SaveFileRequest;
 use sleepy_app::render::settings::show_backup_page;
 use sleepy_app::screens::mine::backup_host::LocalBackupFiles;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
@@ -27,7 +28,16 @@ pub(crate) fn paint(
         app.backup_chain.webdav_busy(),
     );
     match clicked {
-        Some("backup_local_create") => app.on_backup_export_click(),
+        Some("backup_local_create") => {
+            if let Some((name, bytes)) = app.on_backup_export_click() {
+                let request = SaveFileRequest::backup(&name, &app.repo.prefs().get_language());
+                let started = files.lock().unwrap().start_export(ui.ctx(), request, bytes);
+                if !started {
+                    app.backup_chain.export_launcher_result(false, false);
+                    app.pending_export_filename = None;
+                }
+            }
+        }
         Some("backup_local_restore") => {
             files
                 .lock()
@@ -47,7 +57,7 @@ pub(crate) fn paint(
     app.drain_webdav_toasts();
 }
 
-/// P00: also call before subpage dispatch each frame, so Back cannot strand a job.
+/// P00: pump_frame calls this every frame, so leaving the backup page cannot strand a job.
 pub(crate) fn pump_file_operations(app: &mut ShellApp, ctx: &egui::Context) {
     let files = LocalBackupFiles::in_context(ctx);
     let mut files = files.lock().unwrap();
@@ -63,5 +73,13 @@ pub(crate) fn pump_file_operations(app: &mut ShellApp, ctx: &egui::Context) {
     }
     if files.is_busy() {
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+}
+
+pub(crate) fn pump_frame(app: &mut ShellApp, ctx: &egui::Context) {
+    pump_file_operations(app, ctx);
+    app.drain_backup_toasts();
+    if let Some(message) = app.backup_toast.take() {
+        app.import_notice_queue.push_back(message);
     }
 }

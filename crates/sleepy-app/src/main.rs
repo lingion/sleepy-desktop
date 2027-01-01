@@ -2071,8 +2071,8 @@ impl ShellApp {
 
     /// 义务 11: onMigrationExportClick(BackupScreen.kt:198-215)。
     /// 收集成功 → 文件名(yyyyMMdd-HHmmss, :201-202) + 等 launcher 回调;
-    /// CreateDocument 平台对话框归 CI, 本机保留请求与字节。
-    fn on_backup_export_click(&mut self) {
+    /// 保存窗口由 mine_backup 收到 Some 后打开, 此处只返回文件名与字节。
+    fn on_backup_export_click(&mut self) -> Option<(String, Vec<u8>)> {
         use chrono::{Datelike, Timelike};
         let now = self.data_now();
         let stamp = sleepy_app::screens::mine::backup_form::StampParts {
@@ -2096,11 +2096,10 @@ impl ShellApp {
             &self.repo,
             &self.prefs_files,
             now.and_utc().timestamp_millis(),
-        );
-        if bytes.is_some() {
-            self.pending_export_filename =
-                Some(sleepy_app::screens::mine::backup_form::local_export_filename(&stamp));
-        }
+        )?;
+        let name = sleepy_app::screens::mine::backup_form::local_export_filename(&stamp);
+        self.pending_export_filename = Some(name.clone());
+        Some((name, bytes))
     }
 
     /// 义务 11: 导入弹窗(BackupScreen.kt:465-513)。dismiss/Cancel 清
@@ -4616,6 +4615,7 @@ impl eframe::App for ShellApp {
                 sleepy_app::render::peek::paint_edge_peek(ui, container, &right, env.scale, scheme);
             }
         }
+        route_seam::mine_backup::pump_frame(self, ui.ctx());
         self.paint_import_message(ui, scheme);
         self.paint_about_toast(ui, scheme);
         // 帧末落盘(安卓 edit().apply() 对位): JsonFilePrefs 内部 dirty 哨兵
@@ -12851,9 +12851,25 @@ mod host_backup_wiring {
 
     #[test]
     fn backup_page_rows_click_routes_export_and_restore() {
+        use sleepy_app::desktop::file_picker::{BackupFilePicker, SaveFilePicker, SaveFileRequest};
+        use sleepy_app::screens::mine::backup_host::LocalBackupFiles;
+        use std::sync::Arc;
+        struct CancelledExportPicker;
+        impl SaveFilePicker for CancelledExportPicker {
+            fn save_file(&self, _: &SaveFileRequest) -> Option<std::path::PathBuf> {
+                None
+            }
+        }
+        impl BackupFilePicker for CancelledExportPicker {
+            fn open_backup(&self, _: &str, _: &str) -> Option<std::path::PathBuf> {
+                panic!("export must not open")
+            }
+        }
         let mut app = backup_app();
         let ctx = egui::Context::default();
         install_fonts(&ctx);
+        *LocalBackupFiles::in_context(&ctx).lock().unwrap() =
+            LocalBackupFiles::new(Arc::new(CancelledExportPicker));
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let base = egui::RawInput {
