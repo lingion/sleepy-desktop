@@ -239,7 +239,7 @@ pub fn paint_page_load_indicator(
         .ctx()
         .layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new("jw_page_load_indicator"),
+            egui::Id::unique("jw_page_load_indicator"),
         ))
         .with_clip_rect(rect);
     painter.rect_filled(rect, 0.0, scheme.primary.gamma_multiply(0.15));
@@ -250,8 +250,12 @@ pub fn paint_page_load_indicator(
     )
     .intersect(rect);
     painter.rect_filled(segment, 0.0, scheme.primary);
-    ui.interact(rect, egui::Id::new("jw_page_load_status"), Sense::hover())
-        .on_hover_text(resolve_string_locale("loading", locale));
+    ui.interact(
+        rect,
+        egui::Id::unique("jw_page_load_status"),
+        Sense::hover(),
+    )
+    .on_hover_text(resolve_string_locale("loading", locale));
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(16));
 }
