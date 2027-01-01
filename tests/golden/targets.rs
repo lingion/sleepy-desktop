@@ -134,6 +134,9 @@ pub enum ComponentFamily {
     JwGlassToolbarCollapsed,
     /// G06-11 批五: 教务登录页玻璃工具条, 展开端点(expandProgress=1)。
     JwGlassToolbarExpanded,
+    JwGlassToolbarProductionRest,
+    JwGlassToolbarProductionLifted,
+    JwGlassCaptureProduction,
     /// G06-11 批六: 教务登录页玻璃底部提示条与导入按钮
     /// (`paint_jw_glass_capture_bar`, 只画 Glasmio 分支)。经典主题下
     /// 安卓并不调用这个组件(`JwImportGlassCaptureBar`只在液态玻璃主题下
@@ -191,6 +194,9 @@ impl ComponentFamily {
             ComponentFamily::JwSgSelectionDialog => "sg_interaction_dialog_selection",
             ComponentFamily::JwGlassToolbarCollapsed => "jw_glass_toolbar_collapsed",
             ComponentFamily::JwGlassToolbarExpanded => "jw_glass_toolbar_expanded",
+            ComponentFamily::JwGlassToolbarProductionRest => "jw_glass_toolbar_production_rest",
+            ComponentFamily::JwGlassToolbarProductionLifted => "jw_glass_toolbar_production_lifted",
+            ComponentFamily::JwGlassCaptureProduction => "jw_glass_capture_production",
             ComponentFamily::JwGlassCaptureBar => "jw_glass_capture_bar",
             ComponentFamily::AboutUpdateDialogAvailable => "about_update_dialog_available",
             ComponentFamily::AboutUpdateDialogFailed => "about_update_dialog_failed",
@@ -1131,6 +1137,9 @@ fn component_family_from_id(id: &str) -> ComponentFamily {
         "sg_interaction_dialog_selection" => ComponentFamily::JwSgSelectionDialog,
         "jw_glass_toolbar_collapsed" => ComponentFamily::JwGlassToolbarCollapsed,
         "jw_glass_toolbar_expanded" => ComponentFamily::JwGlassToolbarExpanded,
+        "jw_glass_toolbar_production_rest" => ComponentFamily::JwGlassToolbarProductionRest,
+        "jw_glass_toolbar_production_lifted" => ComponentFamily::JwGlassToolbarProductionLifted,
+        "jw_glass_capture_production" => ComponentFamily::JwGlassCaptureProduction,
         "jw_glass_capture_bar" => ComponentFamily::JwGlassCaptureBar,
         "about_update_dialog_available" => ComponentFamily::AboutUpdateDialogAvailable,
         "about_update_dialog_failed" => ComponentFamily::AboutUpdateDialogFailed,
@@ -1435,11 +1444,48 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     };
     let mut final_input = make_input();
     let mut warmup_textures_delta = None;
+    if matches!(
+        target.component_family,
+        Some(
+            ComponentFamily::JwGlassToolbarProductionRest
+                | ComponentFamily::JwGlassToolbarProductionLifted
+                | ComponentFamily::JwGlassCaptureProduction
+        )
+    ) {
+        // 长按经过等待、触发和抬起积分；提示卡预热字体与模糊纹理。
+        // 首帧字体全量纹理与后续每帧增量依次合并。
+        let lifted =
+            target.component_family == Some(ComponentFamily::JwGlassToolbarProductionLifted);
+        let mut textures = egui::TexturesDelta::default();
+        for index in 0..18 {
+            let mut input = make_input();
+            input.time = Some(if index == 0 {
+                0.0
+            } else {
+                0.5 + (index - 1) as f64 / 60.0
+            });
+            if lifted && index == 0 {
+                let pos = egui::pos2(40.0, 32.0);
+                input.events = vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::default(),
+                    },
+                ];
+            }
+            textures = merge_frame_textures(textures, ctx.run_ui(input, paint).textures_delta);
+        }
+        warmup_textures_delta = Some(textures);
+        final_input.time = Some(0.8);
+    }
     // 教务提示条和弹窗先让 Area 记住尺寸，再跳过淡入动画。作息表页四个
     // 弹窗/面板场景(保存预览/删除确认/复制命名/分享面板)同样套了
     // `egui::Modal`, 第一帧只是量尺寸帧、不可见, 同一条热身处理
     // (C09g 第 8 步)。
-    if matches!(
+    else if matches!(
         target.component_family,
         Some(
             ComponentFamily::SchoolSelectCityList
@@ -2122,6 +2168,45 @@ fn paint_component_frame(
                     "某某大学",
                     glass,
                 );
+            }
+            ComponentFamily::JwGlassToolbarProductionRest | ComponentFamily::JwGlassToolbarProductionLifted => {
+                use sleepy_app::render::jw_login_glass_toolbar::{paint_jw_login_glass_toolbar_interactive, JwGlassChromeState, toolbar_height};
+                let state_id = ui.scope_id().with("jw_glass_production_fixture");
+                let mut chrome = ui.ctx().data_mut(|d| d.get_temp::<JwGlassChromeState>(state_id).unwrap_or_default());
+                chrome.viewport = area;
+                chrome.material = Some(sleepy_app::render::jw_glass_paint::JwGlassMaterial {
+                    theme: sleepy_app::theme::mode::ThemeResolution { scheme: *scheme, dark: ui.visuals().dark_mode,
+                        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass },
+                    tier: Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+                });
+                let mut draft = String::new();
+                let mut toolbar = sleepy_app::render::jw_login_toolbar::JwLoginToolbarState {
+                    school_name: "示例大学", current_url: "https://jw.example.edu.cn/portal", url_draft: &mut draft,
+                    editing_url: false, show_adapter: true, desktop_ua: false,
+                };
+                let rect = egui::Rect::from_min_size(area.min, egui::vec2(w, toolbar_height(0.0)));
+                let _ = paint_jw_login_glass_toolbar_interactive(ui, scheme, "zh-CN", rect, 0.0, true, &mut toolbar, &mut chrome);
+                ui.ctx().data_mut(|d| d.insert_temp(state_id, chrome));
+            }
+            ComponentFamily::JwGlassCaptureProduction => {
+                use sleepy_app::render::jw_login_glass_toolbar::JwGlassChromeState;
+                let state_id = ui.scope_id().with("jw_glass_capture_production_fixture");
+                let mut chrome = ui.ctx().data_mut(|data| data.get_temp::<JwGlassChromeState>(state_id).unwrap_or_default());
+                chrome.viewport = area;
+                chrome.material = Some(sleepy_app::render::jw_glass_paint::JwGlassMaterial {
+                    theme: sleepy_app::theme::mode::ThemeResolution {
+                        scheme: *scheme, dark: ui.visuals().dark_mode,
+                        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                    },
+                    tier: Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+                });
+                ui.scope_builder(egui::UiBuilder::new().max_rect(area)
+                    .layout(egui::Layout::bottom_up(egui::Align::Min)), |ui| {
+                    let _ = sleepy_app::render::jw_import_capture_bar::paint_jw_import_capture_bar_interactive(
+                        ui, scheme, "zh-CN", "jw_nav_hint", true, &mut chrome,
+                    );
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(state_id, chrome));
             }
             ComponentFamily::JwGlassCaptureBar => {
                 // 只画 Glasmio 分支(批六已删经典分支), 四主题同一调用,

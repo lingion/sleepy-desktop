@@ -416,6 +416,28 @@
       "fixture": "golden"
     },
     {
+      "id": "jw_glass_toolbar_production_scenes",
+      "batch": "P15-G06-11b",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["glass_light", "glass_dark"],
+      "components": ["jw_glass_toolbar_production_rest", "jw_glass_toolbar_production_lifted"],
+      "width": 600,
+      "height": 320,
+      "fixture": "golden"
+    },
+    {
+      "id": "jw_glass_capture_production_scenes",
+      "batch": "P15-G06-11e",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["glass_light", "glass_dark"],
+      "components": ["jw_glass_capture_production"],
+      "width": 600,
+      "height": 320,
+      "fixture": "golden"
+    },
+    {
       "id": "jw_glass_capture_bar_scenes",
       "batch": "G06-11",
       "enabled": true,

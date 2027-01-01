@@ -44,6 +44,119 @@ fn android_default_collapsed_is_true() {
 }
 
 #[test]
+fn release_outside_control_does_not_click_even_inside_touch_slop() {
+    let mut state = JwGlassInteractionState::new();
+    let controls = rects(
+        JwGlassControlId::Back,
+        GlassOffset::new(100.0, 100.0),
+        GlassSize::new(4, 4),
+    );
+    state.process_frame(&frame(
+        Some(GlassOffset::new(101.0, 101.0)),
+        true,
+        0,
+        controls.clone(),
+    ));
+    let outcome = state.process_frame(&frame(
+        Some(GlassOffset::new(108.0, 101.0)),
+        false,
+        100,
+        controls,
+    ));
+    assert_eq!(outcome.clicked, None);
+}
+
+#[test]
+fn pointer_cancel_ends_drag_without_click_or_restarting_same_press() {
+    let mut state = JwGlassInteractionState::new();
+    let id = JwGlassControlId::Back;
+    let controls = rects(id, GlassOffset::new(10.0, 10.0), GlassSize::new(40, 40));
+    for time in [0, 500] {
+        state.process_frame(&frame(
+            Some(GlassOffset::new(20.0, 20.0)),
+            true,
+            time,
+            controls.clone(),
+        ));
+    }
+    assert!(state.is_dragging(id));
+    assert_eq!(
+        state
+            .process_frame(&frame(None, true, 510, controls.clone()))
+            .clicked,
+        None
+    );
+    assert!(!state.is_dragging(id));
+    assert_eq!(
+        state
+            .process_frame(&frame(
+                Some(GlassOffset::new(20.0, 20.0)),
+                true,
+                1100,
+                controls.clone()
+            ))
+            .clicked,
+        None
+    );
+    assert!(!state.is_dragging(id));
+    assert_eq!(
+        state
+            .process_frame(&frame(
+                Some(GlassOffset::new(20.0, 20.0)),
+                false,
+                1120,
+                controls
+            ))
+            .clicked,
+        None
+    );
+}
+
+#[test]
+fn parked_control_hits_new_position_and_repeated_drag_uses_nominal_origin() {
+    let mut state = JwGlassInteractionState::new();
+    let id = JwGlassControlId::Back;
+    let controls = rects(id, GlassOffset::new(10.0, 10.0), GlassSize::new(40, 40));
+    state.drag_host.set_offset(id, GlassOffset::new(50.0, 0.0));
+    state.process_frame(&frame(
+        Some(GlassOffset::new(70.0, 20.0)),
+        true,
+        0,
+        controls.clone(),
+    ));
+    assert_eq!(
+        state
+            .process_frame(&frame(
+                Some(GlassOffset::new(70.0, 20.0)),
+                false,
+                100,
+                controls.clone()
+            ))
+            .clicked,
+        Some(id)
+    );
+    state.process_frame(&frame(
+        Some(GlassOffset::new(70.0, 20.0)),
+        true,
+        200,
+        controls.clone(),
+    ));
+    state.process_frame(&frame(
+        Some(GlassOffset::new(70.0, 20.0)),
+        true,
+        700,
+        controls.clone(),
+    ));
+    state.process_frame(&frame(
+        Some(GlassOffset::new(3000.0, 20.0)),
+        true,
+        720,
+        controls,
+    ));
+    assert_eq!(state.drag_host.offset_of(id).x, 350.0);
+}
+
+#[test]
 fn android_release_before_timeout_without_movement_is_a_click() {
     // :270-271 窗口内释放 → 点击,不触发拖拽,不移动。
     let mut state = JwGlassInteractionState::new();
