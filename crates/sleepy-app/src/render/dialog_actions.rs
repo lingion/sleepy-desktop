@@ -245,6 +245,7 @@ pub fn show_glass_dialog_actions(
                 },
             )
             .inner;
+        crate::render::dialog_shell::register_action_press(ui, &response);
         if response.clicked() {
             clicked = Some(choice);
         }

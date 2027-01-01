@@ -167,9 +167,83 @@ pub fn glass_actions_active(ui: &egui::Ui) -> bool {
         == Some(ui.layer_id())
 }
 
+fn press_id(layer: LayerId) -> Id {
+    layer.id.with("glass_alert_pressed")
+}
+
+/// 每个启用动作单独参与本帧汇总，拖出后松手也会结束按压。
+pub fn register_action_press(ui: &egui::Ui, response: &egui::Response) {
+    if ui.is_enabled() && response.is_pointer_button_down_on() {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(press_id(ui.layer_id()), true));
+    }
+}
+
+/// GlassOverlays.kt 的零延迟弹簧：dampingRatio=.565、stiffness=256。
+/// 使用解析解与绝对时间，帧率变化和中途反向均保持速度连续。
+#[derive(Debug, Clone, Copy)]
+pub struct PanePressMotion {
+    start: f64,
+    position: f32,
+    velocity: f32,
+    target: f32,
+}
+
+impl Default for PanePressMotion {
+    fn default() -> Self {
+        Self {
+            start: 0.0,
+            position: 1.0,
+            velocity: 0.0,
+            target: 1.0,
+        }
+    }
+}
+
+impl PanePressMotion {
+    fn sample(&self, now: f64) -> (f32, f32) {
+        let elapsed = (now - self.start).max(0.0) as f32;
+        let decay = 0.565 * 16.0;
+        let frequency = 16.0 * (1.0_f32 - 0.565_f32.powi(2)).sqrt();
+        let a = self.position - self.target;
+        let b = (self.velocity + decay * a) / frequency;
+        let (sin, cos) = (frequency * elapsed).sin_cos();
+        let envelope = (-decay * elapsed).exp();
+        let displacement = a * cos + b * sin;
+        (
+            self.target + envelope * displacement,
+            envelope * (-decay * displacement + frequency * (-a * sin + b * cos)),
+        )
+    }
+
+    pub fn advance(&mut self, now: f64, pressed: bool) -> f32 {
+        let target = if pressed { 1.0125 } else { 1.0 };
+        if self.target != target {
+            let (position, velocity) = self.sample(now);
+            *self = Self {
+                start: now,
+                position,
+                velocity,
+                target,
+            };
+        }
+        let (position, velocity) = self.sample(now);
+        if (position - self.target).abs() < 0.00001 && velocity.abs() < 0.00001 {
+            self.position = self.target;
+            self.velocity = 0.0;
+            self.start = now;
+            self.target
+        } else {
+            position
+        }
+    }
+}
+
 fn with_glass_actions<R>(ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let id = Id::unique("glass_alert_action_scope");
     let previous = ui.ctx().data_mut(|data| data.get_temp::<LayerId>(id));
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(press_id(ui.layer_id()), false));
     ui.ctx()
         .data_mut(|data| data.insert_temp(id, ui.layer_id()));
     let result = draw(ui);
@@ -502,6 +576,23 @@ fn glass_shell(
         })
         .response;
     store_chrome_height(ctx, dialog_id, panel_height, body_shown_height);
+    let now = ctx.input(|input| input.time);
+    let motion_id = panel_id.with("press_motion");
+    let mut motion = ctx
+        .data_mut(|data| data.get_temp::<PanePressMotion>(motion_id))
+        .unwrap_or_default();
+    let pressed = ctx
+        .data_mut(|data| data.get_temp::<bool>(press_id(panel_layer)))
+        .unwrap_or(false);
+    let scale = motion.advance(now, pressed);
+    ctx.data_mut(|data| data.insert_temp(motion_id, motion));
+    ctx.set_transform_layer(
+        panel_layer,
+        egui::emath::TSTransform::new(response.rect.center().to_vec2() * (1.0 - scale), scale),
+    );
+    if (scale - motion.target).abs() > 0.00001 || motion.sample(now).1.abs() > 0.00001 {
+        ctx.request_repaint();
+    }
     response
 }
 

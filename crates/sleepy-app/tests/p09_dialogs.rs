@@ -189,3 +189,71 @@ fn g099_painted_short_actions_are_equal_and_long_pair_wraps_together() {
         }
     }
 }
+
+#[test]
+fn g109_press_spring_has_fixed_start_middle_end_and_continuous_release() {
+    use sleepy_app::render::dialog_shell::PanePressMotion;
+    let mut motion = PanePressMotion::default();
+    assert_eq!(motion.advance(1.0, false), 1.0);
+    assert_eq!(motion.advance(2.0, true), 1.0);
+    let middle = motion.advance(2.12, true);
+    assert!(middle > 1.0 && middle < 1.014, "{middle}");
+    assert!((motion.advance(4.0, true) - 1.0125).abs() < 0.00001);
+    assert!((motion.advance(4.0, false) - 1.0125).abs() < 0.00001);
+    assert!(motion.advance(4.12, false) < 1.0125);
+    assert_eq!(motion.advance(6.0, false), 1.0);
+    let mut motion = PanePressMotion::default();
+    motion.advance(1.0, true);
+    let before = motion.advance(1.05, true);
+    assert_eq!(motion.advance(1.05, false), before);
+}
+
+#[test]
+fn g100_each_action_press_move_release_scales_the_whole_panel() {
+    use egui::{Event, Modifiers, PointerButton};
+    for label in ["Cancel", "Save"] {
+        let ctx = context();
+        let _ = paint(&ctx, input(0.0), UiStyle::LiquidGlass, "Save");
+        let _ = paint(&ctx, input(0.1), UiStyle::LiquidGlass, "Save");
+        let stable = paint(&ctx, input(0.2), UiStyle::LiquidGlass, "Save");
+        let pos = stable
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.job.text == label => {
+                    Some(text.pos + text.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let mut down = input(1.0);
+        down.events = vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ];
+        let _ = paint(&ctx, down, UiStyle::LiquidGlass, "Save");
+        let mut moved = input(1.12);
+        moved.events = vec![Event::PointerMoved(pos + egui::vec2(2.0, 0.0))];
+        let _ = paint(&ctx, moved, UiStyle::LiquidGlass, "Save");
+        let layer = egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("dialog_shell_panel").with("p09_actions"),
+        );
+        assert!(ctx.layer_transform_to_global(layer).unwrap().scaling > 1.0);
+        let mut up = input(1.3);
+        up.events = vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }];
+        let _ = paint(&ctx, up, UiStyle::LiquidGlass, "Save");
+        let _ = paint(&ctx, input(3.3), UiStyle::LiquidGlass, "Save");
+        assert!(ctx.layer_transform_to_global(layer).is_none());
+    }
+}
