@@ -8,6 +8,10 @@ use std::path::{Path, PathBuf};
 
 use crate::render::strings::resolve_string_locale;
 
+#[path = "file_picker/diagnostic_privacy.rs"]
+mod diagnostic_privacy;
+pub use diagnostic_privacy::diagnostic_entry_bytes;
+
 /// 选择窗口的可替换接口: 宿主在后台线程调用, 结果经 mpsc 回帧泵消费,
 /// 不得阻塞 UI 线程(基线无对位, 桌面独有的同步选择框折算)。
 pub trait ImportFilePicker: Send + Sync {
@@ -59,6 +63,127 @@ impl SaveFileRequest {
             extensions: vec!["sleepybackup".into(), "zip".into()],
         }
     }
+
+    pub fn diagnostic(file_name: &str, locale: &str) -> Self {
+        Self {
+            title: resolve_string_locale("desktop_save_to_file", locale),
+            file_name: file_name.to_owned(),
+            directory: dirs::download_dir(),
+            filter_name: resolve_string_locale("desktop_diagnostic_file_filter", locale),
+            extensions: vec!["zip".into()],
+        }
+    }
+}
+
+/// Android ACTION_SEND is replaced by showing the saved file on desktop.
+pub trait FileRevealer {
+    fn reveal_file(&self, path: &Path) -> io::Result<()>;
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemFileRevealer;
+
+impl FileRevealer for SystemFileRevealer {
+    fn reveal_file(&self, path: &Path) -> io::Result<()> {
+        #[cfg(target_os = "windows")]
+        {
+            let mut selected = std::ffi::OsString::from("/select,");
+            selected.push(path);
+            std::process::Command::new("explorer.exe")
+                .arg(selected)
+                .spawn()
+                .map(|_| ())
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg("-R")
+                .arg(path)
+                .spawn()
+                .map(|_| ())
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            // Desktop environments do not all implement FileManager1.ShowItems.
+            // Opening the containing folder works with the existing open backend.
+            let parent = path
+                .parent()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            open::that_detached(parent)
+        }
+    }
+}
+
+/// Call only after successful publication; a missing file never opens a manager.
+pub fn reveal_saved_file_with<R: FileRevealer + ?Sized>(
+    revealer: &R,
+    path: &Path,
+) -> io::Result<()> {
+    if !path.is_absolute() || !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "saved file is unavailable",
+        ));
+    }
+    revealer.reveal_file(path)
+}
+
+pub fn reveal_saved_file(path: &Path) -> io::Result<()> {
+    reveal_saved_file_with(&SystemFileRevealer, path)
+}
+
+pub fn reveal_failed_message(path: &Path, locale: &str) -> String {
+    resolve_string_locale("desktop_file_reveal_failed", locale).replacen(
+        "%1$s",
+        &path.display().to_string(),
+        1,
+    )
+}
+
+#[derive(Debug)]
+pub struct DiagnosticFileReceipt {
+    pub path: PathBuf,
+    /// 保存已成功；定位失败单独反馈，不能把文件保存改报为失败。
+    pub reveal_error: Option<io::Error>,
+}
+
+/// 在后台线程消费完成脱敏的 ZIP。首次发布不覆盖；重名改走原生保存对话框。
+/// 构建器必须先对每条 ZIP 内容调用 diagnostic_entry_bytes，再压缩封装。
+pub fn save_diagnostic_dump_with<P: SaveFilePicker + ?Sized, R: FileRevealer + ?Sized>(
+    base: &Path,
+    zip_name: &str,
+    bytes: &[u8],
+    locale: &str,
+    picker: &P,
+    revealer: &R,
+) -> io::Result<FileSelection<DiagnosticFileReceipt>> {
+    let name = Path::new(zip_name);
+    if !base.is_absolute()
+        || name.file_name() != Some(name.as_os_str())
+        || name.components().count() != 1
+    {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    let directory = base.join(crate::screens::import::diag_dump::RELATIVE_DIR);
+    fs::create_dir_all(&directory)?;
+    let path = directory.join(zip_name);
+    let path = match write_new_file(&path, bytes) {
+        Ok(()) => path,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            let mut request = SaveFileRequest::diagnostic(zip_name, locale);
+            request.directory = Some(directory);
+            match save_file_with_picker(picker, &request, bytes)? {
+                FileSelection::Cancelled => return Ok(FileSelection::Cancelled),
+                FileSelection::Selected(path) => path,
+            }
+        }
+        Err(error) => return Err(error),
+    };
+    let reveal_error = reveal_saved_file_with(revealer, &path).err();
+    Ok(FileSelection::Selected(DiagnosticFileReceipt {
+        path,
+        reveal_error,
+    }))
 }
 
 /// Implementations must return a save path only after native overwrite consent.

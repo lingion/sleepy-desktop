@@ -139,6 +139,40 @@ pub fn format_string_locale(key: &str, locale: &str, args: &[&str]) -> String {
 /// 解析顺序: 别名层 canonical → 对应 locale 表 → 表缺席回落中文单点(禁裸键上屏)。
 /// 未知键在任意 locale 原样返回(数据面课程名/表名不误伤)。
 pub fn resolve_string_locale(key: &str, locale: &str) -> String {
+    let file_text = match (key, ui_locale_tag(locale)) {
+        ("desktop_save_to_file", "en") => Some("Save to file"),
+        ("desktop_save_to_file", "es") => Some("Guardar en archivo"),
+        ("desktop_save_to_file", "ja") => Some("ファイルに保存"),
+        ("desktop_save_to_file", "zh-TW") => Some("儲存到檔案"),
+        ("desktop_save_to_file", _) => Some("保存到文件"),
+        ("desktop_diagnostic_file_filter", "en") => Some("Diagnostic package (ZIP)"),
+        ("desktop_diagnostic_file_filter", "es") => Some("Paquete de diagnóstico (ZIP)"),
+        ("desktop_diagnostic_file_filter", "ja") => Some("診断パッケージ（ZIP）"),
+        ("desktop_diagnostic_file_filter", "zh-TW") => Some("排查包（ZIP）"),
+        ("desktop_diagnostic_file_filter", _) => Some("排查包（ZIP）"),
+        ("desktop_file_reveal", "en") => Some("Show in file manager"),
+        ("desktop_file_reveal", "es") => Some("Mostrar en el gestor de archivos"),
+        ("desktop_file_reveal", "ja") => Some("ファイルマネージャーで表示"),
+        ("desktop_file_reveal", "zh-TW") => Some("在檔案管理員中顯示"),
+        ("desktop_file_reveal", _) => Some("在文件管理器中显示"),
+        ("desktop_file_reveal_failed", "en") => {
+            Some("The file was saved, but its folder could not be opened. Open: %1$s")
+        }
+        ("desktop_file_reveal_failed", "es") => {
+            Some("El archivo se guardó, pero no se pudo abrir su carpeta. Abre: %1$s")
+        }
+        ("desktop_file_reveal_failed", "ja") => {
+            Some("ファイルは保存されましたが、フォルダーを開けませんでした。保存先：%1$s")
+        }
+        ("desktop_file_reveal_failed", "zh-TW") => {
+            Some("檔案已儲存，但無法開啟所在資料夾。請開啟：%1$s")
+        }
+        ("desktop_file_reveal_failed", _) => Some("文件已保存，但无法打开所在文件夹。请打开：%1$s"),
+        _ => None,
+    };
+    if let Some(text) = file_text {
+        return text.to_owned();
+    }
     if key == "desktop_backup_file_filter" {
         return match ui_locale_tag(locale) {
             "en" => "Sleepy backup",

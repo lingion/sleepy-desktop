@@ -22,6 +22,24 @@ screens/mine/backup_host.rs 的 LocalBackupFiles 在后台线程执行对话框�
 
 保存接口与恢复入口已实现，创建备份的生产保存启动仍等待上述 main.rs 接线，不能将 M-099 报告为全部完成。桌面使用系统保存和打开对话框，对应安卓的文档提供器，这是平台差异。
 
+## G06-06f 排查包保存与文件定位
+
+安卓 ui/screen/imports/JwCaptureDump.kt 第 614 至 664 行保存 ZIP，第 667 至 676 行使用 ACTION_SEND 分享文件。ui/screen/imports/JwImportActivity.kt 第 407 至 411 行只在保存成功后启动分享；第 413 至 415 行显示失败。JwCaptureDump.kt 第 506 至 583 行提供 Cookie、JSON、表单和 URL 的部分脱敏。
+
+桌面 desktop/file_picker.rs 提供 save_diagnostic_dump_with。首次保存通过同目录临时文件发布新文件，重名则启动原生保存对话框。成功之后才调用 FileRevealer；定位失败仍返回已保存文件的 path，并通过 reveal_error 单独反馈。reveal_failed_message 包含用户可以实际打开的完整路径。Windows 使用 explorer.exe 的选择文件参数，macOS 使用 open -R，其他桌面通过现有 open 后端打开所在文件夹。Linux 的降级行为只打开目录，不保证选中文件。这些都属于替代安卓系统分享面板的平台差异，未实际启动三端文件管理器验证。
+
+desktop/file_picker/diagnostic_privacy.rs 的 diagnostic_entry_bytes 提供统一的 ZIP 内容脱敏边界。覆盖 Cookie 全文、认证头、Bearer、JSON 凭据键及 name/value 数组、URL 用户信息和编码查询参数、表单赋值、输入框值、script、textarea。畸形 JSON、非 UTF-8、过深嵌套和正则运行失败返回脱敏占位内容。普通课程文件不能调用此函数；原始 HTML 的脚本和输入值会被移除，是隐私要求下的内容差异。
+
+tests/desktop_diagnostic_files.rs 覆盖保存后定位、重复名称、取消、只替换所选文件、定位失败保留文件、保存失败不启动文件管理器、五语种，以及各文本入口中的密码、Cookie、令牌哨兵值。当前测试验证统一边界函数，并不证明现有生产构建器已经消费它。
+
+需要 P00 和诊断文件所有者完成以下接线。本包没有修改 main.rs 或 screens/import/diag_dump.rs。
+
+1. 在 diag_dump::ZipStream::put_entry 计算 CRC 和压缩之前执行 let safe = sleepy_app::desktop::file_picker::diagnostic_entry_bytes(name, data)，后续 CRC、压缩和长度都使用 safe。该函数在 sleepy-app 库内部调用时把前缀改为 crate。所有文本和下载条目都必须经过这一处。另需检查 write_frames 的动态文件名及 INDEX、collect-log 中的路径，避免 URL 凭据被转写进条目名称；本包内容函数不修改 ZIP 名称。
+2. 在 ShellApp::run_diag_assembly 原 save_dump_to 调用位置，完成统一脱敏后，把 base、zip_name、bytes、locale、RfdFilePicker 和 SystemFileRevealer 交给 save_diagnostic_dump_with。文件对话框和文件管理器调用应随保存作业放到后台线程，结果回公共 pump。
+3. FileSelection::Selected(receipt) 使用 desktop_export_saved_to 展示 receipt.path。receipt.reveal_error 存在时追加 reveal_failed_message(&receipt.path, &locale)。FileSelection::Cancelled 静默结束；io 错误才转为导出失败。不要把定位失败改报为文件保存失败。
+
+当前生产入口仍调用原 save_dump_to，且 build_zip 的 netlog、console、HTML 等路径尚未接统一边界。G06-06f 的文件服务和回归已交付，生产文件定位、覆盖保护及完整 ZIP 无凭据保证仍等待上述接线，不能报告为全部完成。
+
 ## 验证状态
 
 没有在本机编译或运行测试，没有生成或更新基线图。测试执行和三端原生对话框实机核对留给线上检查。verify 只记录实际执行的格式和源码检查。
