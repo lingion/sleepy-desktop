@@ -285,6 +285,35 @@
       "fixture": "golden"
     },
     {
+      "id": "p09_dialogs",
+      "batch": "P09",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": [
+        "p09_save", "p09_save_error", "p09_delete_course", "p09_candidate",
+        "p09_new_slot", "p09_edit_slot", "p09_date", "p09_time",
+        "p09_actions_pressed", "p09_actions_released", "p09_period_preview",
+        "p09_period_delete", "p09_period_copy", "p09_update_download_failed",
+        "p09_group_color", "p09_delete_table", "p09_duration", "p09_range_held"
+      ],
+      "width": 480,
+      "height": 900,
+      "fixture": "golden",
+      "note": "P09 production renderers; six warmup frames merge every texture delta before fixed-time press/release capture. No reference PNG changes. Download failure carries version 9.9.9."
+    },
+    {
+      "id": "p09_narrow_dialogs",
+      "batch": "P09",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": ["p09_actions_long", "p09_update_narrow"],
+      "width": 300,
+      "height": 640,
+      "fixture": "golden"
+    },
+    {
       "id": "about_update_dialog",
       "batch": "G10-004",
       "enabled": true,

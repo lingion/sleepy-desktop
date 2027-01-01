@@ -14,6 +14,10 @@
 use sleepy_app::render::golden_meta::{glass_border_rgb8, widget_pane_outline, PaneOutline};
 use sleepy_app::render::sdf_direction::border_growth_direction;
 
+#[path = "p09.rs"]
+mod p09;
+use p09::DialogScene;
+
 /// 固定种子 (全部目标同一份种子数据, 数据构造归渲染批消费)。
 pub const GOLDEN_SEED: u64 = 1_735_654_321;
 
@@ -96,6 +100,7 @@ impl ComponentForm {
 /// B03 组件场景组件族(可展开分组卡 / 子页通用外壳)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ComponentFamily {
+    P09(DialogScene),
     ExpandableCard,
     SubpageShell,
     WidgetEdit,
@@ -148,6 +153,7 @@ pub enum ComponentFamily {
 impl ComponentFamily {
     pub fn slug(self) -> &'static str {
         match self {
+            ComponentFamily::P09(scene) => scene.slug(),
             ComponentFamily::ExpandableCard => "expandable_card",
             ComponentFamily::SubpageShell => "subpage_shell",
             ComponentFamily::WidgetEdit => "widget_edit",
@@ -1024,6 +1030,9 @@ fn picker_component_from_id(id: &str) -> PickerComponent {
 
 /// scenes.json 组件 id → ComponentFamily。
 fn component_family_from_id(id: &str) -> ComponentFamily {
+    if let Some(scene) = DialogScene::from_slug(id) {
+        return ComponentFamily::P09(scene);
+    }
     match id {
         "expandable_card" => ComponentFamily::ExpandableCard,
         "subpage_shell" => ComponentFamily::SubpageShell,
@@ -1330,16 +1339,64 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     };
     let mut final_input = make_input();
     let mut warmup_textures_delta = None;
+    if let Some(ComponentFamily::P09(scene)) = target.component_family {
+        let mut textures = egui::TexturesDelta::default();
+        let mut stable = None;
+        // Size, title wrapping, scroll bounds and chrome feedback must settle.
+        // Preserve every atlas allocation and partial update in frame order.
+        for frame in 0..6 {
+            let mut input = make_input();
+            input.time = Some(f64::from(frame) * 0.1);
+            let mut output = ctx.run_ui(input, paint);
+            textures = merge_frame_textures(textures, std::mem::take(&mut output.textures_delta));
+            stable = Some(output);
+        }
+        if scene.has_pointer() {
+            let pos = p09::pointer_position(
+                stable.as_ref().unwrap(),
+                scene,
+                ui_style == UiStyle::LiquidGlass,
+            );
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            };
+            let mut down = make_input();
+            down.time = Some(1.0);
+            down.events = vec![egui::Event::PointerMoved(pos), button(true)];
+            textures = merge_frame_textures(textures, ctx.run_ui(down, paint).textures_delta);
+            if scene == DialogScene::ActionsReleased {
+                let mut held = make_input();
+                held.time = Some(1.2);
+                textures = merge_frame_textures(textures, ctx.run_ui(held, paint).textures_delta);
+                let mut up = make_input();
+                up.time = Some(1.3);
+                up.events = vec![button(false)];
+                textures = merge_frame_textures(textures, ctx.run_ui(up, paint).textures_delta);
+                final_input.time = Some(3.3);
+            } else {
+                final_input.time = Some(1.12);
+                final_input.events = vec![egui::Event::PointerMoved(pos + egui::vec2(2.0, 0.0))];
+            }
+        } else {
+            final_input.time = Some(1.0);
+        }
+        warmup_textures_delta = Some(textures);
+    }
     // 教务提示条和弹窗先让 Area 记住尺寸，再跳过淡入动画。作息表页四个
     // 弹窗/面板场景(保存预览/删除确认/复制命名/分享面板)同样套了
     // `egui::Modal`, 第一帧只是量尺寸帧、不可见, 同一条热身处理
     // (C09g 第 8 步)。
-    if matches!(
+    else if matches!(
         target.component_family,
         Some(ComponentFamily::JwImportCaptureBarCapturing)
             | Some(ComponentFamily::JwSgAlertDialog)
             | Some(ComponentFamily::JwSgPromptDialog)
             | Some(ComponentFamily::JwSgSelectionDialog)
+            | Some(ComponentFamily::AboutUpdateDialogAvailable)
+            | Some(ComponentFamily::AboutUpdateDialogFailed)
     ) || matches!(
         target.period_route,
         Some(PeriodPageRoute::SavePreview)
@@ -1360,11 +1417,13 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     {
         // 选课弹窗先让 Area 记量出稳定尺寸, 再出正式帧(不能拍到量尺寸帧,
         // 与上面教务提示条/弹窗同一闸, 多一帧让文字测量/行高收敛)。
-        // 纯内存录制: 字形纹理增量无需应用到任何 GPU 纹理, 首帧显式清空
-        // 防 Drop 哨兵(TexturesDelta 带 Drop 断言, 不可静默丢弃)。
-        let mut warm = ctx.run_ui(make_input(), paint).textures_delta;
-        warm.clear();
-        warmup_textures_delta = Some(ctx.run_ui(make_input(), paint).textures_delta);
+        // Both measurement passes may allocate atlas pages. Preserve them before
+        // the final frame's partial updates, just like the P09 overlays above.
+        let warm = ctx.run_ui(make_input(), paint).textures_delta;
+        warmup_textures_delta = Some(merge_frame_textures(
+            warm,
+            ctx.run_ui(make_input(), paint).textures_delta,
+        ));
     }
     let output = ctx.run_ui(final_input, paint);
     let primitives = ctx.tessellate(output.shapes, 1.0);
@@ -1414,6 +1473,32 @@ fn same_texture_keeps_warmup_before_frame_updates() {
     assert_eq!(updates[1].pos, Some([1, 0]));
     assert!(freed.contains(&TextureId::Managed(1)));
     assert!(freed.contains(&TextureId::Managed(2)));
+}
+
+#[test]
+fn p09_six_warmups_keep_atlas_allocation_and_every_partial_update() {
+    use egui::{epaint::ImageDelta, Color32, ColorImage, TextureId, TextureOptions};
+    let id = TextureId::Managed(0);
+    let mut merged = egui::TexturesDelta::default();
+    for index in 0..7 {
+        let mut frame = egui::TexturesDelta::default();
+        let image = ColorImage::filled(if index == 0 { [8, 1] } else { [1, 1] }, Color32::WHITE);
+        frame.push(
+            id,
+            if index == 0 {
+                ImageDelta::full(image, TextureOptions::LINEAR)
+            } else {
+                ImageDelta::partial([index, 0], image, TextureOptions::LINEAR)
+            },
+        );
+        merged = merge_frame_textures(merged, frame);
+    }
+    let updates = merged.set.remove(&id).unwrap();
+    assert_eq!(updates.len(), 7);
+    assert_eq!(updates[0].pos, None);
+    for (index, update) in updates.iter().enumerate().skip(1) {
+        assert_eq!(update.pos, Some([index, 0]));
+    }
 }
 
 /// 主壳静态首帧: decide_shell_frame 决策 → Rail/底栏 + 按 tab 的页面。
@@ -1741,6 +1826,7 @@ fn paint_component_frame(
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(area);
         match component {
+            ComponentFamily::P09(scene) => p09::paint(ui, scheme, ui_style, scene),
             ComponentFamily::ExpandableCard => {
                 // 夹具: 展开态, 标题「通用」(安卓 SettingsCard 的分组标题键)。
                 let mut state = sleepy_app::render::expandable_card::ExpandableCardState::new(true);
