@@ -1366,12 +1366,24 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | "p07_tab_start"
             | "p07_tab_middle"
             | "p07_tab_end"
+            | "p07_push_start"
+            | "p07_push_middle"
+            | "p07_push_end"
+            | "p07_pop_start"
+            | "p07_pop_middle"
+            | "p07_pop_end"
     ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
-        final_input.time = Some(if target.header_variant == "p07_tab_middle" {
+        final_input.time = Some(if target.header_variant == "p07_pop_start" {
+            3.0
+        } else if target.header_variant == "p07_pop_middle" {
+            3.04
+        } else if target.header_variant == "p07_pop_end" {
+            4.0
+        } else if matches!(target.header_variant, "p07_tab_middle" | "p07_push_middle") {
             1.04
-        } else if target.header_variant == "p07_tab_end" {
+        } else if matches!(target.header_variant, "p07_tab_end" | "p07_push_end") {
             2.0
         } else if target.header_variant == "p07_switch_middle" {
             0.04
@@ -1413,7 +1425,15 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     }
     if matches!(
         target.header_variant,
-        "p07_tab_start" | "p07_tab_middle" | "p07_tab_end"
+        "p07_tab_start"
+            | "p07_tab_middle"
+            | "p07_tab_end"
+            | "p07_push_start"
+            | "p07_push_middle"
+            | "p07_push_end"
+            | "p07_pop_start"
+            | "p07_pop_middle"
+            | "p07_pop_end"
     ) {
         // The old tab is laid out at rest before changing the target at t=1.
         // Keep every warm-up atlas delta, including the incoming title's glyphs.
@@ -1425,6 +1445,17 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
                 warmup_textures_delta.unwrap_or_default(),
                 delta,
             ));
+        }
+        if target.header_variant.starts_with("p07_pop_") {
+            for time in [2.0, 3.0] {
+                let mut input = make_input();
+                input.time = Some(time);
+                let delta = ctx.run_ui(input, paint).textures_delta;
+                warmup_textures_delta = Some(merge_frame_textures(
+                    warmup_textures_delta.unwrap_or_default(),
+                    delta,
+                ));
+            }
         }
     }
     if matches!(
@@ -1539,6 +1570,49 @@ fn paint_shell_frame(
     nav_dock: bool,
     header_variant: &'static str,
 ) {
+    if header_variant.starts_with("p07_push_") || header_variant.starts_with("p07_pop_") {
+        use sleepy_app::render::subpage_shell::{show_pinned_subpage, show_subpage_transition};
+        let time = ui.input(|i| i.time);
+        let target = if time < 1.0 || (header_variant.starts_with("p07_pop_") && time >= 3.0) {
+            0
+        } else {
+            1
+        };
+        let glass = ui_style == UiStyle::LiquidGlass;
+        show_subpage_transition(
+            ui,
+            egui::Id::unique("p07-route-scene"),
+            egui::Id::new(target),
+            scheme.background,
+            |ui| {
+                show_pinned_subpage(
+                    ui,
+                    scheme,
+                    sleepy_app::screens::mine::settings::layout::SettingsStyle::resolve(
+                        glass, glass,
+                    ),
+                    if target == 0 {
+                        "create_course"
+                    } else {
+                        "edit_course"
+                    },
+                    glass.then_some(PipelineTier::Full),
+                    egui::Id::new(("p07-route-body", target)),
+                    |ui| {
+                        for _ in 0..3 {
+                            ui.label(sleepy_app::render::strings::resolve_string("course_name"));
+                            ui.add_space(24.0);
+                            ui.label(sleepy_app::render::strings::resolve_string(
+                                "course_teacher",
+                            ));
+                            ui.add_space(24.0);
+                        }
+                    },
+                );
+            },
+        );
+        return;
+    }
     if matches!(
         header_variant,
         "p07_tab_start" | "p07_tab_middle" | "p07_tab_end"

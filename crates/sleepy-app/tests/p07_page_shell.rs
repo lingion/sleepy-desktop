@@ -150,6 +150,190 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_nested_tab_week_content_keeps_native_click_and_wheel_routing() {
+    use sleepy_app::render::subpage_shell::show_tab_content;
+    let ctx = Context::default();
+    let mut pager = WeekPager::new(3);
+    let mut render = |time, events| {
+        let mut button = Rect::NOTHING;
+        let mut clicked = false;
+        let mut offset = 0.0;
+        let mut out = ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 400.0))),
+                ..Default::default()
+            },
+            |ui| {
+                show_tab_content(
+                    ui,
+                    egui::Id::unique("p07-nested-tab"),
+                    egui::Id::new(0),
+                    egui::Color32::BLACK,
+                    |ui| {
+                        show_week_pager(ui, &mut pager, 20, true, |ui, _, _| {
+                            let scroll =
+                                egui::ScrollArea::vertical()
+                                    .max_height(240.0)
+                                    .show(ui, |ui| {
+                                        let response =
+                                            ui.button(sleepy_app::render::strings::resolve_string(
+                                                "course_name",
+                                            ));
+                                        button = response.rect;
+                                        clicked = response.clicked();
+                                        ui.add_space(1000.0);
+                                    });
+                            offset = scroll.state.offset.y;
+                        });
+                    },
+                );
+            },
+        );
+        out.textures_delta.clear();
+        (button, clicked, offset)
+    };
+    let pos = render(0.0, vec![]).0.center();
+    render(0.01, vec![Event::PointerMoved(pos), pointer(pos, true)]);
+    assert!(render(0.02, vec![pointer(pos, false)]).1);
+    render(
+        0.03,
+        vec![
+            Event::PointerMoved(egui::pos2(200.0, 150.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -100.0),
+                modifiers: Default::default(),
+            },
+        ],
+    );
+    assert!(render(0.5, vec![]).2 > 0.0);
+}
+
+#[test]
+fn p07_push_and_pop_use_symmetric_fixed_time_content_poses() {
+    use sleepy_app::render::subpage_shell::{page_enter_pose, page_exit_pose, PagePose};
+    for _direction in ["push", "pop"] {
+        let entry = page_enter_pose(0.0, false);
+        let exit = page_exit_pose(0.0, 1.0);
+        assert_eq!(
+            (entry.scale, entry.alpha, entry.translation_y),
+            (0.97, 1.0, 0.0)
+        );
+        assert_eq!((exit.scale, exit.alpha), (1.0, 1.0));
+        let middle_in = page_enter_pose(0.04, false);
+        let middle_out = page_exit_pose(0.04, 1.0);
+        assert!(middle_in.scale > entry.scale && middle_in.scale < 1.0);
+        assert!(middle_out.scale < exit.scale && middle_out.scale > 0.97);
+        assert!(middle_out.alpha > 0.0 && middle_out.alpha < 1.0);
+        assert_eq!(middle_in.alpha, 1.0);
+        assert_eq!(page_enter_pose(1.0, false), PagePose::REST);
+        let end = page_exit_pose(1.0, 1.0);
+        assert_eq!((end.scale, end.alpha, end.running), (0.97, 0.0, false));
+    }
+}
+
+#[test]
+fn p07_subpage_snapshot_is_inert_and_rapid_pop_restores_opaque_target() {
+    use sleepy_app::render::subpage_shell::show_subpage_transition;
+    let ctx = Context::default();
+    let render = |target, time| {
+        let mut calls = 0;
+        let mut out = ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                show_subpage_transition(
+                    ui,
+                    egui::Id::unique("p07-subpage-slot"),
+                    egui::Id::new(target),
+                    egui::Color32::BLACK,
+                    |ui| {
+                        calls += 1;
+                        ui.painter().rect_filled(
+                            ui.max_rect().shrink(24.0),
+                            0.0,
+                            if target == 0 {
+                                egui::Color32::RED
+                            } else {
+                                egui::Color32::GREEN
+                            },
+                        );
+                    },
+                );
+            },
+        );
+        assert_eq!(calls, 1, "only the current page executes");
+        let fills: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill.r() > 0 || r.fill.g() > 0 => Some(r.fill),
+                _ => None,
+            })
+            .collect();
+        out.textures_delta.clear();
+        fills
+    };
+    assert_eq!(render(0, 0.0), [egui::Color32::RED]);
+    assert_eq!(render(1, 1.0), [egui::Color32::RED, egui::Color32::GREEN]);
+    let middle = render(1, 1.04);
+    assert!(middle[0].a() > 0 && middle[0].a() < 255);
+    assert_eq!(middle[1], egui::Color32::GREEN);
+    assert_eq!(render(0, 1.05), [egui::Color32::GREEN, egui::Color32::RED]);
+    assert_eq!(render(0, 2.05), [egui::Color32::RED]);
+}
+
+#[test]
+fn p07_outgoing_snapshot_retains_image_until_exit_finishes() {
+    use sleepy_app::render::subpage_shell::show_subpage_transition;
+    let ctx = Context::default();
+    let texture = ctx.load_texture(
+        "p07-route-image",
+        egui::ColorImage::filled([2, 2], egui::Color32::WHITE),
+        Default::default(),
+    );
+    let image_id = texture.id();
+    let render = |target, time| {
+        let mut out = ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                show_subpage_transition(
+                    ui,
+                    egui::Id::unique("p07-image-slot"),
+                    egui::Id::new(target),
+                    egui::Color32::BLACK,
+                    |ui| {
+                        if target == 0 {
+                            ui.painter().image(
+                                image_id,
+                                ui.max_rect(),
+                                Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                                egui::Color32::WHITE,
+                            );
+                        }
+                    },
+                );
+            },
+        );
+        out.textures_delta.clear();
+    };
+    render(0, 0.0);
+    drop(texture);
+    assert!(ctx.tex_manager().read().meta(image_id).is_some());
+    render(1, 1.0);
+    assert!(ctx.tex_manager().read().meta(image_id).is_some());
+    render(1, 2.0);
+    assert!(ctx.tex_manager().read().meta(image_id).is_none());
+}
+
+#[test]
 fn p07_tab_entry_fixed_clock_starts_rises_and_settles_without_fading() {
     use sleepy_app::render::subpage_shell::{page_enter_pose, PagePose};
     let start = page_enter_pose(0.0, true);
@@ -191,20 +375,17 @@ fn tab_frame(
                     *selected = index;
                 }
             }
-            show_tab_content(
+            let response = show_tab_content(
                 ui,
                 egui::Id::unique("p07-tab-slot"),
                 egui::Id::new(*selected),
                 egui::Color32::BLACK,
                 |ui| {
                     calls += 1;
-                    scale = ui
-                        .ctx()
-                        .layer_transform_to_global(ui.layer_id())
-                        .map_or(1.0, |transform| transform.scaling);
                     ui.label(sleepy_app::render::strings::resolve_string("course_name"));
                 },
             );
+            scale = response.pose.scale;
         },
     );
     out.textures_delta.clear();

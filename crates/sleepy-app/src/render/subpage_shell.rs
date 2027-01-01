@@ -76,6 +76,212 @@ pub fn page_enter_pose(elapsed: f64, rise: bool) -> PagePose {
     }
 }
 
+/// SleepyMotion.kt:79-86. Push and pop use this same outgoing specification.
+pub fn page_exit_pose(elapsed: f64, from_scale: f32) -> PagePose {
+    let (progress, spatial_running) = fast_spatial_progress(elapsed);
+    let spring = sleepy_glass::physics::SpringDescription::with_damping_ratio(1.0, 3800.0, 1.0)
+        .expect("constant fast effects spring");
+    let fade = sleepy_glass::physics::SpringSimulation::new(spring, 1.0, 0.0, 0.0);
+    let elapsed = elapsed.max(0.0);
+    let effects_running = !fade.is_done(elapsed);
+    PagePose {
+        scale: from_scale + (0.97 - from_scale) * progress,
+        translation_y: 0.0,
+        alpha: if effects_running {
+            fade.x(elapsed) as f32
+        } else {
+            0.0
+        }
+        .clamp(0.0, 1.0),
+        running: spatial_running || effects_running,
+    }
+}
+
+#[derive(Clone)]
+struct PageSnapshot {
+    shapes: Vec<egui::epaint::ClippedShape>,
+    // A previous page may drop its image handle immediately after navigation.
+    // Retain managed textures until its outgoing snapshot has finished fading.
+    _textures: Vec<egui::TextureHandle>,
+}
+
+fn snapshot_page(
+    ctx: &egui::Context,
+    layer: egui::LayerId,
+    start: usize,
+    inverse: egui::emath::TSTransform,
+) -> PageSnapshot {
+    fn texture_ids(shape: &egui::Shape, ids: &mut Vec<egui::TextureId>) {
+        if let egui::Shape::Vec(shapes) = shape {
+            for shape in shapes {
+                texture_ids(shape, ids);
+            }
+        } else {
+            let id = shape.texture_id();
+            if matches!(id, egui::TextureId::Managed(_)) && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    let shapes: Vec<_> = ctx.graphics(|g| {
+        g.get(layer).map_or_else(Vec::new, |list| {
+            list.all_entries()
+                .skip(start)
+                .cloned()
+                .map(|mut entry| {
+                    entry.transform(inverse);
+                    entry
+                })
+                .collect()
+        })
+    });
+    let mut ids = Vec::new();
+    for entry in &shapes {
+        texture_ids(&entry.shape, &mut ids);
+    }
+    let manager = ctx.tex_manager();
+    let textures = ids
+        .into_iter()
+        .filter_map(|id| {
+            let mut lock = manager.write();
+            if lock.meta(id).is_some() {
+                lock.retain(id);
+                drop(lock);
+                Some(egui::TextureHandle::new(manager.clone(), id))
+            } else {
+                None
+            }
+        })
+        .collect();
+    PageSnapshot {
+        shapes,
+        _textures: textures,
+    }
+}
+
+#[derive(Clone)]
+struct SubpageEntryState {
+    target: egui::Id,
+    started_at: Option<f64>,
+    last_pose: PagePose,
+    last: Option<PageSnapshot>,
+    outgoing: Option<(PageSnapshot, f32)>,
+}
+
+pub struct PageContentResponse<R> {
+    pub inner: R,
+    pub response: egui::Response,
+    pub pose: PagePose,
+}
+
+/// Moving content cannot accept clicks at its old logical coordinates. Restore
+/// the painter alpha after disabling input so the entering page stays opaque.
+pub fn freeze_page_input(ui: &mut egui::Ui) {
+    let opacity = ui.painter().opacity();
+    ui.disable();
+    ui.set_opacity(opacity);
+}
+
+/// Wrap the complete main/subpage dispatch on every frame with one stable slot.
+/// A route instance key (including stack depth) changes on either push or pop.
+/// Only the incoming closure executes; outgoing pages are inert paint snapshots.
+/// A rapid new route discards the older outgoing snapshot and starts opaque.
+///
+/// egui cannot modulate custom GPU callback alpha. Ordinary text/meshes fade here;
+/// whole-page glass callback compositing still needs GPU verification/integration.
+pub fn show_subpage_transition<R>(
+    ui: &mut egui::Ui,
+    slot: egui::Id,
+    target: egui::Id,
+    background: egui::Color32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> PageContentResponse<R> {
+    let now = ui.input(|i| i.time);
+    let state_id = slot.with("subpage-entry");
+    let mut state = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<SubpageEntryState>(state_id))
+        .unwrap_or(SubpageEntryState {
+            target,
+            started_at: None,
+            last_pose: PagePose::REST,
+            last: None,
+            outgoing: None,
+        });
+    if target != state.target {
+        state.outgoing = state.last.take().map(|page| (page, state.last_pose.scale));
+        state.target = target;
+        state.started_at = Some(now);
+    }
+    if ui.style().animation_time == 0.0 {
+        state.started_at = None;
+        state.outgoing = None;
+    }
+    let rect = ui.max_rect();
+    ui.painter().rect_filled(rect, 0.0, background);
+    let elapsed = state.started_at.map_or(0.0, |at| now - at);
+    let incoming_pose = state
+        .started_at
+        .map_or(PagePose::REST, |_| page_enter_pose(elapsed, false));
+    let mut running = incoming_pose.running;
+    if let Some((page, from_scale)) = &state.outgoing {
+        let outgoing_pose = page_exit_pose(elapsed, *from_scale);
+        running |= outgoing_pose.running;
+        let mut painter = ui.painter().clone();
+        painter.set_opacity(outgoing_pose.alpha);
+        for entry in &page.shapes {
+            let mut entry = entry.clone();
+            entry.transform(outgoing_pose.transform(rect));
+            let index = painter
+                .with_clip_rect(entry.clip_rect)
+                .add(entry.shape.clone());
+            ui.ctx().graphics_mut(|g| {
+                g.entry(ui.layer_id()).mutate_shape(index, |shape| {
+                    shape.transform_after_tessellation = entry.transform_after_tessellation;
+                })
+            });
+        }
+    }
+    let start = ui
+        .ctx()
+        .graphics(|g| g.get(ui.layer_id()).map_or(0, |list| list.next_idx().0));
+    let response = ui.scope_builder(
+        egui::UiBuilder::new()
+            .id_salt((slot, target))
+            .max_rect(rect),
+        |ui| {
+            ui.with_visual_transform(incoming_pose.transform(rect), |ui| {
+                ui.set_clip_rect(incoming_pose.transform(rect).inverse().mul_rect(rect));
+                if incoming_pose.running {
+                    freeze_page_input(ui);
+                }
+                ui.painter().rect_filled(rect, 0.0, background);
+                add_contents(ui)
+            })
+            .inner
+        },
+    );
+    state.last = Some(snapshot_page(
+        ui.ctx(),
+        ui.layer_id(),
+        start,
+        incoming_pose.transform(rect).inverse(),
+    ));
+    state.last_pose = incoming_pose;
+    if running {
+        ui.ctx().request_repaint();
+    } else {
+        state.started_at = None;
+        state.outgoing = None;
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(state_id, state));
+    PageContentResponse {
+        inner: response.inner,
+        response: response.response,
+        pose: incoming_pose,
+    }
+}
+
 #[derive(Clone)]
 struct TabEntryState {
     selected: egui::Id,
@@ -90,7 +296,7 @@ pub fn show_tab_content<R>(
     selected: egui::Id,
     background: egui::Color32,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::InnerResponse<R> {
+) -> PageContentResponse<R> {
     let now = ui.input(|i| i.time);
     let state_id = slot.with("tab-entry");
     let mut state = ui
@@ -119,20 +325,27 @@ pub fn show_tab_content<R>(
     ui.ctx().data_mut(|d| d.insert_temp(state_id, state));
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0.0, background);
-    let layer = egui::LayerId::new(ui.layer_id().order, slot.with("tab-layer"));
-    ui.ctx().set_sublayer(ui.layer_id(), layer);
-    ui.ctx().set_transform_layer(layer, pose.transform(rect));
-    ui.scope_builder(
+    let response = ui.scope_builder(
         egui::UiBuilder::new()
             .id_salt((slot, selected))
-            .layer_id(layer)
             .max_rect(rect),
         |ui| {
-            ui.set_clip_rect(pose.transform(rect).inverse().mul_rect(rect));
-            ui.painter().rect_filled(rect, 0.0, background);
-            add_contents(ui)
+            ui.with_visual_transform(pose.transform(rect), |ui| {
+                ui.set_clip_rect(pose.transform(rect).inverse().mul_rect(rect));
+                if pose.running {
+                    freeze_page_input(ui);
+                }
+                ui.painter().rect_filled(rect, 0.0, background);
+                add_contents(ui)
+            })
+            .inner
         },
-    )
+    );
+    PageContentResponse {
+        inner: response.inner,
+        response: response.response,
+        pose,
+    }
 }
 
 #[derive(Clone)]

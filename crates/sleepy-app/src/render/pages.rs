@@ -3175,24 +3175,21 @@ pub fn show_week_pager(
     let last = (pager.position.ceil() as i32).clamp(1, max_week.max(1));
     for week in first..=last {
         let offset = egui::vec2((week as f32 - pager.position) * viewport.width(), 0.0);
-        let layer = egui::LayerId::new(
-            ui.layer_id().order,
-            ui.scope_id().with(("week-layer", week)),
-        );
-        ui.ctx()
-            .set_transform_layer(layer, egui::emath::TSTransform::from_translation(offset));
-        ui.ctx().set_sublayer(ui.layer_id(), layer);
         ui.scope_builder(
             egui::UiBuilder::new()
                 .id_salt(("week-page", week))
-                .layer_id(layer)
                 .max_rect(viewport),
             |ui| {
-                ui.set_clip_rect(viewport.translate(-offset));
-                if !interactive {
-                    ui.disable();
-                }
-                content(ui, week, interactive);
+                ui.with_visual_transform(
+                    egui::emath::TSTransform::from_translation(offset),
+                    |ui| {
+                        ui.set_clip_rect(viewport.translate(-offset));
+                        if !interactive {
+                            crate::render::subpage_shell::freeze_page_input(ui);
+                        }
+                        content(ui, week, interactive);
+                    },
+                );
             },
         );
     }
