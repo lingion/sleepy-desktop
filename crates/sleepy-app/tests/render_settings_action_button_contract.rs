@@ -7,6 +7,7 @@ use egui::epaint::ClippedShape;
 use egui::{pos2, vec2, Context, Event, PointerButton, RawInput, Rect, Shape};
 use sleepy_app::render::settings::show_widget_page;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+use sleepy_app::screens::mine::settings::widget::GlobalCardState;
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
 
@@ -31,6 +32,7 @@ fn frame(
 ) -> (Vec<ClippedShape>, Option<&'static str>) {
     let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(PANE_W, 900.0));
     let (mut colorless, mut separator, mut vert_punct) = (false, false, false);
+    let mut card_state = GlobalCardState::default();
     let mut clicked = None;
     let mut output = ctx.run_ui(pane_input(events), |ui| {
         ui.scope_builder(egui::UiBuilder::new().max_rect(pane), |ui| {
@@ -40,6 +42,7 @@ fn frame(
                 scheme,
                 CLASSIC,
                 items_non_empty,
+                &mut card_state,
                 &mut colorless,
                 &mut separator,
                 &mut vert_punct,

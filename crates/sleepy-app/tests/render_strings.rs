@@ -6,6 +6,9 @@
 
 use sleepy_app::render::strings::resolve_string;
 
+#[path = "support/widget_gallery.rs"]
+mod widget_gallery_fixture;
+
 #[test]
 fn settings_family_resolves_verbatim_zh() {
     assert_eq!(resolve_string("settings_language"), "语言 / Language");
@@ -191,7 +194,8 @@ fn gallery_titles_consume_locked_single_points_semantics() {
             !expanded.contains("（多尺寸）"),
             "展开组头无后缀(基线 :431-433): {expanded}"
         );
-        let collapsed = collapsed_display_name(group, &full);
+        let suffix_format = resolve_string("widget_multi_size_suffix");
+        let collapsed = collapsed_display_name(group, &full, &suffix_format);
         assert!(!collapsed.contains('_'), "折叠卡不得裸键上屏: {collapsed}");
         assert!(!collapsed.contains(" · "), "折叠卡应取基名: {collapsed}");
         if group.is_multi_size {
@@ -204,6 +208,37 @@ fn gallery_titles_consume_locked_single_points_semantics() {
             assert_eq!(collapsed, expanded, "单尺寸折叠卡无后缀");
         }
     }
+}
+
+#[test]
+fn collapsed_display_name_follows_suffix_format_argument() {
+    // collapsed_display_name 不再写死中文括号, 后缀文案完全来自调用方传入的
+    // 格式串(widget_multi_size_suffix, %1$s 占位基名); 换一种语言的格式串
+    // 就应该换一种语言的后缀, 不随本函数本身变化。
+    use sleepy_app::screens::widgets::gallery::collapsed_display_name;
+    let groups = sleepy_app::widgets::gallery::build_groups();
+    let multi = groups
+        .iter()
+        .find(|g| g.is_multi_size)
+        .expect("基线数据应至少有一个多尺寸组");
+    let single = widget_gallery_fixture::single_size_group(multi.clone());
+    let multi_full = resolve_string(multi.primary_variant.display_name_res);
+    let single_full = resolve_string(single.primary_variant.display_name_res);
+    let multi_base =
+        sleepy_app::screens::widgets::gallery::expanded_display_name(multi, &multi_full);
+    let single_base =
+        sleepy_app::screens::widgets::gallery::expanded_display_name(&single, &single_full);
+    let en_format = "%1$s (Multi-size)";
+    assert_eq!(
+        collapsed_display_name(multi, &multi_full, en_format),
+        format!("{multi_base} (Multi-size)"),
+        "多尺寸组应按传入格式串拼出后缀"
+    );
+    assert_eq!(
+        collapsed_display_name(&single, &single_full, en_format),
+        single_base,
+        "单尺寸组不消费格式串, 只出基名"
+    );
 }
 
 #[test]

@@ -1,5 +1,5 @@
 //! PeriodHeaderSettingsScreen.kt: preview, flat choices, conditional controls and hanging draft.
-use super::{mine_separator_color, settings_toggle_row, styled_galley, styled_label};
+use super::{mine_separator_color, padded_settings_toggle_row, styled_galley, styled_label};
 use crate::render::expandable_card::{card_corner_dp, CardStyle};
 use crate::render::pages::SchedulePageEnv;
 use crate::render::period_header_paint::{column_width_dp, paint_column, HeaderCard};
@@ -313,7 +313,7 @@ fn toggle(
     value: &mut bool,
 ) -> bool {
     let before = *value;
-    let row = ui.scope(|ui| settings_toggle_row(ui, scheme, style, key, subtitle, value));
+    let row = ui.scope(|ui| padded_settings_toggle_row(ui, scheme, style, key, subtitle, value));
     let response = ui.interact(
         row.response.rect,
         egui::Id::unique(("header-toggle", key)),

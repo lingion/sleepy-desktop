@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "target_inventory": {
-    "port_baselines": 289,
+    "port_baselines": 315,
     "p07_without_baselines": 179,
-    "total": 468
+    "total": 494
   },
   "seed": 1735654321,
   "clock": {
@@ -275,6 +275,39 @@
       "fixture": "golden"
     },
     {
+      "id": "widget_edit_preview_today",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit_preview_today_sample", "widget_edit_preview_today_nearest"],
+      "width": 412,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "widget_edit_preview_week_grid_small",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit_preview_week_grid_small", "widget_edit_preview_week_grid_small_empty"],
+      "width": 412,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "widget_edit_preview_two_day",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit_preview_two_day_sample", "widget_edit_preview_two_day_nearest", "widget_edit_preview_two_day_normal"],
+      "width": 412,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
       "id": "sg_interaction_dialog",
       "batch": "jw-sg-asset",
       "enabled": true,
@@ -532,6 +565,24 @@
         "period_edit_share_sheet"
       ],
       "note": "作息表页六个场景: 列表整页(两张作息表, 其中一张正在使用/已绑定课表)、编辑整页(12 节, 含上午/下午/晚上)、保存预览弹窗、删除确认弹窗、复制命名弹窗、分享面板。全部复用已有的独立绘制入口(render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,draw_period_preview_dialog,draw_period_delete_dialog,draw_period_copy_dialog,draw_period_share_sheet}), 画布复用单栏壳尺寸。固定种子夹具在 targets.rs 的 paint_period_page_frame 构造, 不取当前时间。"
+    },
+    {
+      "id": "widget_screens",
+      "batch": "P1",
+      "enabled": true,
+      "kind": "widget_screens",
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "scenarios": [
+        "widget_gallery_collapsed",
+        "widget_gallery_expanded",
+        "widget_management_empty",
+        "widget_management_rows"
+      ],
+      "note": "小组件画廊/管理子页整页场景, 走生产绘制入口 screens::widgets::ui::show_gallery/show_management_rows, 画布复用单栏壳尺寸(targets.rs widget_screens 分支固定取 single_pane 尺寸, 与 settings 组同口径, 这两页在生产里也是单栏壳内的子页)。widget_gallery_collapsed=全部折叠; widget_gallery_expanded=build_groups()原始序里第一个 is_multi_size 的组展开(WidgetGalleryScreen.kt:418-495); widget_management_empty=没有实例(WidgetManagementScreen.kt:78-95); widget_management_rows=三个实例, 第一个绑定课表名(复用本文件 golden_table() 夹具名「金像课表」), 其余两个走默认标签(WidgetManagementScreen.kt:107-138)。"
     },
     {
       "id": "settings_editors",

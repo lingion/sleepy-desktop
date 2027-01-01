@@ -399,7 +399,14 @@ fn widget_gallery_paints_zh_cards_and_group_heads() {
     let texts = record(|ui| {
         let rows = build_gallery_rows(&groups, Some(&multi_key));
         let interaction = GalleryInteraction::default();
-        sleepy_app::screens::widgets::ui::show_gallery(ui, &scheme, &groups, &rows, &interaction);
+        sleepy_app::screens::widgets::ui::show_gallery(
+            ui,
+            &scheme,
+            &groups,
+            &rows,
+            &interaction,
+            style(),
+        );
     });
     // N3(基线 WidgetGalleryScreen.kt:375-378/:431-433):
     // 折叠卡标题 = collapsed_display_name(base+多尺寸后缀);
@@ -415,7 +422,9 @@ fn widget_gallery_paints_zh_cards_and_group_heads() {
                     let full = sleepy_app::render::strings::resolve_string(
                         group.primary_variant.display_name_res,
                     );
-                    let want = collapsed_display_name(group, &full);
+                    let suffix_format =
+                        sleepy_app::render::strings::resolve_string("widget_multi_size_suffix");
+                    let want = collapsed_display_name(group, &full, &suffix_format);
                     assert!(
                         texts.contains(&want),
                         "折叠卡应消费已锁 collapsed_display_name({want}): {texts:?}"
@@ -451,7 +460,7 @@ fn widget_gallery_paints_zh_cards_and_group_heads() {
 fn widget_management_empty_paints_zh() {
     let scheme = light_scheme();
     let texts = record(|ui| {
-        sleepy_app::screens::widgets::ui::show_management_page(ui, &scheme, Vec::new());
+        sleepy_app::screens::widgets::ui::show_management_page(ui, &scheme, Vec::new(), style());
     });
     assert!(
         texts.iter().any(|t| t == "添加或管理桌面小组件"),
