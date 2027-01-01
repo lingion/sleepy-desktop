@@ -23,6 +23,8 @@ fn long_menu_scrolls_to_last_option_and_clips_hit_testing() {
                     Event::MouseWheel {
                         unit: MouseWheelUnit::Point,
                         delta: egui::vec2(0.0, -5000.0),
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Wheel,
                         modifiers: Modifiers::NONE,
                     },
                 ],
