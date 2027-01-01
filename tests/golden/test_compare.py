@@ -155,7 +155,7 @@ class CompareTests(unittest.TestCase):
         # 真源 tolerance_policy.json: 构造只命中 AA 规则的像素差。
         # AA 带内差 12: AA 上限 16 放行; 若发丝矩形仍覆盖同区 (上限 10)
         # 或 AA 规则死条款, 该差要么被发丝误杀要么落 default 误杀。
-        policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text())
+        policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text(encoding="utf-8"))
         policy = dict(policy, global_checks=[])
         aa = next(r for r in policy["regions"]
                   if r["name"] == "glass3_aa_slope_1dp_calibration")
@@ -344,7 +344,7 @@ class CompareTests(unittest.TestCase):
 
     def test_real_policy_declares_executable_directional_checks(self):
         # 真源提案: 发丝带与 sdf 尾带必须带可执行方向性字段, 禁死条款。
-        policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text())
+        policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text(encoding="utf-8"))
         by_name = {r["name"]: r for r in policy["regions"]}
         hair = by_name["glass3_hairline_outer_half_band"]
         self.assertEqual(hair["directional"]["type"], "signed_mean_shift")
@@ -361,7 +361,7 @@ class CompareTests(unittest.TestCase):
             tail["directional"], "widget/today/glass_dark.png"), 1)
 
     def test_policy_file_is_valid_json_and_covers_glass3_points(self):
-        policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text())
+        policy = json.loads((Path(__file__).parent / "tolerance_policy.json").read_text(encoding="utf-8"))
         names = {r["name"] for r in policy["regions"]} | {
             c["name"] for c in policy["global_checks"]}
         for point in [
@@ -385,7 +385,7 @@ class CompareTests(unittest.TestCase):
                 "--policy", str(self.root / "policy.json"),
                 "--report", str(self.root / "report.json"),
                 *extra_args]
-        self.root.joinpath("policy.json").write_text(json.dumps(self.policy))
+        self.root.joinpath("policy.json").write_text(json.dumps(self.policy), encoding="utf-8")
         old = sys.argv
         sys.argv = argv
         try:
@@ -396,7 +396,7 @@ class CompareTests(unittest.TestCase):
     def test_zero_baselines_fails_without_calibrate_flag(self):
         code = self.run_main()
         self.assertEqual(code, 1, "零基线必须判红, 禁空目录恒绿")
-        report = json.loads(self.root.joinpath("report.json").read_text())
+        report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
         self.assertEqual(report["status"], "no_baselines")
         self.assertEqual(report["total"], 0)
 
@@ -405,7 +405,7 @@ class CompareTests(unittest.TestCase):
         compare.write_png_rgba(actual, 2, 2, solid_rows(2, 2, (1, 2, 3, 255)), 4)
         code = self.run_main(["--calibrate"])
         self.assertEqual(code, 0, "显式标定首跑放行")
-        report = json.loads(self.root.joinpath("report.json").read_text())
+        report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
         self.assertEqual(report["status"], "calibration")
         self.assertEqual(report["calibration_targets"], ["widget/today/glass_light.png"])
         self.assertEqual(report["total"], 1)
@@ -418,7 +418,7 @@ class CompareTests(unittest.TestCase):
         compare.write_png_rgba(a, 4, 4, solid_rows(4, 4, (200, 100, 100, 255)), 4)
         code = self.run_main(["--calibrate"])
         self.assertEqual(code, 1)
-        report = json.loads(self.root.joinpath("report.json").read_text())
+        report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
         self.assertEqual(report["status"], "calibration")
         self.assertEqual(report["failures"], ["x.png"])
 
@@ -436,7 +436,7 @@ class CompareTests(unittest.TestCase):
         compare.write_png_rgba(a_extra, 4, 4, solid_rows(4, 4, (0, 0, 0, 255)), 4)
         code = self.run_main()
         self.assertEqual(code, 1, "actual 多出基线没有的截图必须判红")
-        report = json.loads(self.root.joinpath("report.json").read_text())
+        report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
         self.assertEqual(report["missing_baseline"], ["widget/today/new_scene.png"])
         self.assertIn(
             {"id": "widget/today/new_scene.png", "status": "missing_baseline"},
@@ -452,8 +452,31 @@ class CompareTests(unittest.TestCase):
         compare.write_png_rgba(a, 4, 4, solid_rows(4, 4, (100, 100, 100, 255)), 4)
         code = self.run_main()
         self.assertEqual(code, 0, "基线齐全且一致时不应因本轮改动而误判")
-        report = json.loads(self.root.joinpath("report.json").read_text())
+        report = json.loads(self.root.joinpath("report.json").read_text(encoding="utf-8"))
         self.assertEqual(report["missing_baseline"], [])
+
+    def test_failure_diff_does_not_overwrite_baseline_with_custom_dirs(self):
+        b = self.root / "golden_base" / "x.png"
+        a = self.root / "actual" / "x.png"
+        diff = self.root / "diff"
+        compare.write_png_rgba(b, 4, 4, solid_rows(4, 4, (100, 100, 100, 255)), 4)
+        compare.write_png_rgba(a, 4, 4, solid_rows(4, 4, (200, 100, 100, 255)), 4)
+        baseline_before = b.read_bytes()
+        old = sys.argv
+        sys.argv = ["compare.py",
+                    "--baseline", str(self.root / "golden_base"),
+                    "--actual", str(self.root / "actual"),
+                    "--policy", str(self.root / "policy.json"),
+                    "--report", str(self.root / "report.json"),
+                    "--diff", str(diff)]
+        self.root.joinpath("policy.json").write_text(json.dumps(self.policy), encoding="utf-8")
+        try:
+            code = compare.main()
+        finally:
+            sys.argv = old
+        self.assertEqual(code, 1)
+        self.assertEqual(b.read_bytes(), baseline_before, "diff 不得覆盖基线图")
+        self.assertTrue((diff / "x.png").is_file())
 
 
 if __name__ == "__main__":
