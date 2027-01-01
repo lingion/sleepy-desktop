@@ -652,6 +652,52 @@ fn g05_052_jw_combo_schedule_validates_before_committing_rows() {
 }
 
 #[test]
+fn jw_confirm_shows_source_suggestions_only_for_jw_imports() {
+    use sleepy_app::render::import_confirm::{
+        show_new_table_confirm_dialog, ImportConfirmationContent, ImportConfirmationState,
+    };
+    let mut preview = preview_fixture();
+    preview.parse_result.import_source_json = r#"{"schemaVersion":1,"config":{"defaultClassDuration":45,"defaultBreakDuration":10,"firstDayOfWeek":1},"adapter":{"name":"Portal"}}"#.into();
+    let expected = [
+        resolve_string("jw_source_entry").replacen("%1$s", "Portal", 1),
+        resolve_string("jw_source_suggestions"),
+        resolve_string("jw_source_class_minutes").replacen("%1$s", "45", 1),
+        resolve_string("jw_source_break_minutes").replacen("%1$s", "10", 1),
+    ];
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        for from_jw in [true, false] {
+            let ctx = context();
+            let scheme = light_scheme();
+            let content = ImportConfirmationContent {
+                preview: &preview,
+                period_tables: &[],
+                parser_warning: None,
+                dated_calendar: false,
+            };
+            let mut state = ImportConfirmationState::from_preview(&preview, from_jw);
+            let output = warm(&ctx, |ui| {
+                show_new_table_confirm_dialog(
+                    ui.ctx(),
+                    &scheme,
+                    theme(style),
+                    &content,
+                    &mut state,
+                    false,
+                )
+            });
+            let items = texts(&output);
+            for line in &expected {
+                assert_eq!(
+                    items.iter().any(|(text, _)| text == line),
+                    from_jw,
+                    "{style:?} {line}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn g05_060_error_dialog_keeps_progress_in_body_and_dispatches_both_actions() {
     use sleepy_app::render::import::{show_jw_error_dialog_themed, JwErrorDialogAction};
     use sleepy_app::screens::import::diag_progress::{DiagDumpProgress, DumpStage};
