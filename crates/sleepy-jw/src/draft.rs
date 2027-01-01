@@ -880,7 +880,8 @@ pub fn to_course_entities(
                 week_type: jw.course_type,
                 color: default_color.to_string(),
                 own_time: has_actual_time,
-                is_irregular_node: has_actual_time,
+                // Android CourseEntity.kt:104 默认 false; 实际钟点不代表边缘节次。
+                is_irregular_node: false,
                 start_time: jw.start_time.clone(),
                 end_time: jw.end_time.clone(),
                 credit: jw.credit,

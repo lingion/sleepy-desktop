@@ -134,10 +134,28 @@ impl<T: ScheduleImportStore> NewTableImportStore for T {
     fn capture_undo(&mut self) {
         ScheduleImportStore::capture_undo(self)
     }
-    fn insert_period(&mut self, period: PeriodTable) -> Result<i64, String> {
+    fn insert_period(&mut self, mut period: PeriodTable, table_name: &str) -> Result<i64, String> {
+        // ScheduleRepository.kt:282-287: 事务内先给作息命名, 同时预留原始课表名。
+        let mut table_names: Vec<String> =
+            self.get_all_tables().into_iter().map(|t| t.name).collect();
+        table_names.push(table_name.to_string());
+        let period_names: Vec<String> = self
+            .get_all_period_tables()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        period.name = suggest_unique_name(&period.name, &table_names, &period_names, "");
         ScheduleImportStore::insert_period_table(self, period)
     }
-    fn insert_table(&mut self, table: TimeTable) -> Result<i64, String> {
+    fn insert_table(&mut self, mut table: TimeTable) -> Result<i64, String> {
+        // :289-293: 作息已经写入, 重新读取两类名字, 不能复用事务前的快照。
+        let table_names: Vec<String> = self.get_all_tables().into_iter().map(|t| t.name).collect();
+        let period_names: Vec<String> = self
+            .get_all_period_tables()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        table.name = suggest_unique_name(&table.name, &table_names, &period_names, "");
         ScheduleImportStore::insert_table(self, table)
     }
     fn insert_courses(&mut self, courses: Vec<Course>) -> Result<(), String> {
@@ -546,18 +564,6 @@ pub fn import_new_table<S: ScheduleImportStore>(
 ) -> Result<i64, String> {
     if table.max_week <= 0 {
         return Err("Timetable duration must be a positive number of weeks".to_string());
-    }
-    let all_tables = store.get_all_tables();
-    let all_periods = store.get_all_period_tables();
-    let table_names: Vec<String> = all_tables.iter().map(|t| t.name.clone()).collect();
-    let period_names: Vec<String> = all_periods.iter().map(|p| p.name.clone()).collect();
-    let mut table = table;
-    table.name = suggest_unique_name(&table.name, &table_names, &period_names, "");
-    let mut period = period;
-    if let Some(p) = period.as_mut() {
-        let mut names_with_table = table_names.clone();
-        names_with_table.push(table.name.clone());
-        p.name = suggest_unique_name(&p.name, &names_with_table, &period_names, "");
     }
     // requireImportPeriodCoverage: 同步桌面通路在事务前复核(无并发写入窗口)。
     let bound = bind_period_table_id.and_then(|id| store.get_period(id));

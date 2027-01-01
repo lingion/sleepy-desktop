@@ -50,7 +50,8 @@ pub fn group_courses_for_import_selection(courses: &[Course]) -> Vec<ImportCours
                 .collect();
             let mut seen = std::collections::HashSet::new();
             rooms.retain(|r| seen.insert(r.clone()));
-            rooms.sort();
+            // CourseSelectionSheet.kt:85 用 String 自然序, 与组名的忽略大小写排序不同。
+            crate::parsers::common::sort_utf16(&mut rooms);
             ImportCourseGroup {
                 id,
                 course_name: rows[0].course_name.clone(),
