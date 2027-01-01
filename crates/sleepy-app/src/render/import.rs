@@ -288,9 +288,6 @@ fn paint_import_preview_actions(
     glass: bool,
 ) -> Option<PreviewPaintAction> {
     let mut action = None;
-    if state.is_applying() {
-        ui.spinner();
-    }
     let pinned = state.pinned_actions(target_table_id);
     // P2-4 (b): 基线 ImportPreviewDialog(ImportSheet.kt:1388)无 dumpProgress 入参, 导出经
     // onExportDiagnostics 回到 Activity, 进度卡只在 Activity 级弹窗内
