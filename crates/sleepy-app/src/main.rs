@@ -1187,6 +1187,8 @@ struct ShellApp {
     float_return: FloatReturnHost,
     float_grid_effects: sleepy_app::glass_host::neutral_blur::FloatGridEffects,
     last_frame_time: Option<f64>,
+    // 主题色彩缓动状态: 仅主窗口换色用, 首帧由 ui() 惰性创建。
+    scheme_motion: Option<sleepy_app::render::theme_motion::SchemeMotion>,
     // 义务 12: 边缘预览条挂点 — 课表外壳矩形(paint_schedule 逐帧登记,
     // 基线触发线锚可视表格外壳缘) + 当前周/最大周(数据管线接真值前的
     // 会话态; 周翻页手势归义务 13/数据管线批)。
@@ -1543,6 +1545,7 @@ impl ShellApp {
             float_return: FloatReturnHost::new(),
             float_grid_effects: Default::default(),
             last_frame_time: None,
+            scheme_motion: None,
             schedule_grid_rect: None,
             schedule_week: 1,
             schedule_max_week: 0,
@@ -4245,7 +4248,17 @@ impl eframe::App for ShellApp {
         // 逐帧重解 (设置页改动下一帧生效), 无跨帧缓存。
         let os = EguiOsTheme(ui.ctx().system_theme());
         let dark = resolve_theme(self.repo.prefs(), &os);
-        let theme = resolve_theme_scheme(self.repo.prefs(), dark);
+        let mut theme = resolve_theme_scheme(self.repo.prefs(), dark);
+        // 悬浮小窗对应安卓桌面小组件, 换主题时立即换色, 不参与过渡。
+        let widget_scheme = theme.scheme;
+        let theme_now = ui.input(|i| i.time);
+        let motion = self.scheme_motion.get_or_insert_with(|| {
+            sleepy_app::render::theme_motion::SchemeMotion::new(theme.scheme, theme_now)
+        });
+        theme.scheme = motion.sample(theme.scheme, theme_now);
+        if motion.is_running() {
+            ui.ctx().request_repaint();
+        }
         ui.set_style(scheme_to_style(&theme.scheme, theme.dark));
         // prefs 快照逐帧刷新 (nav_dock/ui_style/start_view 改动当帧生效)。
         self.snapshot = HostPrefsSnapshot::read(self.repo.prefs());
@@ -4255,7 +4268,7 @@ impl eframe::App for ShellApp {
         // 两处消费前置)。
         self.drain_holiday_pipeline();
         // D5: 悬浮小窗实例逐帧绘制(独立子视口, 五形态生产消费)。
-        self.paint_float_widgets(ui, &theme.scheme);
+        self.paint_float_widgets(ui, &widget_scheme);
 
         // P2-8: 浮卡归位动画宿主循环逐帧推进(基线 LaunchedEffect 等价)。
         // 凭据翻新取消旧作用域, 逐帧写回过 admits, 播完 complete 落回原位。
