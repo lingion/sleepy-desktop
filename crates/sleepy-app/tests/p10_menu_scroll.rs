@@ -87,6 +87,27 @@ fn spring_exit_keeps_output_until_removal_and_reaches_idle_geometry() {
 }
 
 #[test]
+fn popup_exit_removes_invisible_output_without_waiting_for_language_morph_path() {
+    let mut motion = ChoiceMotion::settled(true);
+    motion.close();
+    motion.progress.value = 1.0 / 255.0;
+    motion.progress.velocity = -0.1;
+    assert!(motion.popup_can_remove());
+    assert!(
+        !motion.can_remove(),
+        "language morph still retains its path"
+    );
+    motion.progress.velocity = 0.1;
+    assert!(
+        !motion.popup_can_remove(),
+        "do not remove an output returning into view"
+    );
+    let (scale, alpha) = sleepy_app::render::choice_menu::glass_popup_layer(1.05);
+    assert!((scale - 1.045).abs() < 0.00001);
+    assert_eq!(alpha, 1.0);
+}
+
+#[test]
 fn pressed_glass_row_keeps_08_capsule_until_release_and_closing_disables_input() {
     let ctx = egui::Context::default();
     let scheme = sleepy_app::theme::palette::light_scheme();

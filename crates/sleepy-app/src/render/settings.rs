@@ -1326,7 +1326,7 @@ fn settings_dropdown(
         if glass {
             motion.tick(ui.input(|i| i.stable_dt) as f64);
         }
-        if glass && motion.can_remove() {
+        if glass && motion.popup_can_remove() {
             session.finish();
             ui.ctx()
                 .data_mut(|d| d.remove::<choice_menu::ChoiceMotion>(motion_id));

@@ -1055,6 +1055,13 @@ impl ChoiceMotion {
         self.closing && !self.is_running()
     }
 
+    /// Popup output ends at the optical epsilon, independently of morph paths.
+    pub fn popup_can_remove(&self) -> bool {
+        self.closing
+            && (!self.progress.is_running()
+                || glass_menu_exit_output_gone(self.progress.value, self.progress.velocity))
+    }
+
     /// `alpha: Float get() = progress.value.coerceIn(0f, 1f)`（`:116`）。
     pub fn alpha(&self) -> f32 {
         self.progress.value.clamp(0.0, 1.0) as f32
@@ -1289,7 +1296,7 @@ pub fn glass_menu_exit_output_gone(progress: f64, velocity: f64) -> bool {
 /// （`GlassPopupMenu.kt:158-164`）。
 pub fn glass_popup_layer(progress: f64) -> (f32, f32) {
     let clamped = progress.clamp(0.0, 1.0);
-    let scale = 0.1 + 0.9 * clamped;
+    let scale = 0.1 + 0.9 * progress.max(0.0);
     (scale as f32, clamped as f32)
 }
 
