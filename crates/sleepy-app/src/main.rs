@@ -4434,6 +4434,8 @@ impl eframe::App for ShellApp {
                 // handle_period_edit_back)。
             } else if self.dismiss_period_copy_dialog_on_back() {
                 // C09g 第 4 步: 列表页复制命名弹窗同一优先级。
+            } else if self.dismiss_course_edit_dialog_on_back() {
+                // 课程编辑页的弹窗先于子页返回。
             } else if self.dismiss_edit_table_dialog_on_back() {
                 // 编辑课表页的弹窗先于子页返回。
             } else if self.dismiss_about_update_dialog_on_back() {
@@ -6562,6 +6564,39 @@ impl ShellApp {
         true
     }
 
+    /// 课程编辑页的弹窗开着时, 返回只取消最上层弹窗, 不弹子页。
+    fn dismiss_course_edit_dialog_on_back(&mut self) -> bool {
+        use sleepy_app::render::edit_paint::CourseEditAction as A;
+        if self.subpages.last() != Some(&Subpage::CourseEdit) {
+            return false;
+        }
+        let Some(editor) = self.course_editor.as_ref() else {
+            return false;
+        };
+        // 与绘制顺序相反: 后画的在上层, 先关。
+        let cancel = if editor.slot_edit_target.is_some() {
+            A::CancelSlotEdit
+        } else if editor.new_slot_target.is_some() {
+            A::CancelNewSlot
+        } else if editor.edge_pick_target.is_some() {
+            A::CancelEdgePick
+        } else if editor.block_picker.is_some() {
+            A::BlockPickerCancel
+        } else if editor.group_picker.is_some() {
+            A::PickerCancel
+        } else if editor.pending_group_color_hex.is_some() {
+            A::CancelGroupColor
+        } else if editor.delete_confirm {
+            A::CancelDeleteCourse
+        } else if editor.dialogs.question.is_some() {
+            A::DialogAnswer(None)
+        } else {
+            return false;
+        };
+        self.handle_course_edit_action(cancel);
+        true
+    }
+
     /// 选校页的教务目录提示开着时, 返回只关提示(JwImportActivity.kt catalogNotice onDismissRequest)。
     fn dismiss_jw_catalog_notice_on_back(&mut self) -> bool {
         if self.subpages.last() != Some(&Subpage::SchoolSelect) || self.jw_catalog_notice.is_none()
@@ -6827,6 +6862,13 @@ impl ShellApp {
     /// 取消更新(对位 `dismissButton`/`onDismissRequest`): 清会话态,
     /// 不写库, 原课表数据不变。
     fn handle_jw_update_cancel(&mut self) {
+        if self
+            .pending_jw_update_confirm
+            .as_ref()
+            .is_some_and(|pending| pending.is_applying)
+        {
+            return;
+        }
         self.pending_jw_update_confirm = None;
         self.clear_jw_update_session();
         self.close_import_entry_page();
@@ -14847,6 +14889,27 @@ mod host_detail_wiring {
             notifications,
             "不保存零通知"
         );
+    }
+
+    #[test]
+    fn course_edit_escape_closes_dialog_before_page() {
+        let (mut app, a, _b) = detail_app();
+        app.open_course_detail(&a);
+        app.handle_detail_edit();
+        assert!(
+            !app.dismiss_course_edit_dialog_on_back(),
+            "无弹窗时交子页链"
+        );
+        app.course_editor.as_mut().unwrap().delete_confirm = true;
+        assert!(app.dismiss_course_edit_dialog_on_back());
+        assert!(!app.course_editor.as_ref().unwrap().delete_confirm);
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::CourseEdit));
+        app.course_editor.as_mut().unwrap().open_group_picker();
+        assert!(app.course_editor.as_ref().unwrap().group_picker.is_some());
+        assert!(app.dismiss_course_edit_dialog_on_back());
+        assert!(app.course_editor.as_ref().unwrap().group_picker.is_none());
+        assert_eq!(app.subpages.last().copied(), Some(Subpage::CourseEdit));
+        assert!(!app.dismiss_course_edit_dialog_on_back());
     }
 
     #[test]
