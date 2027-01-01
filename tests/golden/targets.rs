@@ -99,6 +99,9 @@ pub enum ComponentFamily {
     WidgetEditPreviewTodayNearest,
     WidgetEditPreviewWeekGridSmall,
     WidgetEditPreviewWeekGridSmallEmpty,
+    WidgetEditPreviewTwoDaySample,
+    WidgetEditPreviewTwoDayNearest,
+    WidgetEditPreviewTwoDayNormal,
     /// M-071 批次 0: 登录子页「导入此页」入口, 空闲态(按钮可点)。
     JwImportCaptureBarIdle,
     /// M-071 批次 0: 登录子页「导入此页」入口, 抓取进行中态(按钮置灰,
@@ -144,6 +147,11 @@ impl ComponentFamily {
             ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty => {
                 "widget_edit_preview_week_grid_small_empty"
             }
+            ComponentFamily::WidgetEditPreviewTwoDaySample => "widget_edit_preview_two_day_sample",
+            ComponentFamily::WidgetEditPreviewTwoDayNearest => {
+                "widget_edit_preview_two_day_nearest"
+            }
+            ComponentFamily::WidgetEditPreviewTwoDayNormal => "widget_edit_preview_two_day_normal",
             ComponentFamily::JwImportCaptureBarIdle => "jw_import_capture_bar_idle",
             ComponentFamily::JwImportCaptureBarCapturing => "jw_import_capture_bar_capturing",
             ComponentFamily::JwSgAlertDialog => "sg_interaction_dialog_alert",
@@ -931,6 +939,9 @@ fn component_family_from_id(id: &str) -> ComponentFamily {
         "widget_edit_preview_week_grid_small_empty" => {
             ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
         }
+        "widget_edit_preview_two_day_sample" => ComponentFamily::WidgetEditPreviewTwoDaySample,
+        "widget_edit_preview_two_day_nearest" => ComponentFamily::WidgetEditPreviewTwoDayNearest,
+        "widget_edit_preview_two_day_normal" => ComponentFamily::WidgetEditPreviewTwoDayNormal,
         "jw_import_capture_bar_idle" => ComponentFamily::JwImportCaptureBarIdle,
         "jw_import_capture_bar_capturing" => ComponentFamily::JwImportCaptureBarCapturing,
         "sg_interaction_dialog_alert" => ComponentFamily::JwSgAlertDialog,
@@ -1613,7 +1624,10 @@ fn paint_component_frame(
             ComponentFamily::WidgetEditPreviewTodaySample
             | ComponentFamily::WidgetEditPreviewTodayNearest
             | ComponentFamily::WidgetEditPreviewWeekGridSmall
-            | ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty => {
+            | ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
+            | ComponentFamily::WidgetEditPreviewTwoDaySample
+            | ComponentFamily::WidgetEditPreviewTwoDayNearest
+            | ComponentFamily::WidgetEditPreviewTwoDayNormal => {
                 paint_widget_edit_preview_frame(ui, scheme, dark, style, component);
             }
             ComponentFamily::ExpandableCard => {
@@ -1864,6 +1878,13 @@ fn paint_widget_edit_preview_frame(
     );
     let family = if small_grid {
         WidgetFamily::WeekGridSmall
+    } else if matches!(
+        component,
+        ComponentFamily::WidgetEditPreviewTwoDaySample
+            | ComponentFamily::WidgetEditPreviewTwoDayNearest
+            | ComponentFamily::WidgetEditPreviewTwoDayNormal
+    ) {
+        WidgetFamily::TwoDay
     } else {
         WidgetFamily::Today
     };
@@ -1871,13 +1892,22 @@ fn paint_widget_edit_preview_frame(
         component,
         ComponentFamily::WidgetEditPreviewTodaySample
             | ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
+            | ComponentFamily::WidgetEditPreviewTwoDaySample
     ) {
         None
     } else {
         let table = golden_table();
         let courses: Vec<_> = golden_courses()
             .into_iter()
-            .filter(|c| c.day == 3)
+            .filter(|c| {
+                if component == ComponentFamily::WidgetEditPreviewTwoDayNormal {
+                    c.day <= 3
+                } else if component == ComponentFamily::WidgetEditPreviewTwoDayNearest {
+                    c.day == 3 || c.day == 5
+                } else {
+                    c.day == 3
+                }
+            })
             .collect();
         Some(WidgetWeekSource {
             display: resolve(
@@ -1897,9 +1927,15 @@ fn paint_widget_edit_preview_frame(
         })
     };
     let forms = edit_preview_forms(source.as_ref(), family, golden_now(), &prefs, dark);
-    let courses = &forms.today.courses;
+    let courses: Vec<_> = forms
+        .today
+        .courses
+        .iter()
+        .chain(forms.two_day.days.iter().flat_map(|day| day.courses.iter()))
+        .cloned()
+        .collect();
     let neutral = neutral_argb(scheme);
-    let mut colors = course_colors(courses, dark, neutral);
+    let mut colors = course_colors(&courses, dark, neutral);
     for course in courses.iter().filter(|c| c.table_id == -1) {
         colors.insert(
             course.id,
@@ -1919,6 +1955,8 @@ fn paint_widget_edit_preview_frame(
         receiver_class_name: Some(
             if small_grid {
                 "WeekGridSmallWidgetProvider"
+            } else if family == WidgetFamily::TwoDay {
+                "TwoDayWidgetReceiver"
             } else {
                 "TodayWidgetReceiver"
             }

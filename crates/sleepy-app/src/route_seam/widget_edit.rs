@@ -377,7 +377,13 @@ fn rebuild_edit_preview(app: &mut ShellApp, scheme: &WakeUpColorScheme, dark: bo
         colors.insert(course.id, color);
     }
     // WidgetAppearancePreview 的样例仅存于预览，固定颜色与安卓样例逐字一致。
-    for course in forms.today.courses.iter().filter(|c| c.table_id == -1) {
+    for course in forms
+        .today
+        .courses
+        .iter()
+        .chain(forms.two_day.days.iter().flat_map(|day| day.courses.iter()))
+        .filter(|c| c.table_id == -1)
+    {
         if let Ok(color) = u32::from_str_radix(course.color.trim_start_matches('#'), 16) {
             colors.insert(course.id, color);
         }
@@ -770,6 +776,36 @@ mod tests {
             .custom_background_colors
             .iter()
             .any(|h| h.eq_ignore_ascii_case("#112233")));
+    }
+
+    /// 两日空数据沿用安卓样例，课程和颜色都仅保留在预览中。
+    #[test]
+    fn rebuild_two_day_preview_keeps_samples_in_memory_with_sample_colors() {
+        let (mut app, _, id) = fixture("TwoDaySmallWidgetReceiver");
+        app.test_now = Some(
+            NaiveDate::from_ymd_opt(2026, 9, 7)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        app.repo.prefs_mut().set_language("en");
+        open(&mut app, id);
+        rebuild_edit_preview(
+            &mut app,
+            &sleepy_app::theme::palette::light_scheme(),
+            false,
+            id,
+        );
+        let preview = app.widget_edits.preview.as_ref().unwrap();
+        assert_eq!(preview.two_day.days.len(), 2);
+        assert_eq!(
+            preview.two_day.days[0].courses[0].course_name,
+            resolve_string_locale("widget_preview_sample_math", "en")
+        );
+        assert!(preview.two_day.days[1].courses.is_empty());
+        assert_eq!(preview.colors.get(&-2), Some(&0xFF3D8BCD));
+        assert!(app.repo.get_all_courses().is_empty());
+        assert!(app.repo.get_all_tables().is_empty());
     }
 
     /// 宽网格两族(WeekGridVertical/WeekGridHorizontal)绑课表后与其余族

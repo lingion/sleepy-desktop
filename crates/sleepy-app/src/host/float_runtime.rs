@@ -99,6 +99,56 @@ pub fn edit_preview_forms(
             sample_today_preview(today, &prefs.get_language())
         };
     }
+    // WidgetAppearancePreview.kt:91-112：先保留正常双日结果；两列全空才强制重试。
+    if matches!(
+        family,
+        WidgetFamily::TwoDay | WidgetFamily::TwoDaySmall | WidgetFamily::TwoDayWide
+    ) {
+        if let Some(source) = source {
+            for day in &mut forms.two_day.days {
+                day.is_grey = preview_day_is_grey(source, day.date, prefs);
+            }
+        }
+        if forms.two_day.days.iter().all(|day| day.courses.is_empty()) {
+            let forced = source.map(|source| preview_nearest_source(source, now, prefs));
+            if let Some(forced) = forced.filter(|source| {
+                source.display.status == crate::widgets::models::WeekDisplayStatus::NearestBusyDay
+                    && !source
+                        .courses_on(source.display.target_date, false)
+                        .is_empty()
+            }) {
+                // 复用最近两个忙日与逐日作息装配。仅替换安卓 copy 指定的字段，
+                // 正常装载器的深浅色、主题和 weekDisplayStatus 必须保留。
+                forms.two_day.days = assemble_widget_forms(&forced, now).two_day.days;
+                forms.two_day.has_table = true;
+                forms.two_day.semester_status = crate::desktop::reminder::SemesterStatus::InRange;
+            } else {
+                use crate::widgets::models::DayData;
+                use chrono::Datelike as _;
+                let sample = sample_today_preview(today, &prefs.get_language());
+                let tomorrow = today + chrono::Duration::days(1);
+                let theme_key = forms.two_day.theme_key.clone();
+                forms.two_day = TwoDayData::new(
+                    vec![
+                        DayData::new(
+                            today,
+                            today.weekday().number_from_monday() as i32,
+                            sample.courses,
+                            sample.time_json,
+                        ),
+                        DayData::new(
+                            tomorrow,
+                            tomorrow.weekday().number_from_monday() as i32,
+                            Vec::new(),
+                            sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                        ),
+                    ],
+                    true,
+                );
+                forms.two_day.theme_key = theme_key;
+            }
+        }
+    }
     forms
 }
 
