@@ -610,6 +610,26 @@ fn component_scenes_cover_accordion_and_shell_in_four_themes() {
 }
 
 #[test]
+fn widget_edit_today_preview_has_sample_and_real_nearest_scenes() {
+    for component in [
+        targets::ComponentFamily::WidgetEditPreviewTodaySample,
+        targets::ComponentFamily::WidgetEditPreviewTodayNearest,
+    ] {
+        let scenes: Vec<_> = golden_targets()
+            .into_iter()
+            .filter(|t| t.component_family == Some(component))
+            .collect();
+        assert_eq!(scenes.len(), 2);
+        for scene in scenes {
+            assert_eq!((scene.width, scene.height), (412, 760));
+            let frame = targets::compose_target_frame(&scene);
+            assert!(!frame.primitives.is_empty(), "{}", scene.id);
+            assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+        }
+    }
+}
+
+#[test]
 fn widget_edit_has_light_and_dark_scenes() {
     let scenes: BTreeSet<_> = golden_targets()
         .into_iter()

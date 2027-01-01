@@ -13,6 +13,191 @@ use crate::theme::palette::WakeUpColorScheme;
 use crate::widgets::forms::WidgetFamily;
 use crate::widgets::models::{TwoDayData, WeekData, WidgetData};
 
+/// 编辑页数据适配。真实课程仍来自实例的同一份周源；样例只在预览模型中存在。
+/// WidgetAppearancePreview.kt:79-88：今日强制查询最近忙日，但今天有课时仍优先今天。
+pub fn edit_preview_forms(
+    source: Option<&crate::widgets::instance_data::WidgetWeekSource>,
+    family: WidgetFamily,
+    now: chrono::NaiveDateTime,
+    prefs: &sleepy_core::prefs::store::AppPrefs<sleepy_core::prefs::store::JsonFilePrefs>,
+    dark: bool,
+) -> crate::widgets::instance_data::WidgetFormModels {
+    use crate::widgets::instance_data::{assemble_widget_forms, WidgetFormModels};
+    let today = now.date();
+    let mut forms = source.map_or_else(
+        || WidgetFormModels {
+            today: WidgetData::new(
+                today,
+                Vec::new(),
+                sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                false,
+            ),
+            two_day: TwoDayData::new(Vec::new(), false),
+            week: WeekData::new(Vec::new(), false),
+        },
+        |source| assemble_widget_forms(source, now),
+    );
+    forms.today.is_dark = dark;
+    forms.two_day.is_dark = dark;
+    forms.week.is_dark = dark;
+    forms.today.theme_key = prefs.get_theme_key();
+    forms.two_day.theme_key = prefs.get_theme_key();
+    forms.week.theme_key = prefs.get_theme_key();
+
+    if matches!(
+        family,
+        WidgetFamily::Today | WidgetFamily::TodaySmall | WidgetFamily::TodayWide
+    ) {
+        forms.today = if let Some(source) = source {
+            let forced = preview_nearest_source(source, now, prefs);
+            let date = if !source.courses_on(today, false).is_empty() {
+                today
+            } else if !source
+                .courses_on(forced.display.target_date, false)
+                .is_empty()
+            {
+                forced.display.target_date
+            } else {
+                today
+            };
+            // loadToday 的强制开关只用于选日期。loadDataForDate 的状态仍取正常源。
+            let mut data = WidgetData::new(
+                date,
+                source.courses_on(date, false),
+                source.table_for(date).time_json,
+                true,
+            );
+            data.is_dark = dark;
+            data.theme_key = prefs.get_theme_key();
+            data.is_today = date == today;
+            data.is_grey = preview_day_is_grey(source, date, prefs);
+            data.semester_status = crate::desktop::reminder::semester_status(
+                &source.table.start_date,
+                source.table.max_week,
+                crate::desktop::reminder::course_date_for_date(date, &source.transfers)
+                    .unwrap_or(date),
+            );
+            data.week_display_status =
+                crate::widgets::week_display::status_for_selected_date(&source.display, date);
+            data.nearest_busy_target_date = (source.display.target_date != today
+                && source.display.status
+                    == crate::widgets::models::WeekDisplayStatus::NearestBusyDay
+                && !source
+                    .courses_on(source.display.target_date, false)
+                    .is_empty())
+            .then_some(source.display.target_date);
+            if data.courses.is_empty() {
+                let mut sample = sample_today_preview(today, &prefs.get_language());
+                sample.is_dark = data.is_dark;
+                sample.theme_key = data.theme_key;
+                sample
+            } else {
+                data
+            }
+        } else {
+            // 安卓无源时直接 todaySample，沿用默认主题及浅色，而非用户课表。
+            sample_today_preview(today, &prefs.get_language())
+        };
+    }
+    forms
+}
+
+fn preview_day_is_grey(
+    source: &crate::widgets::instance_data::WidgetWeekSource,
+    date: chrono::NaiveDate,
+    prefs: &sleepy_core::prefs::store::AppPrefs<sleepy_core::prefs::store::JsonFilePrefs>,
+) -> bool {
+    use chrono::Datelike as _;
+    let entries = crate::host::holiday_cache::disk_cache(prefs, date.year()).unwrap_or_default();
+    let mut snapshot = sleepy_core::prefs::store::AppPrefs::new(prefs.store().clone());
+    let ranges = snapshot.get_holiday_ranges();
+    sleepy_core::holiday_manager::should_grey_pure(
+        date,
+        &entries,
+        &ranges,
+        prefs.is_holiday_grey_holiday(),
+        prefs.is_holiday_grey_weekend(),
+        prefs.is_holiday_ignore_workday(),
+        Some(source.table.id),
+        &source.transfers,
+    )
+}
+
+fn preview_nearest_source(
+    source: &crate::widgets::instance_data::WidgetWeekSource,
+    now: chrono::NaiveDateTime,
+    prefs: &sleepy_core::prefs::store::AppPrefs<sleepy_core::prefs::store::JsonFilePrefs>,
+) -> crate::widgets::instance_data::WidgetWeekSource {
+    let trigger = if prefs.is_nearest_busy_day_empty_day_trigger() {
+        crate::widgets::week_display::NearestBusyDayTrigger::EmptyDay
+    } else {
+        crate::widgets::week_display::NearestBusyDayTrigger::AfterClasses
+    };
+    crate::widgets::instance_data::WidgetWeekSource {
+        display: crate::widgets::week_display::resolve(
+            &source.table.start_date,
+            source.table.max_week,
+            now,
+            &source.courses,
+            &source.table.time_json,
+            true,
+            &source.transfers,
+            trigger,
+        ),
+        table: source.table.clone(),
+        courses: source.courses.clone(),
+        transfers: source.transfers.clone(),
+        period_table: source.period_table.clone(),
+    }
+}
+
+fn sample_today_preview(today: chrono::NaiveDate, locale: &str) -> WidgetData {
+    use crate::render::strings::resolve_string_locale;
+    use chrono::Datelike as _;
+    let courses = [
+        (
+            -1,
+            "preview-1",
+            "widget_preview_sample_math",
+            "widget_preview_sample_math_room",
+            1,
+            "#FF6750A4",
+        ),
+        (
+            -2,
+            "preview-2",
+            "widget_preview_sample_english",
+            "widget_preview_sample_english_room",
+            3,
+            "#FF3D8BCD",
+        ),
+    ]
+    .into_iter()
+    .map(
+        |(id, group, name, room, node, color)| sleepy_core::model::Course {
+            id,
+            group_id: group.to_owned(),
+            table_id: -1,
+            course_name: resolve_string_locale(name, locale),
+            room: resolve_string_locale(room, locale),
+            day: today.weekday().number_from_monday() as i32,
+            start_node: node,
+            step: 2,
+            start_week: 1,
+            end_week: 16,
+            color: color.to_owned(),
+            ..Default::default()
+        },
+    )
+    .collect();
+    WidgetData::new(
+        today,
+        courses,
+        sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+        true,
+    )
+}
+
 /// 单个已创建实例: 稳定 widget_id + 创建请求(尺寸/设置/绑定)。
 #[derive(Debug, Clone)]
 pub struct FloatWidgetInstance {

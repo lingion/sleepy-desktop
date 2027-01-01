@@ -95,6 +95,8 @@ pub enum ComponentFamily {
     ExpandableCard,
     SubpageShell,
     WidgetEdit,
+    WidgetEditPreviewTodaySample,
+    WidgetEditPreviewTodayNearest,
     /// M-071 批次 0: 登录子页「导入此页」入口, 空闲态(按钮可点)。
     JwImportCaptureBarIdle,
     /// M-071 批次 0: 登录子页「导入此页」入口, 抓取进行中态(按钮置灰,
@@ -132,6 +134,8 @@ impl ComponentFamily {
             ComponentFamily::ExpandableCard => "expandable_card",
             ComponentFamily::SubpageShell => "subpage_shell",
             ComponentFamily::WidgetEdit => "widget_edit",
+            ComponentFamily::WidgetEditPreviewTodaySample => "widget_edit_preview_today_sample",
+            ComponentFamily::WidgetEditPreviewTodayNearest => "widget_edit_preview_today_nearest",
             ComponentFamily::JwImportCaptureBarIdle => "jw_import_capture_bar_idle",
             ComponentFamily::JwImportCaptureBarCapturing => "jw_import_capture_bar_capturing",
             ComponentFamily::JwSgAlertDialog => "sg_interaction_dialog_alert",
@@ -913,6 +917,8 @@ fn component_family_from_id(id: &str) -> ComponentFamily {
         "expandable_card" => ComponentFamily::ExpandableCard,
         "subpage_shell" => ComponentFamily::SubpageShell,
         "widget_edit" => ComponentFamily::WidgetEdit,
+        "widget_edit_preview_today_sample" => ComponentFamily::WidgetEditPreviewTodaySample,
+        "widget_edit_preview_today_nearest" => ComponentFamily::WidgetEditPreviewTodayNearest,
         "jw_import_capture_bar_idle" => ComponentFamily::JwImportCaptureBarIdle,
         "jw_import_capture_bar_capturing" => ComponentFamily::JwImportCaptureBarCapturing,
         "sg_interaction_dialog_alert" => ComponentFamily::JwSgAlertDialog,
@@ -1592,6 +1598,10 @@ fn paint_component_frame(
     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
         ui.set_clip_rect(area);
         match component {
+            ComponentFamily::WidgetEditPreviewTodaySample
+            | ComponentFamily::WidgetEditPreviewTodayNearest => {
+                paint_widget_edit_preview_frame(ui, scheme, dark, style, component);
+            }
             ComponentFamily::ExpandableCard => {
                 // 夹具: 展开态, 标题「通用」(安卓 SettingsCard 的分组标题键)。
                 let mut state = sleepy_app::render::expandable_card::ExpandableCardState::new(true);
@@ -1814,6 +1824,94 @@ fn paint_component_frame(
             }
         }
     });
+}
+
+/// P13 截图直接消费生产预览数据适配及编辑页绘制入口。样例与真实最近忙日分别取数。
+fn paint_widget_edit_preview_frame(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    dark: bool,
+    style: sleepy_app::screens::mine::settings::layout::SettingsStyle,
+    component: ComponentFamily,
+) {
+    use sleepy_app::host::float_runtime::edit_preview_forms;
+    use sleepy_app::screens::widgets::edit::{
+        build_edit_sections, build_edit_state, EditAppearancePreview, EditReloadInputs,
+    };
+    use sleepy_app::widgets::instance_data::WidgetWeekSource;
+    use sleepy_app::widgets::week_display::{resolve, NearestBusyDayTrigger};
+    use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+    let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+    prefs.set_nearest_busy_day(false);
+    let family = sleepy_app::widgets::forms::WidgetFamily::Today;
+    let source = if component == ComponentFamily::WidgetEditPreviewTodaySample {
+        None
+    } else {
+        let table = golden_table();
+        let courses: Vec<_> = golden_courses()
+            .into_iter()
+            .filter(|c| c.day == 3)
+            .collect();
+        Some(WidgetWeekSource {
+            display: resolve(
+                &table.start_date,
+                table.max_week,
+                golden_now(),
+                &courses,
+                &table.time_json,
+                false,
+                &[],
+                NearestBusyDayTrigger::AfterClasses,
+            ),
+            table,
+            courses,
+            transfers: Vec::new(),
+            period_table: None,
+        })
+    };
+    let forms = edit_preview_forms(source.as_ref(), family, golden_now(), &prefs, dark);
+    let courses = &forms.today.courses;
+    let neutral = neutral_argb(scheme);
+    let mut colors = course_colors(courses, dark, neutral);
+    for course in courses.iter().filter(|c| c.table_id == -1) {
+        colors.insert(
+            course.id,
+            u32::from_str_radix(course.color.trim_start_matches('#'), 16).unwrap(),
+        );
+    }
+    let state = build_edit_state(&EditReloadInputs {
+        widget_id: 13,
+        tables: Vec::new(),
+        course_counts: Default::default(),
+        raw_binding: None,
+        prefs: AppPrefs::new(prefs.store().clone()),
+        scroll_raw: Default::default(),
+        compact_raw: Default::default(),
+        wide_raw: Default::default(),
+        appearance_raw: Default::default(),
+        receiver_class_name: Some("TodayWidgetReceiver".to_owned()),
+        configure_class_name: None,
+    });
+    let preview = EditAppearancePreview {
+        prefs: prefs.store(),
+        family,
+        today: forms.today,
+        two_day: forms.two_day,
+        week: forms.week,
+        resolved_today: golden_date(),
+        now_min: Some(600),
+        colors,
+        neutral,
+    };
+    let sections = build_edit_sections(state.receiver_simple_name.as_deref());
+    let _ = sleepy_app::screens::widgets::ui::show_edit_page(
+        ui,
+        scheme,
+        style,
+        &state,
+        &sections,
+        Some(&preview),
+    );
 }
 
 /// B06: 设置子页整页场景 — 只接已有独立绘制入口(不经 &SleepyApp)的子页。

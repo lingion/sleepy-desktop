@@ -264,14 +264,18 @@ fn rebuild_edit_preview(app: &mut ShellApp, scheme: &WakeUpColorScheme, dark: bo
         return;
     };
     let tables = app.repo.get_all_tables();
+    let all_courses = app.repo.get_all_courses();
     let table = state
         .current_binding
         .and_then(|tid| tables.iter().find(|t| t.id == tid).cloned())
-        .or_else(|| app.pipeline.current_table().cloned());
-    let Some(t) = table else {
-        app.widget_edits.preview = None;
-        return;
-    };
+        .or_else(|| {
+            sleepy_app::widgets::instance_data::select_current_table(
+                &tables,
+                &all_courses,
+                app.repo.prefs().get_current_table_id(),
+            )
+            .cloned()
+        });
     let now_dt = app.data_now();
     let today = now_dt.date();
     let now_min = Some(
@@ -289,9 +293,10 @@ fn rebuild_edit_preview(app: &mut ShellApp, scheme: &WakeUpColorScheme, dark: bo
                 .parse::<i32>()
                 .unwrap_or(0),
     );
-    let courses = app.repo.get_courses(t.id);
-    let transfers = app.repo.prefs_mut().get_holiday_transfers(t.id);
-    let period_table = t.period_table_id.and_then(|pid| app.repo.get_period(pid));
+    let courses = table
+        .as_ref()
+        .map(|t| app.repo.get_courses(t.id))
+        .unwrap_or_default();
     let enabled = sleepy_app::widgets::instance_data::nearest_busy_enabled_for_family(
         app.repo.prefs(),
         family,
@@ -301,30 +306,44 @@ fn rebuild_edit_preview(app: &mut ShellApp, scheme: &WakeUpColorScheme, dark: bo
     } else {
         sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses
     };
-    let display = sleepy_app::widgets::week_display::resolve(
-        &t.start_date,
-        t.max_week,
+    let source = table.map(|t| {
+        let transfers = app.repo.prefs_mut().get_holiday_transfers(t.id);
+        let period_table = t.period_table_id.and_then(|pid| app.repo.get_period(pid));
+        let t = t.hydrated_with(period_table.as_ref(), today);
+        let display = sleepy_app::widgets::week_display::resolve(
+            &t.start_date,
+            t.max_week,
+            now_dt,
+            &courses,
+            &t.time_json,
+            enabled,
+            &transfers,
+            trigger,
+        );
+        WidgetWeekSource {
+            table: t,
+            courses: courses.clone(),
+            display,
+            transfers,
+            period_table,
+        }
+    });
+    let mut forms = sleepy_app::host::float_runtime::edit_preview_forms(
+        source.as_ref(),
+        family,
         now_dt,
-        &courses,
-        &t.time_json,
-        enabled,
-        &transfers,
-        trigger,
+        app.repo.prefs(),
+        dark,
     );
-    let source = WidgetWeekSource {
-        table: t,
-        courses: courses.clone(),
-        display,
-        transfers,
-        period_table,
-    };
-    let resolved_today = source.resolved_today(today);
-    let mut forms = sleepy_app::widgets::instance_data::assemble_widget_forms(&source, now_dt);
-    forms.today.is_dark = dark;
-    forms.week.is_dark = dark;
-    forms.two_day.is_dark = dark;
-    app.widget_edits
-        .apply_to_forms(&instance, &source, &mut forms, today, app.repo.prefs());
+    if let Some(source) = source.as_ref() {
+        app.widget_edits
+            .apply_to_forms(&instance, source, &mut forms, today, app.repo.prefs());
+    } else {
+        let appearance = appearance_store::read(&app.widget_edits.appearance, id);
+        forms.today.appearance = Some(appearance.clone());
+        forms.two_day.appearance = Some(appearance.clone());
+        forms.week.appearance = Some(appearance);
+    }
 
     let neutral = crate::course_neutral_argb(scheme);
     let colorless = app.repo.prefs().is_widget_colorless();
@@ -357,13 +376,19 @@ fn rebuild_edit_preview(app: &mut ShellApp, scheme: &WakeUpColorScheme, dark: bo
         );
         colors.insert(course.id, color);
     }
+    // WidgetAppearancePreview 的样例仅存于预览，固定颜色与安卓样例逐字一致。
+    for course in forms.today.courses.iter().filter(|c| c.table_id == -1) {
+        if let Ok(color) = u32::from_str_radix(course.color.trim_start_matches('#'), 16) {
+            colors.insert(course.id, color);
+        }
+    }
 
     app.widget_edits.preview = Some(EditPreviewData {
         family,
         today: forms.today,
         two_day: forms.two_day,
         week: forms.week,
-        resolved_today,
+        resolved_today: today,
         now_min,
         colors,
         neutral,
@@ -779,18 +804,34 @@ mod tests {
         );
     }
 
-    /// 未绑到任何课表(也没有默认课表)时"没有数据", 预览整块不画: preview
-    /// 缓存是 None。绑定课表后(Today 族)重新装配, 才产出 Some, 且族/锚日都
-    /// 对得上(family=Today, resolved_today=装配时的 now)。
+    /// 无课表时使用仅编辑页存在的样例，绑定真实课表后仍从真实数据规则装配。
     #[test]
-    fn rebuild_edit_preview_none_until_table_bound_then_builds_today_family() {
+    fn rebuild_edit_preview_samples_without_table_then_rebuilds_on_binding() {
         let (mut app, _, id) = fixture("TodayWidgetReceiver");
+        app.test_now = Some(
+            NaiveDate::from_ymd_opt(2026, 9, 7)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
         open(&mut app, id);
         let scheme = sleepy_app::theme::palette::light_scheme();
 
-        // 没有数据(未绑表、也没有默认当前表): 不产出预览。
+        // 样例不落库，不创建虚假的用户课表。
         rebuild_edit_preview(&mut app, &scheme, false, id);
-        assert!(app.widget_edits.preview.is_none());
+        let preview = app.widget_edits.preview.as_ref().unwrap();
+        assert_eq!(
+            preview
+                .today
+                .courses
+                .iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>(),
+            [-1, -2]
+        );
+        assert_eq!(preview.colors.get(&-1), Some(&0xFF6750A4));
+        assert!(app.repo.get_all_courses().is_empty());
+        assert!(app.repo.get_all_tables().is_empty());
 
         let table_id = app
             .repo
