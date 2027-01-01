@@ -378,6 +378,18 @@
       "fixture": "golden"
     },
     {
+      "id": "p05_import",
+      "batch": "P05",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": ["p05_pure_period", "p05_file_confirm", "p05_jw_confirm", "p05_conflict_preview", "p05_conflict_busy", "p05_selection", "p05_selection_partial", "p05_entry_create", "p05_entry_add", "p05_error_progress"],
+      "width": 480,
+      "height": 900,
+      "fixture": "golden",
+      "note": "公开导入确认、选课与入口绘制。预热三帧，纹理增量按帧合并。"
+    },
+    {
       "id": "p09_dialogs",
       "batch": "P09",
       "enabled": true,

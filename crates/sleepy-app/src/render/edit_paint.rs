@@ -2052,7 +2052,7 @@ fn paint_sv_panel_gradient(painter: &egui::Painter, rect: egui::Rect, hue: f32) 
 
 /// 色相条连续渐变(取代旧的 64 段纯色矩形): 7 个色标横向插值, 不加圆角(安卓
 /// HueSlider 本就不裁角)。
-fn paint_hue_strip_gradient(painter: &egui::Painter, rect: egui::Rect) {
+pub(crate) fn paint_hue_strip_gradient(painter: &egui::Painter, rect: egui::Rect) {
     let stops = COLOR_PICKER_HUE_STOPS;
     let mut mesh = egui::Mesh::default();
     mesh.reserve_vertices(2 * stops);

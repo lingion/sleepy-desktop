@@ -6,7 +6,7 @@
 //! setHolidayStyle(require 两值域)。bf26c0a 已闭本地态+点击回传,
 //! 本锁补 prefs 实值播种 + typed setter 写穿 + 显式落盘接线。
 
-use sleepy_app::host::prefs_bridge::{read_segmented, write_segmented};
+use sleepy_app::host::prefs_bridge::{read_segmented, read_toggle, write_segmented, write_toggle};
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
 
 fn prefs() -> AppPrefs<JsonFilePrefs> {
@@ -87,5 +87,67 @@ fn main_wires_prefs_seed_write_through_and_persist() {
     assert!(
         src.contains(".persist()"),
         "写穿后必须显式落盘(基线 apply 对位)"
+    );
+}
+
+const TOGGLE_KEYS: [&str; 21] = [
+    "settings_show_view_switcher",
+    "settings_appearance_header_date",
+    "settings_nearest_busy_day",
+    "settings_nearest_busy_day_scope_schedule",
+    "settings_nearest_busy_day_scope_today",
+    "settings_nearest_busy_day_scope_widget_today",
+    "settings_nearest_busy_day_scope_widget_twoday",
+    "settings_nearest_busy_day_scope_widget_weekgrid",
+    "settings_nearest_busy_day_scope_widget_weeklist",
+    "settings_week_two_column",
+    "settings_week_hide_empty",
+    "settings_week_alias",
+    "settings_grid_alias",
+    "settings_grid_adaptive_height",
+    "settings_grid_pinch_zoom",
+    "settings_grid_auto_hide_evening",
+    "settings_grid_show_separators",
+    "settings_grid_long_break_spacing",
+    "settings_holiday_holiday",
+    "settings_holiday_weekend",
+    "settings_appearance_workday_visible",
+];
+
+fn read_all_toggles(p: &AppPrefs<JsonFilePrefs>) -> Vec<bool> {
+    TOGGLE_KEYS
+        .iter()
+        .map(|key| read_toggle(p, key).expect("对照表内的 key 必须可读"))
+        .collect()
+}
+
+#[test]
+fn toggle_each_key_flips_only_its_own_setting() {
+    for (index, &key) in TOGGLE_KEYS.iter().enumerate() {
+        let mut p = prefs();
+        let before = read_all_toggles(&p);
+        let initial = before[index];
+        assert_eq!(read_toggle(&p, key), Some(initial), "{key} 初值读取");
+        assert!(write_toggle(&mut p, key, !initial), "{key} 必须命中对照表");
+        assert_eq!(read_toggle(&p, key), Some(!initial), "{key} 写后读回取反");
+        let after = read_all_toggles(&p);
+        for (other, (b, a)) in before.iter().zip(after.iter()).enumerate() {
+            if other != index {
+                assert_eq!(b, a, "写 {key} 不得改变 {}", TOGGLE_KEYS[other]);
+            }
+        }
+    }
+}
+
+#[test]
+fn toggle_unknown_key_reads_none_and_writes_nothing() {
+    let mut p = prefs();
+    let before = read_all_toggles(&p);
+    assert_eq!(read_toggle(&p, "settings_unknown_toggle"), None);
+    assert!(!write_toggle(&mut p, "settings_unknown_toggle", true));
+    assert_eq!(
+        read_all_toggles(&p),
+        before,
+        "未知 key 写入不得改动任何对照键"
     );
 }

@@ -47,17 +47,22 @@ pub(crate) fn paint_import_entry(
     // acceptPreview(基线 ImportSheet.kt:456-468)。同步折算: reqwest
     // blocking 在 UI 帧内执行(桌面单线程宿主, 真实网络延迟归 CI 冒烟)。
     if action == Some(sleepy_app::render::import::EntryPaintAction::ParseText) {
-        if let Some(transport) = app.import_transport.clone() {
-            app.run_import_parse(&transport);
-        } else if let Some(state) = app.import_state.as_mut() {
-            // desktop_new (修复轮 1 F4): 桌面 reqwest client 构造可失败
-            // (TLS 后端初始化), 基线 ImportSheet.kt:1973-1981 的
-            // HttpURLConnection 构造无对位失败分支; 此报错面为桌面
-            // 新增, 复用 ReadFailed 诊断槽, 文案保留。
-            state.report_error(
-                sleepy_app::screens::import::entry::ImportError::ReadFailed,
-                "网络客户端初始化失败",
+        let target = app.import_target_table_id;
+        if let Some(state) = app.import_state.as_mut() {
+            state.set_loading(true);
+        }
+        let transport = app.import_transport.clone();
+        let outcome =
+            sleepy_app::screens::import::preview_chain::build_import_preview_live_optional(
+                &app.import_text,
+                target,
+                transport.as_ref().map(|transport| {
+                    transport as &dyn sleepy_app::desktop::wakeup_client::WakeUpTransport
+                }),
             );
+        app.dispatch_preview_outcome(outcome, target);
+        if let Some(state) = app.import_state.as_mut() {
+            state.set_loading(false);
         }
     }
     if action == Some(sleepy_app::render::import::EntryPaintAction::TogglePaste) {

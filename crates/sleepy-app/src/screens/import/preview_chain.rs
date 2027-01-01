@@ -120,6 +120,32 @@ pub fn build_import_preview_live(
     )
 }
 
+/// 外部文本与粘贴共用；客户端缺席不影响离线文件，分享码返回明确的本地化错误。
+pub fn build_import_preview_live_optional(
+    text: &str,
+    table_id: i64,
+    transport: Option<&dyn WakeUpTransport>,
+) -> PreviewOutcome {
+    struct Unavailable;
+    impl WakeUpTransport for Unavailable {
+        fn post_form(
+            &self,
+            _url: &str,
+            _body: &str,
+            _headers: &[(String, String)],
+        ) -> Result<crate::desktop::wakeup_client::PostReply, String> {
+            Err(crate::render::strings::resolve_string("jw_fetch_network"))
+        }
+    }
+    if transport.is_none() && protocol::looks_like_share_code(text) {
+        return PreviewOutcome::Rejected {
+            error: ImportError::ReadFailed,
+            detail: crate::render::strings::resolve_string("jw_fetch_network"),
+        };
+    }
+    build_import_preview_live(text, table_id, transport.unwrap_or(&Unavailable))
+}
+
 /// 断点 E 落地入口(`JwImportActivity.kt:1118-1212` `onHtmlCaptured` 解析成功
 /// 分支对位, 到“进配置确认页”为止)。`host_wiring::LoginHost` 产出的
 /// `ParsedCapture` 已经是协议解析完成的课程数据, 不重新走文本 →

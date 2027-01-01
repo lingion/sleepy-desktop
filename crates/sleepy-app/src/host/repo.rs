@@ -805,6 +805,20 @@ impl<S: PrefsStore, F: Fn() -> i64 + Clone> Repo<S, F> {
         WriteGlue::persist_new_group_hues(mode, anchor, &mut dao, courses);
     }
 
+    /// recalcAllCourses (AppearanceScreen.kt:150): 全部课程按 id 排序后整体重排色相, 返回重排的组数。
+    pub fn recalc_all_course_hues(&mut self) -> usize {
+        let mut courses = self.get_all_courses();
+        courses.sort_by_key(|course| course.id);
+        let gids: Vec<String> = courses
+            .iter()
+            .map(|course| course.group_id.clone())
+            .collect();
+        let mode = self.prefs.get_course_color_mode();
+        let anchor = resolve_anchor_from_prefs(&self.prefs, &FixedOs(self.os_dark));
+        let mut dao = SqlCourseColorDao::new(&self.conn);
+        WriteGlue::recalc_all(mode, anchor, &mut dao, &gids)
+    }
+
     /// 契约测试直改表行(jw 源字段播种), 绕开捕获与守卫 — 仅测试用。
     pub fn update_table_row_for_test(&self, t: &TimeTable) {
         self.update_table_row(t).expect("test table row update");
