@@ -149,6 +149,21 @@ fn glass_action_format(color: Color32) -> egui::TextFormat {
     }
 }
 
+/// 两个原生动作以最宽文案能否放进等宽单元决定横排；三键和长文案
+/// 整组竖排。普通主题的比例宽度规则保留在 dialog_action_layout。
+pub fn glass_action_layout(required: &[f32], available: f32) -> DialogActionLayout {
+    let available = available.max(0.0);
+    let count = required.len();
+    let cell = ((available - DIALOG_ACTION_SPACING_DP * count.saturating_sub(1) as f32)
+        / count.max(1) as f32)
+        .max(0.0);
+    if count <= 2 && required.iter().all(|width| *width <= cell) {
+        DialogActionLayout::Horizontal(vec![cell; count])
+    } else {
+        DialogActionLayout::Vertical(available)
+    }
+}
+
 /// 玻璃动作区的 16 内缩由外壳独占；这里仅负责 12/8 文本内距、48 最小
 /// 高度与 17/21 字阶。正文内的按钮不会进入此路径。
 pub fn show_glass_dialog_actions(
@@ -179,7 +194,7 @@ pub fn show_glass_dialog_actions(
                 + 24.0
         })
         .collect();
-    let layout = dialog_action_layout(&required, DIALOG_ACTION_SPACING_DP, available);
+    let layout = glass_action_layout(&required, available);
     let widths = match &layout {
         DialogActionLayout::Horizontal(widths) => widths.clone(),
         DialogActionLayout::Vertical(width) => vec![*width; entries.len()],
@@ -219,7 +234,7 @@ pub fn show_glass_dialog_actions(
             .wrap()
             .fill(fill)
             .stroke(egui::Stroke::NONE)
-            .corner_radius(255)
+            .corner_radius(egui::CornerRadius::same(255))
             .min_size(egui::vec2(widths[index], height));
         let response = ui
             .add_enabled_ui(

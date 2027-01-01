@@ -80,3 +80,53 @@ fn g097_glass_actions_have_native_type_and_body_keeps_its_style() {
         .unwrap();
     assert_ne!(body.galley.job.sections[0].format.font_id.size, 17.0);
 }
+
+#[test]
+fn g099_equal_cells_use_widest_label_and_three_actions_stack() {
+    use sleepy_app::render::dialog_actions::{glass_action_layout, DialogActionLayout};
+    assert_eq!(
+        glass_action_layout(&[40.0, 90.0], 208.0),
+        DialogActionLayout::Horizontal(vec![100.0, 100.0])
+    );
+    assert_eq!(
+        glass_action_layout(&[40.0, 101.0], 208.0),
+        DialogActionLayout::Vertical(208.0)
+    );
+    assert_eq!(
+        glass_action_layout(&[40.0, 40.0, 40.0], 500.0),
+        DialogActionLayout::Vertical(500.0)
+    );
+}
+
+#[test]
+fn g099_painted_short_actions_are_equal_and_long_pair_wraps_together() {
+    for confirm in [
+        "Save",
+        "A very long translated confirmation action which must wrap",
+    ] {
+        let ctx = context();
+        let _ = paint(&ctx, input(0.0), UiStyle::LiquidGlass, confirm);
+        let _ = paint(&ctx, input(1.0), UiStyle::LiquidGlass, confirm);
+        let out = paint(&ctx, input(2.0), UiStyle::LiquidGlass, confirm);
+        let primary = light_scheme().primary;
+        let fill = egui::Color32::from_rgba_unmultiplied(primary.r(), primary.g(), primary.b(), 31);
+        let buttons: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Rect(rect) if rect.fill == fill => Some(rect.rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(buttons.len(), 2);
+        assert!((buttons[0].width() - buttons[1].width()).abs() < 0.5);
+        assert!((buttons[0].height() - buttons[1].height()).abs() < 0.5);
+        if confirm == "Save" {
+            assert!((buttons[0].top() - buttons[1].top()).abs() < 0.5);
+            assert!((buttons[1].left() - buttons[0].right() - 8.0).abs() < 0.5);
+        } else {
+            assert!((buttons[1].top() - buttons[0].bottom() - 8.0).abs() < 0.5);
+            assert!(buttons[1].height() > 48.0);
+        }
+    }
+}
