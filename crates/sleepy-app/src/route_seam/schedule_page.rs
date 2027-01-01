@@ -251,6 +251,14 @@ pub(crate) fn paint_schedule(
     app.float_state
         .sync_settled_week(selected_week, pager.pager.settled());
     store_week_pager(ui.ctx(), pager);
+    // app-closeout 义务 8b: remember(selectedTableId, selectedWeek)
+    // 键变重建选区态(ScheduleScreen.kt:168)，按选中周同步，不等翻页动画结束。
+    sleepy_app::screens::schedule::sync_quick_add_session(
+        &mut app.quick_add_state,
+        &mut app.quick_add_key,
+        app.pipeline.selected_table_id(),
+        selected_week,
+    );
     // ScheduleScreen.kt:218–266 按整表课程分流，选中周为空仍保留正常视图。
     if app.pipeline.tables().is_empty() || app.pipeline.courses().is_empty() {
         app.float_grid_effects.reset();
@@ -542,16 +550,8 @@ fn paint_schedule_week_content(
     if app.schedule_snapshot.is_none() {
         app.schedule_grid_rect = None;
     }
-    // app-closeout 义务 8b: remember(selectedTableId, selectedWeek)
-    // 键变重建选区态(ScheduleScreen.kt:168); 网格空态早退也收层
-    // (CourseTableView.kt:208-210 LaunchedEffect dismiss)。
+    // 网格空态早退也收层(CourseTableView.kt:208-210 LaunchedEffect dismiss)。
     if interactive {
-        sleepy_app::screens::schedule::sync_quick_add_session(
-            &mut app.quick_add_state,
-            &mut app.quick_add_key,
-            app.pipeline.selected_table_id(),
-            week,
-        );
         if app.schedule_snapshot.is_none() {
             app.quick_add_state.dismiss();
         }
