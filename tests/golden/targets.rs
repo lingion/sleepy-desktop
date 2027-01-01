@@ -1705,7 +1705,9 @@ fn paint_shell_frame(
                     egui::Id::unique(("p07-route-body", target)),
                     |ui| {
                         for _ in 0..3 {
-                            ui.label(sleepy_app::render::strings::resolve_string("course_name"));
+                            ui.label(sleepy_app::render::strings::resolve_string(
+                                "course_field_name",
+                            ));
                             ui.add_space(24.0);
                             ui.label(sleepy_app::render::strings::resolve_string(
                                 "course_teacher",
@@ -1745,7 +1747,9 @@ fn paint_shell_frame(
                     glass.then_some(PipelineTier::Full),
                     egui::Id::unique(("p07-tab-body", selected)),
                     |ui| {
-                        ui.label(sleepy_app::render::strings::resolve_string("course_name"));
+                        ui.label(sleepy_app::render::strings::resolve_string(
+                            "course_field_name",
+                        ));
                         ui.add_space(32.0);
                         ui.label(sleepy_app::render::strings::resolve_string(
                             "course_teacher",
@@ -1761,6 +1765,8 @@ fn paint_shell_frame(
         "p07_course_new" | "p07_course_edit" | "p07_course_quick"
     ) {
         let glass = ui_style == UiStyle::LiquidGlass;
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, scheme.background);
         sleepy_app::render::subpage_shell::show_course_editor_scaffold(
             ui,
             scheme,
@@ -1769,7 +1775,9 @@ fn paint_shell_frame(
             header_variant != "p07_course_quick",
             header_variant == "p07_course_edit",
             |ui| {
-                ui.label(sleepy_app::render::strings::resolve_string("course_name"));
+                ui.label(sleepy_app::render::strings::resolve_string(
+                    "course_field_name",
+                ));
             },
         );
         return;
@@ -1782,6 +1790,8 @@ fn paint_shell_frame(
         use sleepy_app::screens::mine::settings::layout::SettingsStyle;
         let glass = ui_style == UiStyle::LiquidGlass;
         let id = egui::Id::unique("p07-subpage-scene");
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, scheme.background);
         show_pinned_subpage(
             ui,
             scheme,
@@ -1791,7 +1801,9 @@ fn paint_shell_frame(
             id,
             |ui| {
                 for _ in 0..20 {
-                    ui.label(sleepy_app::render::strings::resolve_string("course_name"));
+                    ui.label(sleepy_app::render::strings::resolve_string(
+                        "course_field_name",
+                    ));
                     ui.add_space(56.0);
                 }
             },
