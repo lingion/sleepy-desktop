@@ -10,6 +10,7 @@ use sleepy_app::render::choice_menu::ChoiceSession;
 use sleepy_app::render::settings::{show_general_page, show_widget_page};
 use sleepy_app::screens::mine::settings::general::UndoState;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+use sleepy_app::screens::mine::settings::widget::GlobalCardState;
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme};
 
@@ -120,12 +121,14 @@ fn general_page_high_refresh_is_a_material_switch_when_off() {
 fn widget_page_toggles_are_all_material_switches() {
     let scheme = light_scheme();
     let (mut colorless, mut separator, mut vert_punct) = (true, false, true);
+    let mut card_state = GlobalCardState::default();
     let shapes = run_in_pane(|ui| {
         let _ = show_widget_page(
             ui,
             &scheme,
             CLASSIC,
             true,
+            &mut card_state,
             &mut colorless,
             &mut separator,
             &mut vert_punct,

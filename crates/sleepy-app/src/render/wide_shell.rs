@@ -103,7 +103,11 @@ pub struct WideShellEnv<'a> {
 
 /// 背景圆角容器(:148-149): 16dp。
 pub fn paint_wide_background(painter: &Painter, rect: Rect, density: f32, bg: u32) {
-    painter.rect_filled(rect, 16.0 * density, argb_with_alpha(bg, 255));
+    painter.rect_filled(
+        rect,
+        16.0 * density,
+        crate::widgets::scheme_host::argb_to_color32(bg),
+    );
 }
 
 /// 表头标签(:154-179): 竖排=左侧节次号, 横排=顶部星期/日期 + 节次号/起止时间。

@@ -35,6 +35,7 @@ use sleepy_app::screens::mine::settings::display::{
     CommonRow, CommonRowKind, DisplayRow, DisplayRowKind,
 };
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+use sleepy_app::screens::mine::settings::widget::GlobalCardState;
 use sleepy_app::screens::schedule::float_drag::CourseFloatState;
 // course_detail 只在 cfg(test) 模块经 use super::* 使用, 同条件门控。
 use sleepy_app::desktop::notify::{DesktopNotification, NotificationSink};
@@ -873,6 +874,14 @@ struct ShellApp {
     widget_colorless: bool,
     widget_separator: bool,
     widget_vert_punct: bool,
+    widget_global_card: GlobalCardState,
+    /// 小组件设置页刷新按钮提示(mine_refresh_widgets_done 对位 WidgetSettingsScreen.kt
+    /// :217-220 snackbar.showSnackbar); 仅刷新按钮点击时置位, 开关改变刷新时不置位。
+    widget_toast: Option<String>,
+    /// widget_toast 的到期时间戳(ui.input().time 口径), 同 import_toast_until 先例:
+    /// 首次绘制时 get_or_insert(now + 4.0), 到时清空两字段; 再次点击刷新前先置 None
+    /// 重新计时。离开该页期间也按时间过期, 不另加清理入口。
+    widget_toast_until: Option<f64>,
     appearance_mode: String,
     import_state: Option<ImportEntryState>,
     import_text: String,
@@ -1338,6 +1347,9 @@ impl ShellApp {
         let general_undo_state = sleepy_app::screens::mine::settings::general::UndoState::initial(
             repo.prefs().get_undo_depth(),
         );
+        let widget_colorless = repo.prefs().is_widget_colorless();
+        let widget_separator = repo.prefs().is_widget_separator();
+        let widget_vert_punct = repo.prefs().is_vert_punct_replace();
         Self {
             repo,
             pipeline: sleepy_app::host::schedule_pipeline::SchedulePipeline::new(),
@@ -1379,9 +1391,12 @@ impl ShellApp {
             table_reminder: Default::default(),
             custom_theme_editor: None,
             header_settings: None,
-            widget_colorless: false,
-            widget_separator: false,
-            widget_vert_punct: false,
+            widget_colorless,
+            widget_separator,
+            widget_vert_punct,
+            widget_global_card: GlobalCardState::default(),
+            widget_toast: None,
+            widget_toast_until: None,
             appearance_mode,
             import_state: None,
             import_text: String::new(),
@@ -2155,25 +2170,34 @@ impl ShellApp {
         }
     }
 
-    /// 义务 11: confirm_import 宿主装配 + 成功后重跑装载链与 prefs 重读
+    /// 义务 11: confirm_import 宿主装配 + 导入后重跑装载链与 prefs 重读
     /// (基线 StateFlow 自动重组的桌面显式对位)。
     fn run_backup_import(&mut self, mode: sleepy_core::migration::executor::ImportMode) {
-        let result = self
-            .backup_chain
-            .confirm_import(mode, &mut self.repo, &mut self.prefs_files);
-        if result.is_some() {
-            let _ = self.prefs_files.persist_all();
-            // 恢复链写的是 prefs_files 里那份独立 JsonFilePrefs 实例, 不经过
-            // self.repo.prefs() 的 put_*, 所以它的 dirty 哨兵不会被点亮——
-            // 这正是我们想要的: 帧末/退出落盘不会拿内存里的旧值把刚恢复的
-            // 内容覆盖回去。但 self.repo.prefs() 的内存态这时仍是恢复前的
-            // 旧值, 重读主文件追上磁盘, 否则这次恢复在 UI 和后续任何一次
-            // 真实改动都不可见/有被覆盖风险。
-            if let Err(e) = self.repo.prefs_mut().store_mut().reload() {
-                eprintln!("备份恢复后重读主偏好失败: {e}");
-            }
-            self.reload_data();
+        if let Err(e) = self.repo.prefs().store().persist_if_changed() {
+            eprintln!("恢复备份前落盘主偏好失败: {e}");
+            self.backup_chain.dismiss_import_dialog();
+            self.backup_chain.import_read_failed();
+            return;
         }
+        self.prefs_files.discard_cached();
+        let Some(outcome) =
+            self.backup_chain
+                .confirm_import(mode, &mut self.repo, &mut self.prefs_files)
+        else {
+            return;
+        };
+        if outcome.succeeded {
+            if let Err(e) = self.prefs_files.persist_all() {
+                eprintln!("备份恢复后落盘偏好失败: {e}");
+                self.backup_chain.import_read_failed();
+            }
+        }
+        // 导入失败时数据库也可能已部分更新；丢弃文档快照并刷新内存。
+        self.prefs_files.discard_cached();
+        if let Err(e) = self.repo.prefs_mut().reload_from_disk() {
+            eprintln!("备份恢复后重读主偏好失败: {e}");
+        }
+        self.reload_data();
     }
 
     /// app-closeout 义务 1: 时间戳素材(基线 SimpleDateFormat(Date()) 对位,
@@ -2654,6 +2678,10 @@ impl ShellApp {
             Some(true) => {
                 let stamp = self.webdav_stamp_parts();
                 let now_millis = self.data_now().and_utc().timestamp_millis();
+                if let Err(e) = self.repo.prefs().store().persist_if_changed() {
+                    eprintln!("WebDAV 上传前落盘主偏好失败: {e}");
+                }
+                self.prefs_files.discard_cached();
                 if let Some(host) = self.webdav.as_mut() {
                     host.confirm_upload(
                         &mut self.backup_chain,
@@ -5400,7 +5428,11 @@ impl ShellApp {
                     scheme.on_background,
                 );
                 if page == Subpage::WidgetManagement {
-                    let action = sleepy_app::screens::widgets::ui::management_add_button(ui);
+                    let action = sleepy_app::screens::widgets::ui::management_add_button(
+                        ui,
+                        scheme,
+                        settings_style,
+                    );
                     route_seam::widget_management::dispatch(self, action);
                 }
                 if page == Subpage::PeriodEdit && self.period_edit.is_some() {
@@ -5419,9 +5451,13 @@ impl ShellApp {
             Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
             Subpage::ImportEntry => self.paint_import_entry(ui, scheme, ui_style, dark),
             Subpage::EditTable => route_seam::edit_table::paint(self, ui, scheme),
-            Subpage::WidgetManagement => route_seam::widget_management::paint(self, ui, scheme),
-            Subpage::WidgetEdit(id) => route_seam::widget_edit::paint(self, ui, scheme, id),
-            Subpage::WidgetGallery => self.paint_widget_gallery(ui, scheme),
+            Subpage::WidgetManagement => {
+                route_seam::widget_management::paint(self, ui, scheme, settings_style)
+            }
+            Subpage::WidgetEdit(id) => {
+                route_seam::widget_edit::paint(self, ui, scheme, settings_style, id)
+            }
+            Subpage::WidgetGallery => self.paint_widget_gallery(ui, scheme, settings_style),
             Subpage::CourseEdit => self.paint_course_edit(ui, scheme),
             Subpage::SchoolSelect => {
                 route_seam::school_select::paint(self, ui, scheme, settings_style, ui_style, dark)
@@ -5438,7 +5474,9 @@ impl ShellApp {
             Subpage::HeaderSettings => {
                 route_seam::header_settings::paint(self, ui, scheme, settings_style)
             }
-            Subpage::WidgetSettings => route_seam::widget_settings::paint(self, ui, scheme),
+            Subpage::WidgetSettings => {
+                route_seam::widget_settings::paint(self, ui, scheme, settings_style)
+            }
             Subpage::TableHoliday(table_id) => {
                 route_seam::table_holiday::paint(self, ui, scheme, settings_style, table_id)
             }
@@ -8627,9 +8665,8 @@ impl ShellApp {
                     (today_data, two_day, week, today)
                 }
             };
-            // 取色: AppPrefs.isCourseColorless + CourseHueStore 持久 hue(基线
-            // TodayWidget :78-83), groupRows 与 LessonRow 同族。
-            let colorless = self.repo.prefs().is_course_colorless();
+            // 小组件取色独立于课表底色开关(WidgetBitmapRenderers.kt:398)。
+            let colorless = self.repo.prefs().is_widget_colorless();
             let hue_map: HashMap<String, f32> = {
                 let mut dao =
                     sleepy_app::host::repo::SqlCourseColorDao::new(self.repo.connection());
@@ -8726,8 +8763,13 @@ impl ShellApp {
         }
     }
 
-    fn paint_widget_gallery(&mut self, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
-        route_seam::widget_gallery::paint_widget_gallery(self, ui, scheme)
+    fn paint_widget_gallery(
+        &mut self,
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+    ) {
+        route_seam::widget_gallery::paint_widget_gallery(self, ui, scheme, settings_style)
     }
 
     /// 详情弹层: sheet_shell 外壳(遮罩/点外关闭/把手/玻璃外形,
@@ -8944,7 +8986,7 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::Mine(MineRoute::ScheduleDisplay) => "课表设置",
         Subpage::Mine(MineRoute::Reminder) => "reminder_title",
         Subpage::Mine(MineRoute::Holiday) => "节假日与调休",
-        Subpage::Mine(MineRoute::Widget) => "小组件",
+        Subpage::Mine(MineRoute::Widget) => "mine_widget",
         Subpage::Mine(MineRoute::General) => "通用",
         Subpage::Mine(MineRoute::Backup) => "备份与恢复",
         Subpage::Mine(MineRoute::About) => "关于",
@@ -8963,7 +9005,7 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::CustomThemeEditor => "theme_custom_edit",
         Subpage::PeriodEdit => "period_table_edit_title",
         Subpage::HeaderSettings => "appearance_period_header",
-        Subpage::WidgetSettings => "小组件设置",
+        Subpage::WidgetSettings => "mine_widget",
         Subpage::TableHoliday(_) => "节假日与调休",
         Subpage::CreatePeriodTable => "period_tables_title",
         // 审查条目 14: 原先直接写死中文字面量, 调用处(约第 4290 行)把
@@ -12293,7 +12335,8 @@ mod host_backup_wiring {
         let toast = app
             .backup_chain
             .confirm_import(ImportMode::Merge, &mut app.repo, &mut prefs)
-            .expect("合并导入应执行");
+            .expect("合并导入应执行")
+            .message;
         assert_eq!("导入完成：1 张课表、0 门课程", toast);
         assert!(!app.backup_chain.show_import_dialog());
         assert!(app.backup_chain.pending_import_bytes().is_none());
@@ -13297,6 +13340,86 @@ mod prefs_frame_persist_fix {
             AppPrefs::new(after_real_change).is_update_check_enabled(),
             "恢复后的真实改动必须能正常落盘"
         );
+    }
+
+    #[test]
+    fn repeated_merge_restore_keeps_setting_absent_from_backup() {
+        use sleepy_app::host::backup_chain::BackupChain;
+        use sleepy_core::migration::executor::ImportMode;
+        use sleepy_core::prefs::keys::KEY_SHOW_DATE;
+
+        let data = TestDataDir::new();
+        let store = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let mut app = ShellApp::new(AppPrefs::new(store), None, Some(data.paths())).unwrap();
+        app.repo.prefs_mut().set_update_check_enabled(false);
+        app.persist_prefs_frame_end();
+        assert!(
+            !app.repo.prefs().store().contains(KEY_SHOW_DATE),
+            "导出前没有写过日期开关，备份不含这个键"
+        );
+        let backup =
+            BackupChain::export_complete_backup(&app.repo, &app.prefs_files, 1_700_000_000_000)
+                .expect("导出成功");
+
+        app.backup_chain.stage_import_bytes(backup.clone());
+        app.run_backup_import(ImportMode::Overwrite);
+        assert_eq!(app.backup_chain.refresh_widgets_requests(), 1);
+        app.repo.prefs_mut().set_show_date(false);
+        app.persist_prefs_frame_end();
+
+        app.backup_chain.stage_import_bytes(backup);
+        app.run_backup_import(ImportMode::Merge);
+        assert_eq!(app.backup_chain.refresh_widgets_requests(), 2);
+        assert!(
+            !app.repo.prefs().is_show_date(),
+            "第二次 Merge 必须保留两次恢复之间修改的本地设置"
+        );
+        app.persist_prefs_frame_end();
+        let on_disk = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        assert!(
+            !AppPrefs::new(on_disk).is_show_date(),
+            "备份里没有的设置在第二次恢复及帧末落盘后仍须保留"
+        );
+    }
+
+    #[test]
+    fn corrupt_restore_keeps_disk_contents_and_unpersisted_changes() {
+        use sleepy_app::host::backup_chain::BackupChain;
+        use sleepy_core::migration::executor::ImportMode;
+
+        let data = TestDataDir::new();
+        let store = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let mut app = ShellApp::new(AppPrefs::new(store), None, Some(data.paths())).unwrap();
+        app.repo.prefs_mut().set_update_check_enabled(false);
+        app.persist_prefs_frame_end();
+        let backup =
+            BackupChain::export_complete_backup(&app.repo, &app.prefs_files, 1_700_000_000_000)
+                .expect("导出成功");
+        app.backup_chain.stage_import_bytes(backup);
+        app.run_backup_import(ImportMode::Overwrite);
+        app.repo.prefs_mut().set_update_check_enabled(true);
+        app.persist_prefs_frame_end();
+        let before = std::fs::read(data.paths().prefs()).unwrap();
+
+        // 坏包不得把上次恢复的文档重新写盘。
+        app.backup_chain
+            .stage_import_bytes(b"not a backup package".to_vec());
+        app.run_backup_import(ImportMode::Overwrite);
+        assert_eq!(std::fs::read(data.paths().prefs()).unwrap(), before);
+        assert!(app.repo.prefs().is_update_check_enabled());
+
+        // 恢复入口必须先保存这一帧尚未落盘的设置，失败后仍能读到。
+        app.repo.prefs_mut().set_show_date(false);
+        assert!(app.repo.prefs().store().has_pending_changes());
+        app.backup_chain
+            .stage_import_bytes(b"not a backup package".to_vec());
+        app.run_backup_import(ImportMode::Merge);
+        assert!(!app.repo.prefs().is_show_date());
+        app.persist_prefs_frame_end();
+        let on_disk = JsonFilePrefs::open(data.paths().prefs()).expect("主偏好文档");
+        let reread = AppPrefs::new(on_disk);
+        assert!(!reread.is_show_date());
+        assert!(reread.is_update_check_enabled());
     }
 }
 
@@ -18101,6 +18224,745 @@ mod host_widget_refresh_wiring {
         assert!(app.schedule_toast.is_some(), "空栈 toast");
         assert_eq!(repo_now, app.repo.refresh_widgets_requests());
         assert_eq!(pipe_now, app.pipeline.refresh_widgets_requests());
+    }
+}
+
+#[cfg(test)]
+mod widget_settings_page_wiring {
+    //! 小组件设置页课表显示入口/刷新按钮/开关刷新接通(WidgetSettingsScreen.kt
+    //! :89-91 items_non_empty、:166-170/:177-181/:203-207 三开关、:185-195
+    //! onOpenScheduleDisplay、:212-231 刷新按钮)。
+
+    use super::*;
+    use sleepy_app::screens::widgets::create::build_create_request;
+
+    fn widget_app() -> ShellApp {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 21)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        app
+    }
+
+    fn place_one_instance(app: &mut ShellApp) {
+        let variant = &sleepy_app::widgets::forms::all_widget_variants()[0];
+        let request = build_create_request(variant, None).unwrap();
+        app.float_widgets.register(request);
+    }
+
+    fn ctx() -> egui::Context {
+        let c = egui::Context::default();
+        install_fonts(&c);
+        c
+    }
+
+    fn paint_widget(c: &egui::Context, app: &mut ShellApp) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            app.paint_mine_route(ui, MineRoute::Widget, &scheme, style);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// 同 ctx 三帧点击(布局帧 → 按下帧 → 抬起帧), 目标 = 指定文案第一处。
+    fn click_text(c: &egui::Context, app: &mut ShellApp, text: &str) {
+        let first = paint_widget(c, app);
+        let pos = first
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Text(t) if t.galley.job.text == text => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .next()
+            .unwrap_or_else(|| panic!("小组件设置页应渲染文案 {text}"));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..base.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_mine_route(ui, MineRoute::Widget, &scheme, style);
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..base
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_mine_route(ui, MineRoute::Widget, &scheme, style);
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn shared_display_click_routes_and_close_returns() {
+        let mut app = widget_app();
+        app.subpages.push(Subpage::Mine(MineRoute::Widget));
+        let c = ctx();
+        let title = resolve_string("settings_widget_shared_display");
+        click_text(&c, &mut app, &title);
+        assert_eq!(
+            app.subpages.last().copied(),
+            Some(Subpage::Mine(MineRoute::ScheduleDisplay)),
+            "点击共享课表显示应路由到 ScheduleDisplay"
+        );
+        app.close_subpage();
+        assert_eq!(
+            app.subpages.last().copied(),
+            Some(Subpage::Mine(MineRoute::Widget)),
+            "返回应回到小组件设置页"
+        );
+    }
+
+    #[test]
+    fn refresh_button_visible_only_with_placed_instances() {
+        let mut app = widget_app();
+        let c = ctx();
+        let refresh_title = resolve_string("mine_refresh_widgets");
+        let empty = paint_widget(&c, &mut app);
+        assert!(
+            !empty.shapes.iter().any(
+                |cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == refresh_title)
+            ),
+            "无实例时不应出现刷新按钮"
+        );
+        place_one_instance(&mut app);
+        let with_item = paint_widget(&c, &mut app);
+        assert!(
+            with_item.shapes.iter().any(
+                |cl| matches!(&cl.shape, egui::Shape::Text(t) if t.galley.job.text == refresh_title)
+            ),
+            "有实例时应出现刷新按钮"
+        );
+    }
+
+    #[test]
+    fn refresh_click_bumps_requests_and_shows_toast() {
+        let mut app = widget_app();
+        place_one_instance(&mut app);
+        let c = ctx();
+        let before = app.repo.refresh_widgets_requests();
+        let refresh_title = resolve_string("mine_refresh_widgets");
+        click_text(&c, &mut app, &refresh_title);
+        assert_eq!(
+            before + 1,
+            app.repo.refresh_widgets_requests(),
+            "点刷新应产出一次刷新请求"
+        );
+        assert_eq!(
+            Some(resolve_string("mine_refresh_widgets_done")),
+            app.widget_toast,
+            "点刷新应显示完成提示"
+        );
+    }
+
+    /// 经典主题开关行文字点击不翻值(既有契约), 要拨开关须点开关轨道本体;
+    /// 轨道几何取 render/settings.rs 的 SWITCH_TRACK_W_DP/H_DP。
+    fn click_first_switch_track(c: &egui::Context, app: &mut ShellApp) {
+        let first = paint_widget(c, app);
+        let pos = first
+            .shapes
+            .iter()
+            .filter_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r)
+                    if (r.rect.width() - sleepy_app::render::settings::SWITCH_TRACK_W_DP).abs()
+                        < 0.6
+                        && (r.rect.height() - sleepy_app::render::settings::SWITCH_TRACK_H_DP)
+                            .abs()
+                            < 0.6 =>
+                {
+                    Some(r.rect.center())
+                }
+                _ => None,
+            })
+            .next()
+            .unwrap_or_else(|| panic!("小组件设置页应渲染至少一个开关轨道"));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let base = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..base.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_mine_route(ui, MineRoute::Widget, &scheme, style);
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..base
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_mine_route(ui, MineRoute::Widget, &scheme, style);
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn toggle_click_bumps_requests_without_toast() {
+        let mut app = widget_app();
+        let c = ctx();
+        let before = app.repo.refresh_widgets_requests();
+        let before_colorless = app.widget_colorless;
+        click_first_switch_track(&c, &mut app);
+        assert_ne!(
+            before_colorless, app.widget_colorless,
+            "点开关轨道本体应翻转开关值"
+        );
+        assert_eq!(
+            before + 1,
+            app.repo.refresh_widgets_requests(),
+            "拨开关应产出一次刷新请求"
+        );
+        assert_eq!(None, app.widget_toast, "拨开关不应显示提示");
+    }
+
+    #[test]
+    fn refresh_toast_appears_then_expires_on_timeout() {
+        let mut app = widget_app();
+        place_one_instance(&mut app);
+        let c = ctx();
+        let refresh_title = resolve_string("mine_refresh_widgets");
+        click_text(&c, &mut app, &refresh_title);
+        assert_eq!(
+            app.widget_toast,
+            Some(resolve_string("mine_refresh_widgets_done")),
+            "点刷新按钮后应显示完成提示"
+        );
+        app.widget_toast_until = Some(0.0);
+        let _ = paint_widget(&c, &mut app);
+        assert_eq!(app.widget_toast, None, "到期后再画一帧提示应消失");
+    }
+}
+
+#[cfg(test)]
+mod widget_edit_scroll_confirm_dialog {
+    //! widgets-2 本批: 编辑页滚动开关(settings_toggle_row)与确认弹窗
+    //! (dialog_action_buttons)真实绘制接线锁(WidgetEditScrollSection.kt)。
+    //! 开关显示值取自状态, 取消确认后必须回到关闭; 已打开再点击直接写入
+    //! 关闭, 不弹确认。弹窗/布局打开后先空画两帧再点。
+
+    use super::*;
+    use sleepy_app::screens::widgets::create::build_create_request;
+    use sleepy_app::widgets::cores::scroll;
+    use sleepy_app::widgets::forms::all_widget_variants;
+
+    fn fixture() -> (ShellApp, i32) {
+        let conn = sleepy_core::db::open_memory().unwrap();
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut app = ShellApp::with_repo(
+            sleepy_app::host::repo::Repo::new(conn, prefs, || 1_700_000_000_000),
+            None,
+        );
+        let variant = all_widget_variants()
+            .iter()
+            .find(|v| v.receiver_name == "TodayWidgetReceiver")
+            .unwrap();
+        let request = build_create_request(variant, None).unwrap();
+        let id = app.float_widgets.register(request);
+        (app, id)
+    }
+
+    fn ctx() -> egui::Context {
+        let c = egui::Context::default();
+        install_fonts(&c);
+        // egui::Modal 的外壳 Area 默认 fade_in(true), 新出现时按
+        // Style::animation_time 把内容整体 multiply_opacity(新打开那几帧
+        // 透明度小于 1), 确认弹窗底色矩形因此与 surface_container_high
+        // 不再逐字节相等, dialog_backdrop_rects 过滤不到。测试里关掉动画,
+        // 让弹窗一出现就是满不透明度。
+        c.all_styles_mut(|s| s.animation_time = 0.0);
+        c
+    }
+
+    fn input() -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 2400.0),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn input_with_width(width: f32) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(width, 2400.0),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn paint_with_input(
+        c: &egui::Context,
+        app: &mut ShellApp,
+        id: i32,
+        raw: egui::RawInput,
+    ) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let mut out = c.run_ui(raw, |ui| {
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// 确认弹窗底色矩形: surface_container_high 填充且圆角为 ExtraLarge
+    /// (28dp)的矩形, 用于区分开关轨道等其它同色元素。
+    fn dialog_backdrop_rects(output: &egui::FullOutput) -> Vec<egui::epaint::RectShape> {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        output
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.surface_container_high && r.corner_radius.nw == 28 =>
+                {
+                    Some(r.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn paint(c: &egui::Context, app: &mut ShellApp, id: i32) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let mut out = c.run_ui(input(), |ui| {
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// 开关轨道(material_switch, 52x32, corner=16)无论开合都是这个外形, 但
+    /// 编辑页外观卡里课程色标记、剩余课程胶囊也是同形开关且排在滚动行前
+    /// 面, 不能只取第一个。改为先定位滚动行标题文字
+    /// (widget_scroll_dialog_title)的纵坐标, 再在所有同形矩形里取与之
+    /// 最接近的一个。只能在确认弹窗未打开时调用(弹窗标题可能与行标题重
+    /// 名)。
+    fn switch_center(output: &egui::FullOutput) -> egui::Pos2 {
+        let title = resolve_string("widget_scroll_dialog_title");
+        let title_y = output
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.job.text == title => {
+                    Some((t.pos + t.galley.size() / 2.0).y)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("应画出文案 {title:?}"));
+        output
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Rect(r)
+                    if (r.rect.width() - 52.0).abs() < 0.5
+                        && (r.rect.height() - 32.0).abs() < 0.5 =>
+                {
+                    Some(r.rect.center())
+                }
+                _ => None,
+            })
+            .min_by(|a, b| {
+                (a.y - title_y)
+                    .abs()
+                    .partial_cmp(&(b.y - title_y).abs())
+                    .unwrap()
+            })
+            .inspect(|pos| {
+                let diff = (pos.y - title_y).abs();
+                assert!(
+                    diff <= 40.0,
+                    "滚动开关轨道与滚动行标题纵坐标相差 {diff}, 超出 40 的容差"
+                );
+            })
+            .expect("应画出滚动开关轨道")
+    }
+
+    fn text_center(output: &egui::FullOutput, needle: &str) -> egui::Pos2 {
+        output
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Text(t) if t.galley.job.text == needle => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("应画出文案 {needle:?}"))
+    }
+
+    fn click_point(
+        c: &egui::Context,
+        app: &mut ShellApp,
+        id: i32,
+        pos: egui::Pos2,
+    ) -> egui::FullOutput {
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let style = app.settings_style(UiStyle::Classic);
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..input()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..input()
+        };
+        let mut out = c.run_ui(release, |ui| {
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    #[test]
+    fn clicking_switch_shows_confirm_without_writing() {
+        let (mut app, id) = fixture();
+        route_seam::widget_edit::open(&mut app, id);
+        let c = ctx();
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let probe = paint(&c, &mut app, id);
+        let center = switch_center(&probe);
+        let _ = click_point(&c, &mut app, id, center);
+        assert!(
+            app.widget_edits.confirming,
+            "点开关应先弹出确认窗, 不直接写入"
+        );
+        assert_eq!(
+            scroll::read(&app.widget_edits.scroll, id),
+            None,
+            "确认窗弹出前值不应改变"
+        );
+    }
+
+    #[test]
+    fn cancel_confirmation_keeps_scroll_closed() {
+        let (mut app, id) = fixture();
+        route_seam::widget_edit::open(&mut app, id);
+        let c = ctx();
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let probe = paint(&c, &mut app, id);
+        let switch = switch_center(&probe);
+        let _ = click_point(&c, &mut app, id, switch);
+        assert!(app.widget_edits.confirming);
+
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let dialog = paint(&c, &mut app, id);
+        let cancel_text = resolve_string("widget_scroll_dialog_cancel");
+        let cancel_pos = text_center(&dialog, &cancel_text);
+        let _ = click_point(&c, &mut app, id, cancel_pos);
+
+        assert!(!app.widget_edits.confirming, "点取消应关闭确认窗");
+        assert_eq!(
+            scroll::read(&app.widget_edits.scroll, id),
+            None,
+            "取消不应写入"
+        );
+        let after = paint(&c, &mut app, id);
+        let scroll_center = switch_center(&after);
+        let switch_rect = after
+            .shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                egui::Shape::Rect(r)
+                    if (r.rect.width() - 52.0).abs() < 0.5
+                        && (r.rect.height() - 32.0).abs() < 0.5
+                        && r.rect.contains(scroll_center) =>
+                {
+                    Some(r.clone())
+                }
+                _ => None,
+            })
+            .expect("取消后仍应画出开关轨道");
+        assert_eq!(
+            switch_rect.fill,
+            sleepy_app::theme::palette::light_scheme().surface_variant,
+            "取消后开关显示值必须回到关闭(未选中轨道色)"
+        );
+    }
+
+    #[test]
+    fn confirm_click_writes_scroll_on() {
+        let (mut app, id) = fixture();
+        route_seam::widget_edit::open(&mut app, id);
+        let c = ctx();
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let probe = paint(&c, &mut app, id);
+        let switch = switch_center(&probe);
+        let _ = click_point(&c, &mut app, id, switch);
+        assert!(app.widget_edits.confirming);
+
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let dialog = paint(&c, &mut app, id);
+        let confirm_text = resolve_string("widget_scroll_dialog_confirm");
+        let confirm_pos = text_center(&dialog, &confirm_text);
+        let _ = click_point(&c, &mut app, id, confirm_pos);
+
+        assert!(!app.widget_edits.confirming, "点确认应关闭确认窗");
+        assert_eq!(
+            scroll::read(&app.widget_edits.scroll, id),
+            Some(true),
+            "点确认应写入打开"
+        );
+    }
+
+    /// 先用真实点击流程(点开关→点确认)把值打开, 再点一次开关必须直接写
+    /// 关闭, 不弹确认(ScrollToggleDecision::Write 直达分支)。
+    #[test]
+    fn clicking_switch_when_already_on_writes_off_directly() {
+        let (mut app, id) = fixture();
+        route_seam::widget_edit::open(&mut app, id);
+        let c = ctx();
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let probe = paint(&c, &mut app, id);
+        let switch = switch_center(&probe);
+        let _ = click_point(&c, &mut app, id, switch);
+        assert!(app.widget_edits.confirming);
+
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let dialog = paint(&c, &mut app, id);
+        let confirm_text = resolve_string("widget_scroll_dialog_confirm");
+        let confirm_pos = text_center(&dialog, &confirm_text);
+        let _ = click_point(&c, &mut app, id, confirm_pos);
+        assert_eq!(scroll::read(&app.widget_edits.scroll, id), Some(true));
+
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let probe2 = paint(&c, &mut app, id);
+        let switch2 = switch_center(&probe2);
+        let _ = click_point(&c, &mut app, id, switch2);
+
+        assert!(!app.widget_edits.confirming, "从打开点到关闭不应弹确认窗");
+        assert_eq!(
+            scroll::read(&app.widget_edits.scroll, id),
+            Some(false),
+            "从打开点到关闭应直接写入"
+        );
+    }
+
+    #[test]
+    fn dialog_has_single_backdrop_rect() {
+        let (mut app, id) = fixture();
+        route_seam::widget_edit::open(&mut app, id);
+        let c = ctx();
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let probe = paint(&c, &mut app, id);
+        let switch = switch_center(&probe);
+        let _ = click_point(&c, &mut app, id, switch);
+        assert!(app.widget_edits.confirming);
+
+        for _ in 0..2 {
+            let _ = paint(&c, &mut app, id);
+        }
+        let dialog = paint(&c, &mut app, id);
+        let backdrops = dialog_backdrop_rects(&dialog);
+        assert_eq!(
+            backdrops.len(),
+            1,
+            "Modal 自带 Frame::popup 之外不应再套一层同色底框, 只应有一个 \
+             surface_container_high 的大底色矩形"
+        );
+    }
+
+    #[test]
+    fn dialog_fits_narrow_viewport() {
+        let (mut app, id) = fixture();
+        route_seam::widget_edit::open(&mut app, id);
+        let c = ctx();
+        let narrow = input_with_width(400.0);
+        for _ in 0..2 {
+            let _ = paint_with_input(&c, &mut app, id, narrow.clone());
+        }
+        let probe = paint_with_input(&c, &mut app, id, narrow.clone());
+        let switch = switch_center(&probe);
+        let press = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(switch),
+                egui::Event::PointerButton {
+                    pos: switch,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::default(),
+                },
+            ],
+            ..narrow.clone()
+        };
+        let mut mid = c.run_ui(press, |ui| {
+            let scheme = sleepy_app::theme::palette::light_scheme();
+            let style = app.settings_style(UiStyle::Classic);
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        mid.textures_delta.clear();
+        let release = egui::RawInput {
+            events: vec![egui::Event::PointerButton {
+                pos: switch,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::default(),
+            }],
+            ..narrow.clone()
+        };
+        let mut out = c.run_ui(release, |ui| {
+            let scheme = sleepy_app::theme::palette::light_scheme();
+            let style = app.settings_style(UiStyle::Classic);
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
+        });
+        out.textures_delta.clear();
+        assert!(app.widget_edits.confirming);
+
+        for _ in 0..2 {
+            let _ = paint_with_input(&c, &mut app, id, narrow.clone());
+        }
+        let dialog = paint_with_input(&c, &mut app, id, narrow.clone());
+        let backdrops = dialog_backdrop_rects(&dialog);
+        assert_eq!(backdrops.len(), 1);
+        let rect = backdrops[0].rect;
+        assert!(
+            rect.min.x >= 0.0 && rect.max.x <= 400.0,
+            "视口宽 400 时弹窗左右都不应超出视口, 实际 {:?}",
+            rect
+        );
     }
 }
 
