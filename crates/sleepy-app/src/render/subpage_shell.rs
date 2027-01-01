@@ -634,20 +634,24 @@ pub fn show_pinned_subpage<R>(
                 .max_rect(body_rect),
             |ui| {
                 ui.set_clip_rect(body_rect);
-                egui::ScrollArea::vertical().id_salt(id).show(ui, |ui| {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin::symmetric(
-                            content_horizontal_inset_dp() as i8,
-                            0,
-                        ))
-                        .show(ui, |ui| {
-                            if glass {
-                                ui.add_space(TOP_APP_BAR_HEIGHT_DP);
-                            }
-                            content(ui)
-                        })
-                        .inner
-                })
+                // 横向占满正文，内容较窄时空白处也能滚动。
+                egui::ScrollArea::vertical()
+                    .id_salt(id)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(
+                                content_horizontal_inset_dp() as i8,
+                                0,
+                            ))
+                            .show(ui, |ui| {
+                                if glass {
+                                    ui.add_space(TOP_APP_BAR_HEIGHT_DP);
+                                }
+                                content(ui)
+                            })
+                            .inner
+                    })
             },
         )
         .inner;
