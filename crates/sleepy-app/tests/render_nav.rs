@@ -699,3 +699,184 @@ mod lens_motion {
         assert!(settled.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO);
     }
 }
+
+mod icon_motion {
+    use super::*;
+    use egui::Shape;
+    use sleepy_app::render::nav::motion::{
+        animated_icon_shape, fast_out_slow_in, part_transform, IconMotion, IconPhase, PartTransform,
+    };
+
+    #[test]
+    fn icon_keyframes_have_numeric_midpoints_and_exact_150ms_terminals() {
+        assert!((fast_out_slow_in(0.5) - 0.775_561_3).abs() < 0.000_01);
+        let mut page = IconMotion::new(Tab::Today);
+        page.advance(Tab::Schedule, 0.0, true);
+        assert_eq!(page.phase(Tab::Schedule).pulse, 0.0);
+        page.advance(Tab::Schedule, 0.025, true);
+        assert!((page.phase(Tab::Schedule).pulse - 0.5).abs() < 0.000_01);
+        page.advance(Tab::Schedule, 0.025, true);
+        assert!((page.phase(Tab::Schedule).pulse - 1.0).abs() < 0.000_01);
+        page.advance(Tab::Schedule, 0.05, true);
+        assert!((page.phase(Tab::Schedule).pulse - 0.224_438_7).abs() < 0.000_01);
+        page.advance(Tab::Schedule, 0.05, true);
+        assert_eq!(page.phase(Tab::Schedule), IconPhase::default());
+        assert!(!page.needs_frame());
+        for tab in [Tab::Today, Tab::Mine, Tab::Manage] {
+            let mut motion = IconMotion::new(Tab::Schedule);
+            motion.advance(tab, 0.0, true);
+            for _ in 0..3 {
+                motion.advance(tab, 0.025, true);
+            }
+            let middle = motion.phase(tab);
+            if tab == Tab::Manage {
+                assert!(
+                    (middle.spin_rad - std::f32::consts::FRAC_PI_2 * 0.775_561_3).abs() < 0.000_01
+                );
+            } else {
+                assert!((middle.pulse - 0.224_438_7).abs() < 0.000_01);
+            }
+            for _ in 0..3 {
+                motion.advance(tab, 0.025, true);
+            }
+            assert_eq!(motion.phase(tab).pulse, 0.0);
+            assert_eq!(
+                motion.phase(tab).spin_rad,
+                if tab == Tab::Manage {
+                    std::f32::consts::FRAC_PI_2
+                } else {
+                    0.0
+                }
+            );
+            assert!(!motion.needs_frame());
+        }
+    }
+
+    #[test]
+    fn icon_parts_follow_android_stagger_pop_and_head_pivots() {
+        let half = IconPhase {
+            pulse: 0.5,
+            spin_rad: 0.0,
+        };
+        assert_eq!(
+            part_transform(Tab::Schedule, 0, half),
+            PartTransform::default()
+        );
+        assert!((part_transform(Tab::Schedule, 1, half).scale[0] - 0.68).abs() < 0.000_01);
+        let last = part_transform(Tab::Schedule, 6, half);
+        assert!((last.scale[0] - 0.256_666_7).abs() < 0.000_01);
+        assert!((last.alpha - 0.416_666_7).abs() < 0.000_01);
+        assert!((part_transform(Tab::Today, 1, half).scale[0] - 0.85).abs() < 0.000_01);
+        let head = part_transform(
+            Tab::Mine,
+            0,
+            IconPhase {
+                pulse: 0.875,
+                spin_rad: 0.0,
+            },
+        );
+        assert!((head.rotation_rad.to_degrees() - 15.75).abs() < 0.000_01);
+        assert!((head.translation[0] - 1.05).abs() < 0.000_01);
+        assert_eq!(part_transform(Tab::Mine, 1, half), PartTransform::default());
+        assert!((part_transform(Tab::Manage, 1, half).scale[0] - 1.12).abs() < 0.000_01);
+    }
+
+    #[test]
+    fn icon_mesh_moves_the_head_about_android_pivot_and_keeps_body_stable() {
+        let rect = Rect::from_min_size(egui::pos2(40.0, 80.0), egui::vec2(24.0, 24.0));
+        for density in [1.0, 2.0] {
+            let shape = |pulse| {
+                let Shape::Vec(parts) = animated_icon_shape(
+                    Tab::Mine,
+                    rect,
+                    egui::Color32::BLACK,
+                    IconPhase {
+                        pulse,
+                        spin_rad: 0.0,
+                    },
+                    density,
+                )
+                .unwrap() else {
+                    panic!("缺少人头和身体部件")
+                };
+                parts
+            };
+            let rest = shape(1.0);
+            let moving = shape(0.875);
+            assert_eq!(rest[1], moving[1], "身体不得跟随人头摇摆");
+            let (Shape::Mesh(before), Shape::Mesh(after)) = (&rest[0], &moving[0]) else {
+                panic!("缺少人头网格")
+            };
+            assert!(!before.vertices.is_empty());
+            assert_eq!(before.vertices.len(), after.vertices.len());
+            // NavIconParts.kt:118-120、174：pivot=(12,10)，此相位转 15.75°、右移 1.05。
+            let pivot = egui::pos2(52.0, 90.0);
+            let (sin, cos) = 15.75_f32.to_radians().sin_cos();
+            for (a, b) in before.vertices.iter().zip(&after.vertices) {
+                let v = a.pos - pivot;
+                let expected =
+                    pivot + egui::vec2(v.x * cos - v.y * sin + 1.05, v.x * sin + v.y * cos);
+                assert!((b.pos - expected).length() < 0.000_02);
+            }
+        }
+    }
+
+    #[test]
+    fn icon_cold_start_coalescing_frame_clamp_and_zero_duration_are_stable() {
+        let mut motion = IconMotion::new(Tab::Schedule);
+        motion.advance(Tab::Schedule, 0.05, true);
+        assert!(!motion.needs_frame());
+        motion.advance(Tab::Today, 0.0, true);
+        motion.advance(Tab::Today, 0.025, true);
+        let phase = motion.phase(Tab::Today);
+        motion.advance(Tab::Mine, 0.0, true);
+        motion.advance(Tab::Today, 0.0, true);
+        assert_eq!(motion.phase(Tab::Today), phase, "重选不能重置在飞脉冲");
+        let mut capped = motion.clone();
+        motion.advance(Tab::Today, 30.0, true);
+        capped.advance(Tab::Today, 0.05, true);
+        assert_eq!(motion.phase(Tab::Today), capped.phase(Tab::Today));
+        motion.advance(Tab::Manage, 0.0, false);
+        assert_eq!(
+            motion.phase(Tab::Manage).spin_rad,
+            std::f32::consts::FRAC_PI_2
+        );
+        for tab in [Tab::Schedule, Tab::Today, Tab::Mine] {
+            assert_eq!(motion.phase(tab), IconPhase::default());
+            assert!(animated_icon_shape(
+                tab,
+                Rect::from_min_size(Pos2::ZERO, egui::vec2(24.0, 24.0)),
+                egui::Color32::BLACK,
+                motion.phase(tab),
+                1.0,
+            )
+            .is_none());
+        }
+        assert!(!motion.needs_frame());
+    }
+
+    #[test]
+    fn gear_hold_uses_critical_spring_and_release_freezes_without_repaint() {
+        let mut motion = IconMotion::new(Tab::Schedule);
+        motion.set_pressed(Tab::Manage, true);
+        motion.advance(Tab::Schedule, 0.05, true);
+        let omega_t = 50.0_f64.sqrt() * 0.05;
+        let expected = std::f64::consts::FRAC_PI_6 * (1.0 - (1.0 + omega_t) * (-omega_t).exp());
+        assert!((f64::from(motion.phase(Tab::Manage).spin_rad) - expected).abs() < 0.000_001);
+        assert!(motion.needs_frame());
+        motion.set_pressed(Tab::Manage, false);
+        let stopped = motion.phase(Tab::Manage);
+        for _ in 0..20 {
+            motion.advance(Tab::Schedule, 0.05, true);
+        }
+        assert_eq!(motion.phase(Tab::Manage), stopped);
+        assert!(!motion.needs_frame());
+        motion.set_pressed(Tab::Manage, true);
+        motion.advance(Tab::Schedule, 0.0, false);
+        assert_eq!(
+            motion.phase(Tab::Manage).spin_rad,
+            stopped.spin_rad + std::f32::consts::FRAC_PI_6
+        );
+        assert!(!motion.needs_frame());
+    }
+}
