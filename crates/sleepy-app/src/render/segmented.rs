@@ -28,6 +28,7 @@ use egui::{Color32, Id, Pos2, Rect, Response, Sense, Ui, Vec2};
 
 use sleepy_glass::physics::{SpringDescription, SpringState};
 
+use crate::render::strings::resolve_string;
 use crate::theme::fonts::medium_family;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
@@ -37,6 +38,7 @@ use crate::theme::type_scale::{text_format, TypeToken};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SegmentOption<T> {
     pub value: T,
+    /// 支持资源键或已解析文案；每帧绘制时解析，模型不缓存当前语言。
     pub label: String,
     pub badge: Option<String>,
 }
@@ -666,6 +668,7 @@ fn paint_segment_label(
     seg_rect: Rect,
     thumb_rect: Rect,
 ) {
+    let label = resolve_string(&option.label);
     let weight = if selected_now {
         medium_family()
     } else {
@@ -681,15 +684,16 @@ fn paint_segment_label(
     } else {
         colors.unselected_content
     };
-    label_job.append(&option.label, 0.0, label_format.clone());
+    label_job.append(&label, 0.0, label_format.clone());
     let label_galley = ui.painter().layout_job(label_job);
 
     let badge_galley = option.badge.as_ref().map(|text| {
+        let text = resolve_string(text);
         let mut badge_job = egui::text::LayoutJob::default();
         let mut badge_format = text_format(TypeToken::LabelSmall);
         badge_format.font_id.family = weight.clone();
         badge_format.color = Color32::WHITE;
-        badge_job.append(text, 0.0, badge_format);
+        badge_job.append(&text, 0.0, badge_format);
         ui.painter().layout_job(badge_job)
     });
 
@@ -707,7 +711,7 @@ fn paint_segment_label(
     // 逐字符着色同义)。
     let rects = char_rects_of(&label_galley);
     let char_colors = segment_char_colors(
-        &option.label,
+        &label,
         label_pos.x,
         &rects,
         thumb_rect,
@@ -718,7 +722,7 @@ fn paint_segment_label(
         ui,
         label_pos,
         &label_galley,
-        &option.label,
+        &label,
         &char_colors,
         &label_format,
     );
