@@ -3,13 +3,21 @@ use std::collections::{BTreeMap, HashMap};
 
 use chrono::{Datelike, NaiveDate};
 use sleepy_app::host::float_runtime::FloatWidgetInstance;
+use sleepy_app::render::edit_paint::{show_color_picker, CourseEditAction};
+use sleepy_app::render::import::{dialog_action_buttons, DialogButton};
 use sleepy_app::render::strings::resolve_string_locale;
+use sleepy_app::screens::edit::color_picker::ColorPickerState;
+use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::screens::widgets::edit::{
-    appearance_store, build_edit_sections, build_edit_state, scroll_confirm, EditReloadInputs,
-    EditState, ScrollConfirmDecision, ScrollToggleDecision,
+    add_custom_color_effects, appearance_store, build_edit_sections, build_edit_state,
+    remove_custom_color_effects, scroll_confirm, EditAppearancePreview, EditPreviewData,
+    EditReloadInputs, EditState, ScrollConfirmDecision, ScrollToggleDecision,
 };
 use sleepy_app::screens::widgets::ui::{show_edit_page, EditPaintAction};
 use sleepy_app::theme::palette::WakeUpColorScheme;
+use sleepy_app::theme::shape::{corner_radius, ShapeToken};
+use sleepy_app::theme::type_scale::{text_format, TypeToken};
+use sleepy_app::widgets::appearance::format_rgb_hex;
 use sleepy_app::widgets::cores::{compact_window, edit::display_binding, scroll};
 use sleepy_app::widgets::geometry::compact_window_dates;
 use sleepy_app::widgets::instance_data::{WidgetFormModels, WidgetWeekSource};
@@ -24,15 +32,33 @@ use crate::{ShellApp, Subpage};
 pub(crate) struct WidgetEdits {
     // 未编辑时沿用创建请求。显式选择默认课表后，None 必须覆盖创建时的绑定。
     bindings: HashMap<i32, Option<i64>>,
-    scroll: HashMap<String, bool>,
+    pub(crate) scroll: HashMap<String, bool>,
     compact: HashMap<String, bool>,
     wide: HashMap<String, String>,
     appearance: BTreeMap<String, PrefValue>,
     active: Option<EditState>,
-    confirming: bool,
+    pub(crate) confirming: bool,
+    /// 自定义取色弹窗状态(:391-401 showColorPicker); 离开编辑页或换一个小组件时清掉。
+    color_picker: Option<ColorPickerState>,
+    /// 外观区预览数据缓存: 打开编辑页/绑定课表/别名改变时才重新装配一次,
+    /// 不随外观滑杆/色块改动而重建(外观改动只在绘制时现织, 见 paint())。
+    preview: Option<EditPreviewData>,
+    /// 置位后下一次 paint() 重新装配一次 preview, 随即清掉; open()/BindTable/
+    /// SetAlias 置位, 取代给 open/dispatch 都加 ui/ctx 参数的改法。
+    preview_dirty: bool,
 }
 
 impl WidgetEdits {
+    /// 让下一次编辑页绘制重新装配预览，不暴露缓存状态的写权限。
+    pub(super) fn mark_preview_dirty(&mut self) {
+        self.preview_dirty = true;
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_preview_dirty(&self) -> bool {
+        self.preview_dirty
+    }
+
     pub(crate) fn binding(&self, instance: &FloatWidgetInstance) -> Option<i64> {
         self.bindings
             .get(&instance.widget_id)
@@ -53,6 +79,9 @@ impl WidgetEdits {
         {
             self.active = None;
             self.confirming = false;
+            self.color_picker = None;
+            self.preview = None;
+            self.preview_dirty = false;
         }
     }
 
@@ -111,6 +140,8 @@ pub(crate) fn open(app: &mut ShellApp, id: i32) {
     }
     let edits = &mut app.widget_edits;
     edits.confirming = false;
+    edits.color_picker = None;
+    edits.preview_dirty = true;
     edits.active = Some(build_edit_state(&EditReloadInputs {
         widget_id: id,
         tables: app
@@ -141,10 +172,12 @@ fn dispatch(app: &mut ShellApp, id: i32, action: EditPaintAction) {
         EditPaintAction::BindTable(table) => {
             state.current_binding = display_binding(table);
             edits.bindings.insert(id, state.current_binding);
+            edits.preview_dirty = true;
         }
         EditPaintAction::SetAlias(value) => {
             app.repo.prefs_mut().set_widget_use_alias(value);
             state.use_alias = value;
+            edits.preview_dirty = true;
         }
         EditPaintAction::SetCompactTodayFirst(value) => {
             compact_window::write(&mut edits.compact, id, value);
@@ -167,13 +200,232 @@ fn dispatch(app: &mut ShellApp, id: i32, action: EditPaintAction) {
             scroll::write(&mut edits.scroll, id, value);
             state.scroll_enabled = value;
         }
+        EditPaintAction::OpenColorPicker => {
+            // 无主题可用的兜底路径(直调 dispatch, 如测试): 取当前底色, 缺省交给
+            // ColorPickerState::new 自身的解析失败回落(:63-69 → 0xFF6750A4)。
+            // paint() 正常路径在调用本函数前已用 scheme.surface 截获同一动作,
+            // 本分支不会在真实绘制帧里触发。
+            let initial = state
+                .appearance
+                .background_color_hex
+                .clone()
+                .unwrap_or_default();
+            edits.color_picker = Some(ColorPickerState::new(&initial));
+            return;
+        }
+        EditPaintAction::RemoveCustomColor(hex) => {
+            let Some(effects) = remove_custom_color_effects(state, &hex) else {
+                return;
+            };
+            appearance_store::remove_custom_color(&mut edits.appearance, &hex);
+            if effects.appearance_write {
+                appearance_store::write(&mut edits.appearance, id, &effects.appearance);
+            }
+            state.custom_background_colors = effects.custom_colors;
+            state.appearance = appearance_store::read(&edits.appearance, id);
+        }
     }
     app.pipeline.request_widgets_refresh();
 }
 
-pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme, id: i32) {
-    if app.subpages.last() != Some(&Subpage::WidgetEdit(id)) {
+/// 外观区预览数据装配(WidgetWeekDataLoader + 各族 loadDataSync 单点消费,
+/// 与悬浮小窗 paint_float_widgets 同一管线, 只是单实例、不开视口)。只在
+/// 调用方判定 preview_dirty 时跑一次, 不随每帧重读库。宽网格两族
+/// (WeekGridVertical/WeekGridHorizontal) 与其余族同一条装配路径,
+/// 不再提前跳出: 画廊/悬浮小窗画宽网格读的周数据同一份, WideGrid
+/// 分区用这里产出的 preview 画真实预览(状态判定见
+/// screens::widgets::edit::wide_preview_status_for)。
+fn rebuild_edit_preview(app: &mut ShellApp, scheme: &WakeUpColorScheme, dark: bool, id: i32) {
+    let Some(state) = app
+        .widget_edits
+        .active
+        .as_ref()
+        .filter(|s| s.widget_id == id)
+    else {
+        app.widget_edits.preview = None;
         return;
+    };
+    let Some(family) = state
+        .receiver_simple_name
+        .as_deref()
+        .and_then(sleepy_app::host::float_runtime::family_for_receiver)
+    else {
+        app.widget_edits.preview = None;
+        return;
+    };
+    let Some(instance) = app
+        .float_widgets
+        .instances()
+        .iter()
+        .find(|i| i.widget_id == id)
+        .cloned()
+    else {
+        app.widget_edits.preview = None;
+        return;
+    };
+    let tables = app.repo.get_all_tables();
+    let all_courses = app.repo.get_all_courses();
+    let table = state
+        .current_binding
+        .and_then(|tid| tables.iter().find(|t| t.id == tid).cloned())
+        .or_else(|| {
+            sleepy_app::widgets::instance_data::select_current_table(
+                &tables,
+                &all_courses,
+                app.repo.prefs().get_current_table_id(),
+            )
+            .cloned()
+        });
+    let now_dt = app.data_now();
+    let today = now_dt.date();
+    let now_min = Some(
+        now_dt
+            .time()
+            .format("%H")
+            .to_string()
+            .parse::<i32>()
+            .unwrap_or(0)
+            * 60
+            + now_dt
+                .time()
+                .format("%M")
+                .to_string()
+                .parse::<i32>()
+                .unwrap_or(0),
+    );
+    let courses = table
+        .as_ref()
+        .map(|t| app.repo.get_courses(t.id))
+        .unwrap_or_default();
+    let enabled = sleepy_app::widgets::instance_data::nearest_busy_enabled_for_family(
+        app.repo.prefs(),
+        family,
+    );
+    let trigger = if app.repo.prefs().is_nearest_busy_day_empty_day_trigger() {
+        sleepy_app::widgets::week_display::NearestBusyDayTrigger::EmptyDay
+    } else {
+        sleepy_app::widgets::week_display::NearestBusyDayTrigger::AfterClasses
+    };
+    let source = table.map(|t| {
+        let transfers = app.repo.prefs_mut().get_holiday_transfers(t.id);
+        let period_table = t.period_table_id.and_then(|pid| app.repo.get_period(pid));
+        let t = t.hydrated_with(period_table.as_ref(), today);
+        let display = sleepy_app::widgets::week_display::resolve(
+            &t.start_date,
+            t.max_week,
+            now_dt,
+            &courses,
+            &t.time_json,
+            enabled,
+            &transfers,
+            trigger,
+        );
+        WidgetWeekSource {
+            table: t,
+            courses: courses.clone(),
+            display,
+            transfers,
+            period_table,
+        }
+    });
+    let mut forms = sleepy_app::host::float_runtime::edit_preview_forms(
+        source.as_ref(),
+        family,
+        now_dt,
+        app.repo.prefs(),
+        dark,
+    );
+    if let Some(source) = source.as_ref() {
+        app.widget_edits
+            .apply_to_forms(&instance, source, &mut forms, today, app.repo.prefs());
+    } else {
+        let appearance = appearance_store::read(&app.widget_edits.appearance, id);
+        forms.today.appearance = Some(appearance.clone());
+        forms.two_day.appearance = Some(appearance.clone());
+        forms.week.appearance = Some(appearance);
+    }
+
+    let neutral = crate::course_neutral_argb(scheme);
+    let colorless = app.repo.prefs().is_widget_colorless();
+    let hue_map: HashMap<String, f32> = {
+        let mut dao = sleepy_app::host::repo::SqlCourseColorDao::new(app.repo.connection());
+        sleepy_app::theme::course_color::CourseColorDao::get_hue_map(
+            &mut dao,
+            sleepy_core::model::CourseColor::GLOBAL_TABLE_KEY,
+        )
+        .into_iter()
+        .collect()
+    };
+    let mut group_rows: HashMap<String, Vec<sleepy_core::model::Course>> = HashMap::new();
+    for course in &courses {
+        group_rows
+            .entry(course.group_id.clone())
+            .or_default()
+            .push(course.clone());
+    }
+    let mut cache = sleepy_app::theme::course_color::CourseColorCache::new();
+    let mut colors: HashMap<i64, u32> = HashMap::new();
+    for course in &courses {
+        let rows = group_rows
+            .get(&course.group_id)
+            .map(|v| v.as_slice())
+            .unwrap_or(&[]);
+        let hue = hue_map.get(&course.group_id).copied();
+        let color = sleepy_app::theme::course_color::pick_course_color_int_with_group_rows(
+            course, rows, dark, neutral, colorless, hue, &mut cache,
+        );
+        colors.insert(course.id, color);
+    }
+    // WidgetAppearancePreview 的样例仅存于预览，固定颜色与安卓样例逐字一致。
+    for course in forms
+        .today
+        .courses
+        .iter()
+        .chain(forms.two_day.days.iter().flat_map(|day| day.courses.iter()))
+        .filter(|c| c.table_id == -1)
+    {
+        if let Ok(color) = u32::from_str_radix(course.color.trim_start_matches('#'), 16) {
+            colors.insert(course.id, color);
+        }
+    }
+
+    app.widget_edits.preview = Some(EditPreviewData {
+        family,
+        today: forms.today,
+        two_day: forms.two_day,
+        week: forms.week,
+        resolved_today: today,
+        now_min,
+        colors,
+        neutral,
+    });
+}
+
+pub(crate) fn paint(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    settings_style: SettingsStyle,
+    id: i32,
+) {
+    if app.subpages.last() != Some(&Subpage::WidgetEdit(id)) {
+        app.widget_edits.color_picker = None;
+        return;
+    }
+    let active_matches = app
+        .widget_edits
+        .active
+        .as_ref()
+        .is_some_and(|s| s.widget_id == id);
+    if !active_matches {
+        app.widget_edits.color_picker = None;
+        app.close_subpage();
+        return;
+    }
+    if app.widget_edits.preview_dirty {
+        let dark = ui.ctx().global_style().visuals.dark_mode;
+        rebuild_edit_preview(app, scheme, dark, id);
+        app.widget_edits.preview_dirty = false;
     }
     let Some(state) = app
         .widget_edits
@@ -181,32 +433,102 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
         .as_ref()
         .filter(|s| s.widget_id == id)
     else {
+        app.widget_edits.color_picker = None;
         app.close_subpage();
         return;
     };
     let sections = build_edit_sections(state.receiver_simple_name.as_deref());
-    if let Some(action) = show_edit_page(ui, scheme, state, &sections) {
-        dispatch(app, id, action);
+    let picker_fallback_hex = state.appearance.background_color_hex.clone();
+    let preview_view = app.widget_edits.preview.as_ref().map(|p| {
+        let (today, two_day, week) = p.with_appearance(&state.appearance);
+        EditAppearancePreview {
+            prefs: app.repo.prefs().store(),
+            family: p.family,
+            today,
+            two_day,
+            week,
+            resolved_today: p.resolved_today,
+            now_min: p.now_min,
+            colors: p.colors.clone(),
+            neutral: p.neutral,
+        }
+    });
+    if let Some(action) = show_edit_page(
+        ui,
+        scheme,
+        settings_style,
+        state,
+        &sections,
+        preview_view.as_ref(),
+    ) {
+        if matches!(action, EditPaintAction::OpenColorPicker) {
+            let initial = picker_fallback_hex.unwrap_or_else(|| {
+                let s = scheme.surface;
+                let argb = ((s.r() as u32) << 16) | ((s.g() as u32) << 8) | (s.b() as u32);
+                format_rgb_hex(argb)
+            });
+            app.widget_edits.color_picker = Some(ColorPickerState::new(&initial));
+        } else {
+            dispatch(app, id, action);
+        }
         ui.ctx().request_repaint();
     }
     if app.widget_edits.confirming {
         let locale = app.repo.prefs().get_language();
         let label = |key| resolve_string_locale(key, &locale);
-        let modal =
-            egui::Modal::new(egui::Id::unique(("widget_scroll", id))).show(ui.ctx(), |ui| {
-                ui.set_max_width(320.0);
-                ui.heading(label("widget_scroll_dialog_title"));
-                ui.label(label("widget_scroll_dialog_body"));
-                ui.horizontal(|ui| {
-                    if ui.button(label("widget_scroll_dialog_cancel")).clicked() {
-                        Some(false)
-                    } else if ui.button(label("widget_scroll_dialog_confirm")).clicked() {
-                        Some(true)
-                    } else {
-                        None
-                    }
-                })
-                .inner
+        const DIALOG_MIN_WIDTH_DP: f32 = 280.0;
+        const DIALOG_MAX_WIDTH_DP: f32 = 560.0;
+        const DIALOG_PADDING_DP: f32 = 24.0;
+        const DIALOG_OUTER_MARGIN_DP: f32 = 24.0;
+        const DIALOG_TITLE_BOTTOM_DP: f32 = 16.0;
+        const DIALOG_TEXT_BOTTOM_DP: f32 = 24.0;
+        let viewport_width = ui.ctx().viewport_rect().width();
+        // 视口宽减去左右各 24 的窗口外边距, 再限制在 280..560; 视口过窄
+        // 时不得超出视口宽度(也不能让 set_width 拿到负值), 以不溢出为准。
+        let dialog_width = (viewport_width - 2.0 * DIALOG_OUTER_MARGIN_DP)
+            .max(0.0)
+            .clamp(DIALOG_MIN_WIDTH_DP, DIALOG_MAX_WIDTH_DP)
+            .min(viewport_width)
+            .max(0.0);
+        let content_width = (dialog_width - 2.0 * DIALOG_PADDING_DP).max(0.0);
+        // egui::Modal 未指定 frame 时自带 Frame::popup, 之前又在闭包里套了
+        // 一层 Frame 导致双层底; 改为把同一个 Frame 直接传给 Modal::new(..)
+        // .frame(..), 闭包内不再重复画底框。
+        let dialog_frame = egui::Frame::new()
+            .fill(scheme.surface_container_high)
+            .corner_radius(corner_radius(ShapeToken::ExtraLarge))
+            .inner_margin(egui::Margin::same(DIALOG_PADDING_DP as i8));
+        let modal = egui::Modal::new(egui::Id::unique(("widget_scroll", id)))
+            .frame(dialog_frame)
+            .show(ui.ctx(), |ui| {
+                ui.set_width(content_width);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let mut title_format = text_format(TypeToken::HeadlineSmall);
+                title_format.color = scheme.on_surface;
+                ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
+                    label("widget_scroll_dialog_title"),
+                    title_format,
+                )));
+                ui.add_space(DIALOG_TITLE_BOTTOM_DP);
+                let mut body_format = text_format(TypeToken::BodyMedium);
+                body_format.color = scheme.on_surface_variant;
+                let mut body_job = egui::text::LayoutJob::single_section(
+                    label("widget_scroll_dialog_body"),
+                    body_format,
+                );
+                body_job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+                    egui::TextWrapMode::Wrap,
+                    content_width,
+                );
+                ui.add(egui::Label::new(body_job));
+                ui.add_space(DIALOG_TEXT_BOTTOM_DP);
+                let third = label("widget_scroll_dialog_cancel");
+                let confirm = label("widget_scroll_dialog_confirm");
+                match dialog_action_buttons(ui, scheme, &third, &confirm, content_width) {
+                    Some(DialogButton::Third) => Some(false),
+                    Some(DialogButton::Confirm) => Some(true),
+                    None => None,
+                }
             });
         if modal.inner.is_some() || modal.should_close() {
             app.widget_edits.cancel_confirmation();
@@ -220,6 +542,43 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
             ui.ctx().request_repaint();
         }
     }
+    if let Some(mut picker) = app.widget_edits.color_picker.take() {
+        let locale = app.repo.prefs().get_language();
+        let title = resolve_string_locale("widget_background_color_custom", &locale);
+        let picked = show_color_picker(ui, scheme, &mut picker, &title);
+        match picked {
+            Some(CourseEditAction::PickerConfirm) => {
+                let hex = picker.current_hex();
+                if apply_custom_color_pick(app, id, &hex) {
+                    app.pipeline.request_widgets_refresh();
+                }
+                ui.ctx().request_repaint();
+            }
+            Some(CourseEditAction::PickerCancel) => {
+                ui.ctx().request_repaint();
+            }
+            _ => {
+                app.widget_edits.color_picker = Some(picker);
+            }
+        }
+    }
+}
+
+/// 取色确认落库(ColorPickerDialog.onConfirm → onAddCustomBackgroundColor):
+/// add_custom_color_effects 早退(normalize 失败) → false, 否则列表+外观都写回。
+fn apply_custom_color_pick(app: &mut ShellApp, id: i32, hex: &str) -> bool {
+    let edits = &mut app.widget_edits;
+    let Some(state) = edits.active.as_mut().filter(|s| s.widget_id == id) else {
+        return false;
+    };
+    let Some(effects) = add_custom_color_effects(state, hex) else {
+        return false;
+    };
+    appearance_store::add_custom_color(&mut edits.appearance, hex);
+    appearance_store::write(&mut edits.appearance, id, &effects.appearance);
+    state.custom_background_colors = effects.custom_colors;
+    state.appearance = appearance_store::read(&edits.appearance, id);
+    true
 }
 
 #[cfg(test)]
@@ -346,5 +705,190 @@ mod tests {
             resolve_string_locale(crate::subpage_title(Subpage::WidgetEdit(id)), "en"),
             "Edit Widget"
         );
+    }
+
+    /// 确认取色(onAddCustomBackgroundColor): 自定义色列表与外观底色都要写回,
+    /// 重开该小组件编辑页后仍能读到。
+    #[test]
+    fn confirming_custom_color_writes_list_and_appearance() {
+        let (mut app, _, id) = fixture("TodayWidgetReceiver");
+        open(&mut app, id);
+        let before = app.pipeline.refresh_widgets_requests();
+        assert!(apply_custom_color_pick(&mut app, id, "#112233"));
+        assert_eq!(app.pipeline.refresh_widgets_requests(), before);
+
+        let state = app.widget_edits.active.as_ref().unwrap();
+        assert_eq!(
+            state.appearance.background_color_hex.as_deref(),
+            Some("#112233")
+        );
+        assert!(state
+            .custom_background_colors
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case("#112233")));
+
+        app.close_subpage();
+        open(&mut app, id);
+        let restored = app.widget_edits.active.as_ref().unwrap();
+        assert_eq!(
+            restored.appearance.background_color_hex.as_deref(),
+            Some("#112233")
+        );
+        assert!(restored
+            .custom_background_colors
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case("#112233")));
+    }
+
+    /// 移除当前底色命中的自定义色: 底色清空、落库写回, 列表少一项。
+    #[test]
+    fn removing_current_custom_color_clears_background_and_shrinks_list() {
+        let (mut app, _, id) = fixture("TodayWidgetReceiver");
+        open(&mut app, id);
+        assert!(apply_custom_color_pick(&mut app, id, "#112233"));
+        let before_len = app
+            .widget_edits
+            .active
+            .as_ref()
+            .unwrap()
+            .custom_background_colors
+            .len();
+
+        dispatch(
+            &mut app,
+            id,
+            EditPaintAction::RemoveCustomColor("#112233".to_string()),
+        );
+
+        let state = app.widget_edits.active.as_ref().unwrap();
+        assert_eq!(state.appearance.background_color_hex, None);
+        assert_eq!(state.custom_background_colors.len(), before_len - 1);
+        assert!(!state
+            .custom_background_colors
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case("#112233")));
+
+        app.close_subpage();
+        open(&mut app, id);
+        let restored = app.widget_edits.active.as_ref().unwrap();
+        assert_eq!(restored.appearance.background_color_hex, None);
+        assert!(!restored
+            .custom_background_colors
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case("#112233")));
+    }
+
+    /// 两日空数据沿用安卓样例，课程和颜色都仅保留在预览中。
+    #[test]
+    fn rebuild_two_day_preview_keeps_samples_in_memory_with_sample_colors() {
+        let (mut app, _, id) = fixture("TwoDaySmallWidgetReceiver");
+        app.test_now = Some(
+            NaiveDate::from_ymd_opt(2026, 9, 7)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        app.repo.prefs_mut().set_language("en");
+        open(&mut app, id);
+        rebuild_edit_preview(
+            &mut app,
+            &sleepy_app::theme::palette::light_scheme(),
+            false,
+            id,
+        );
+        let preview = app.widget_edits.preview.as_ref().unwrap();
+        assert_eq!(preview.two_day.days.len(), 2);
+        assert_eq!(
+            preview.two_day.days[0].courses[0].course_name,
+            resolve_string_locale("widget_preview_sample_math", "en")
+        );
+        assert!(preview.two_day.days[1].courses.is_empty());
+        assert_eq!(preview.colors.get(&-2), Some(&0xFF3D8BCD));
+        assert!(app.repo.get_all_courses().is_empty());
+        assert!(app.repo.get_all_tables().is_empty());
+    }
+
+    /// 宽网格两族(WeekGridVertical/WeekGridHorizontal)绑课表后与其余族
+    /// 同一条装配路径走到底, 产出的 family/resolved_today 对得上。
+    #[test]
+    fn rebuild_edit_preview_builds_wide_grid_family() {
+        let (mut app, _, id) = fixture("WeekGridVerticalWidgetProvider");
+        open(&mut app, id);
+        let table_id = app
+            .repo
+            .insert_table(sleepy_core::model::TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                created_at: 100,
+                ..sleepy_core::model::TimeTable::default()
+            })
+            .unwrap();
+        dispatch(&mut app, id, EditPaintAction::BindTable(Some(table_id)));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        rebuild_edit_preview(&mut app, &scheme, false, id);
+        let preview = app
+            .widget_edits
+            .preview
+            .as_ref()
+            .expect("宽网格族应产出预览");
+        assert_eq!(
+            preview.family,
+            sleepy_app::widgets::forms::WidgetFamily::WeekGridVertical
+        );
+    }
+
+    /// 无课表时使用仅编辑页存在的样例，绑定真实课表后仍从真实数据规则装配。
+    #[test]
+    fn rebuild_edit_preview_samples_without_table_then_rebuilds_on_binding() {
+        let (mut app, _, id) = fixture("TodayWidgetReceiver");
+        app.test_now = Some(
+            NaiveDate::from_ymd_opt(2026, 9, 7)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        open(&mut app, id);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+
+        // 样例不落库，不创建虚假的用户课表。
+        rebuild_edit_preview(&mut app, &scheme, false, id);
+        let preview = app.widget_edits.preview.as_ref().unwrap();
+        assert_eq!(
+            preview
+                .today
+                .courses
+                .iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>(),
+            [-1, -2]
+        );
+        assert_eq!(preview.colors.get(&-1), Some(&0xFF6750A4));
+        assert!(app.repo.get_all_courses().is_empty());
+        assert!(app.repo.get_all_tables().is_empty());
+
+        let table_id = app
+            .repo
+            .insert_table(sleepy_core::model::TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                created_at: 100,
+                ..sleepy_core::model::TimeTable::default()
+            })
+            .unwrap();
+        dispatch(&mut app, id, EditPaintAction::BindTable(Some(table_id)));
+        assert!(app.widget_edits.preview_dirty);
+        rebuild_edit_preview(&mut app, &scheme, false, id);
+        let preview = app.widget_edits.preview.as_ref().expect("已绑表应产出预览");
+        assert_eq!(
+            preview.family,
+            sleepy_app::widgets::forms::WidgetFamily::Today
+        );
+        assert_eq!(preview.resolved_today, app.data_now().date());
     }
 }
