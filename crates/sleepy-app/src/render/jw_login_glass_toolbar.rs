@@ -1,6 +1,6 @@
 //! feat/jw-login-glass-collapse + feat/jw-login-glass-animation: 液态
 //! 玻璃主题登录页顶部工具条——可折叠两行布局, 真正可点, 接上展开/折叠
-//! 弹簧动画(本批不接拖拽, 留给后续批次)。对位安卓
+//! 弹簧动画与独立控件长按拖动。对位安卓
 //! `JwImportGlassChrome.kt:390-760`(`JwImportGlassToolbar`、
 //! `JwImportSchoolNameChip`、`JwImportGlassAddressField`、
 //! `JwImportGlassIconButton` 经典玻璃分支, `glasmioChromeEnabled()==false`)。
@@ -31,12 +31,15 @@
 use std::sync::Arc;
 
 use egui::emath::Rot2;
-use egui::{Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Sense, Shape, Vec2};
+use egui::{Color32, FontFamily, FontId, Pos2, Rect, Sense, Shape, Vec2};
 
 use crate::render::icons::{
     icon_mesh, paint_icon, Icon, ARROW_BACK_ROUNDED, CHECK_ROUNDED, COMPUTER_ROUNDED, EDIT_ROUNDED,
     KEYBOARD_ARROW_DOWN_ROUNDED, PHONE_ANDROID_ROUNDED, REFRESH_ROUNDED, SCHOOL_ROUNDED,
 };
+use crate::render::jw_glass::{GlassOffset, JwGlassControlId, TOOLBAR_CONTROL_IDS};
+use crate::render::jw_glass_interaction::{frame_input_from_egui, JwGlassInteractionState};
+use crate::render::jw_glass_paint::{jw_glass_backdrop, jw_glass_control_shape, JwGlassMaterial};
 use crate::render::jw_glass_paint::{
     CONTAINER_PAD_H_DP, CONTAINER_PAD_V_DP, ICON_BUTTON_INNER_DP, ICON_BUTTON_OUTER_DP,
     ICON_SIZE_DP, ROW_HEIGHT_DP,
@@ -51,6 +54,173 @@ use crate::render::jw_login_toolbar::{JwLoginToolbarAction, JwLoginToolbarState}
 use crate::render::strings::resolve_string_locale;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
+use sleepy_glass::control::GlassMaterialRole;
+
+/// 工具条与提示卡共享指针、抬起动画和层级；布局矩形不带拖动偏移。
+#[derive(Debug, Clone)]
+pub struct JwGlassChromeState {
+    pub interaction: JwGlassInteractionState,
+    pub viewport: Rect,
+    pub material: Option<JwGlassMaterial>,
+    controls: Vec<(JwGlassControlId, Rect)>,
+    frame_nr: Option<u64>,
+    clicked: Option<JwGlassControlId>,
+}
+
+impl Default for JwGlassChromeState {
+    fn default() -> Self {
+        Self {
+            interaction: JwGlassInteractionState::new(),
+            viewport: Rect::NOTHING,
+            material: None,
+            controls: Vec::new(),
+            frame_nr: None,
+            clicked: None,
+        }
+    }
+}
+
+impl JwGlassChromeState {
+    pub fn register_controls(
+        &mut self,
+        group: &[JwGlassControlId],
+        controls: &[(JwGlassControlId, Rect)],
+    ) {
+        self.controls.retain(|(id, _)| !group.contains(id));
+        self.controls.extend(
+            controls
+                .iter()
+                .copied()
+                .filter(|(_, rect)| rect.is_positive()),
+        );
+    }
+
+    pub fn control_rect(&self, id: JwGlassControlId, base: Rect) -> Rect {
+        let offset = self.interaction.drag_host.offset_of(id);
+        Rect::from_center_size(base.center(), base.size() * self.interaction.lift_value(id))
+            .translate(egui::vec2(offset.x.round(), offset.y.round()))
+    }
+
+    /// 原始事件按顺序推进，同帧按下和松开也不能丢失。两段 chrome 每帧只消费一次。
+    pub fn process_input(&mut self, ui: &egui::Ui) {
+        let nr = ui.ctx().cumulative_frame_nr();
+        if self.frame_nr == Some(nr) {
+            return;
+        }
+        self.frame_nr = Some(nr);
+        self.clicked = None;
+        if !self.viewport.is_positive() {
+            self.viewport = ui.ctx().content_rect();
+        }
+        let mut input =
+            frame_input_from_egui(ui, self.viewport, &self.controls, 0.0, 0.0, 0.0, 0.0);
+        let (events, focused, dt) = ui.input(|i| {
+            (
+                i.events.clone(),
+                i.focused,
+                f64::from(i.stable_dt).min(0.05),
+            )
+        });
+        if !focused || !ui.is_enabled() || ui.ctx().memory(|m| m.top_modal_layer().is_some()) {
+            input.pointer_pos = None;
+            self.interaction.process_frame(&input);
+            return;
+        }
+        let final_down = input.pointer_down;
+        let final_pos = input.pointer_pos;
+        input.pointer_down = self.interaction.pointer_was_down();
+        let mut pointer_event = false;
+        for event in events {
+            match event {
+                egui::Event::PointerMoved(pos) => {
+                    input.pointer_pos = Some(GlassOffset::new(
+                        pos.x - self.viewport.min.x,
+                        pos.y - self.viewport.min.y,
+                    ));
+                }
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    ..
+                } => {
+                    input.pointer_pos = Some(GlassOffset::new(
+                        pos.x - self.viewport.min.x,
+                        pos.y - self.viewport.min.y,
+                    ));
+                    input.pointer_down = pressed;
+                }
+                egui::Event::PointerGone | egui::Event::WindowFocused(false) => {
+                    input.pointer_pos = None;
+                }
+                _ => continue,
+            }
+            pointer_event = true;
+            if let Some(id) = self.interaction.process_frame(&input).clicked {
+                self.clicked = Some(id);
+            }
+        }
+        if !pointer_event {
+            input.pointer_down = final_down;
+            input.pointer_pos = final_pos;
+            if let Some(id) = self.interaction.process_frame(&input).clicked {
+                self.clicked = Some(id);
+            }
+        }
+        self.interaction.advance_lift_motions(dt);
+        if self.interaction.needs_repaint() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
+        }
+    }
+
+    pub fn take_click(&mut self, id: JwGlassControlId) -> bool {
+        if self.clicked == Some(id) {
+            self.clicked = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn control_ui(&self, ui: &egui::Ui, id: JwGlassControlId, rect: Rect) -> egui::Ui {
+        let layer = egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new(("jw_glass_control", id)),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("jw_glass_control", id))
+                .layer_id(layer)
+                .max_rect(rect),
+        );
+        child.set_clip_rect(if self.viewport.is_positive() {
+            self.viewport
+        } else {
+            ui.ctx().content_rect()
+        });
+        child
+    }
+
+    pub fn order_layers(&self, ctx: &egui::Context) {
+        if ctx.memory(|m| m.top_modal_layer().is_some()) {
+            return;
+        }
+        let mut controls = self.controls.clone();
+        controls.sort_by(|a, b| {
+            self.interaction
+                .drag_host
+                .z_order_of(a.0)
+                .total_cmp(&self.interaction.drag_host.z_order_of(b.0))
+        });
+        for (id, _) in controls {
+            ctx.move_to_top(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new(("jw_glass_control", id)),
+            ));
+        }
+    }
+}
 
 /// 网页真实加载态的公共细条，两种主题均由宿主 pump 调用。只在原生网页
 /// 上方的三点范围绘制，避免被子 WebView 遮住；运动位置不表示完成百分比。
@@ -150,13 +320,49 @@ pub fn paint_jw_login_glass_toolbar(
     effective_collapsed: bool,
     state: &mut JwLoginToolbarState<'_>,
 ) -> JwLoginToolbarAction {
+    let id = ui.id().with("jw_glass_chrome_state");
+    let mut chrome = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<JwGlassChromeState>(id).unwrap_or_default());
+    let action = paint_jw_login_glass_toolbar_interactive(
+        ui,
+        scheme,
+        locale,
+        rect,
+        progress,
+        effective_collapsed,
+        state,
+        &mut chrome,
+    );
+    ui.ctx().data_mut(|d| d.insert_temp(id, chrome));
+    action
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn paint_jw_login_glass_toolbar_interactive(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    locale: &str,
+    rect: Rect,
+    progress: f32,
+    effective_collapsed: bool,
+    state: &mut JwLoginToolbarState<'_>,
+    chrome: &mut JwGlassChromeState,
+) -> JwLoginToolbarAction {
     let mut action = JwLoginToolbarAction::None;
+    let control_rects = std::cell::RefCell::new(Vec::new());
+    let backdrop = jw_glass_backdrop(ui);
 
     // 安全线: 整段绘制裁剪到调用方分配的 `rect` 之内, 不画出界——
     // 弹簧过冲时 `total_height(progress)` 可能短暂超出调用方按当前帧
     // 算出的 `rect` 高度(两次取值之间隔着一次 `advance`/`jump_to`
     // 调用, 理论上数值应该一致, 但裁剪本身开销极小, 当作双保险留着)。
-    ui.set_clip_rect(rect);
+    let clip_rect = if chrome.viewport.is_positive() {
+        chrome.viewport
+    } else {
+        ui.ctx().content_rect()
+    };
+    ui.set_clip_rect(clip_rect);
 
     let pad_h = CONTAINER_PAD_H_DP;
     let pad_v = CONTAINER_PAD_V_DP;
@@ -192,6 +398,7 @@ pub fn paint_jw_login_glass_toolbar(
     // (对位 `controlsInteractive`/`enabled` 合并后的禁用态), 图标颜色
     // 跟着变暗。
     let paint_icon_button = |ui: &egui::Ui,
+                             id: JwGlassControlId,
                              outer_rect: Rect,
                              icon: &Icon,
                              label: String,
@@ -199,6 +406,12 @@ pub fn paint_jw_login_glass_toolbar(
                              enabled: bool,
                              alpha: f32|
      -> egui::Response {
+        if enabled {
+            control_rects.borrow_mut().push((id, outer_rect));
+        }
+        let outer_rect = chrome.control_rect(id, outer_rect);
+        let control_ui = chrome.control_ui(ui, id, outer_rect);
+        let ui = &control_ui;
         let sense = if enabled {
             Sense::click()
         } else {
@@ -216,11 +429,16 @@ pub fn paint_jw_login_glass_toolbar(
         let inner_rect =
             Rect::from_center_size(outer_rect.center(), outer_rect.size() * inner_scale);
         let fill = chip_fill.gamma_multiply(alpha);
-        ui.painter().rect_filled(
+        ui.painter().add(jw_glass_control_shape(
+            ui.ctx(),
             inner_rect,
-            CornerRadius::same((inner_rect.size().min_elem() / 2.0).round() as u8),
+            inner_rect.size().min_elem() / 2.0,
             fill,
-        );
+            GlassMaterialRole::Regular,
+            enabled,
+            chrome.material.as_ref(),
+            &backdrop,
+        ));
         let tint_base = if !enabled {
             scheme.on_surface.gamma_multiply(0.38)
         } else if response.hovered() {
@@ -229,7 +447,10 @@ pub fn paint_jw_login_glass_toolbar(
             scheme.on_surface
         };
         let tint = tint_base.gamma_multiply(alpha);
-        let icon_rect = Rect::from_center_size(inner_rect.center(), Vec2::splat(icon_size));
+        let icon_rect = Rect::from_center_size(
+            inner_rect.center(),
+            Vec2::splat(icon_size * chrome.interaction.lift_value(id)),
+        );
         if rotation_degrees == 0.0 {
             paint_icon(ui.painter(), icon, icon_rect, tint);
         } else {
@@ -252,6 +473,7 @@ pub fn paint_jw_login_glass_toolbar(
     let back_rect = Rect::from_min_size(container.min, Vec2::splat(outer));
     if paint_icon_button(
         ui,
+        JwGlassControlId::Back,
         back_rect,
         &ARROW_BACK_ROUNDED,
         back_label,
@@ -283,6 +505,7 @@ pub fn paint_jw_login_glass_toolbar(
     let rotation = toggle_icon_rotation_degrees(progress);
     if paint_icon_button(
         ui,
+        JwGlassControlId::ToggleCollapse,
         toggle_rect,
         &KEYBOARD_ARROW_DOWN_ROUNDED,
         toggle_label,
@@ -308,8 +531,13 @@ pub fn paint_jw_login_glass_toolbar(
         Pos2::new(school_min_x, row2_y),
         Pos2::new(school_max_x, row2_y + ROW_HEIGHT_DP),
     );
+    control_rects
+        .borrow_mut()
+        .push((JwGlassControlId::SchoolName, school_outer));
+    let school_outer = chrome.control_rect(JwGlassControlId::SchoolName, school_outer);
+    let mut school_ui = chrome.control_ui(ui, JwGlassControlId::SchoolName, school_outer);
     paint_pill_text(
-        ui,
+        &mut school_ui,
         school_outer,
         PILL_MIN_HEIGHT_DP,
         SCHOOL_PAD_H_DP,
@@ -318,6 +546,8 @@ pub fn paint_jw_login_glass_toolbar(
         text_format(TypeToken::TitleSmall),
         scheme.on_surface,
         chip_fill,
+        chrome.material.as_ref(),
+        &backdrop,
     );
 
     // 展开态动作簇(地址胶囊占满剩余宽度 + 编辑/提交 + 切换入口(仅
@@ -379,6 +609,7 @@ pub fn paint_jw_login_glass_toolbar(
         let refresh_rect = transform(refresh_nominal, CASCADE_MULTIPLIER_REFRESH);
         if paint_icon_button(
             ui,
+            JwGlassControlId::Refresh,
             refresh_rect,
             &REFRESH_ROUNDED,
             refresh_label,
@@ -405,6 +636,7 @@ pub fn paint_jw_login_glass_toolbar(
         let toggle_ua_rect = transform(toggle_ua_nominal, CASCADE_MULTIPLIER_TOGGLE_UA);
         if paint_icon_button(
             ui,
+            JwGlassControlId::ToggleUa,
             toggle_ua_rect,
             toggle_ua_icon,
             toggle_ua_label,
@@ -427,6 +659,7 @@ pub fn paint_jw_login_glass_toolbar(
             let adapter_rect = transform(adapter_nominal, CASCADE_MULTIPLIER_ADAPTER);
             if paint_icon_button(
                 ui,
+                JwGlassControlId::Adapter,
                 adapter_rect,
                 &SCHOOL_ROUNDED,
                 adapter_label,
@@ -459,6 +692,7 @@ pub fn paint_jw_login_glass_toolbar(
         let edit_rect = transform(edit_nominal, CASCADE_MULTIPLIER_EDIT_URL);
         if paint_icon_button(
             ui,
+            JwGlassControlId::EditUrl,
             edit_rect,
             edit_icon,
             edit_label,
@@ -483,8 +717,15 @@ pub fn paint_jw_login_glass_toolbar(
             Pos2::new(address_max_x, row1_y + outer),
         );
         let address_rect = transform(address_nominal, CASCADE_MULTIPLIER_ADDRESS);
+        if controls_interactive && !state.editing_url {
+            control_rects
+                .borrow_mut()
+                .push((JwGlassControlId::Address, address_rect));
+        }
+        let address_rect = chrome.control_rect(JwGlassControlId::Address, address_rect);
+        let mut address_ui = chrome.control_ui(ui, JwGlassControlId::Address, address_rect);
         let address_action = paint_address_pill(
-            ui,
+            &mut address_ui,
             scheme,
             locale,
             address_rect,
@@ -492,13 +733,53 @@ pub fn paint_jw_login_glass_toolbar(
             chip_fill,
             controls_interactive,
             alpha,
+            chrome.material.as_ref(),
+            &backdrop,
         );
         if address_action != JwLoginToolbarAction::None {
             action = address_action;
         }
     }
 
-    action
+    chrome.register_controls(&TOOLBAR_CONTROL_IDS, &control_rects.into_inner());
+    chrome.interaction.editing_url = state.editing_url;
+    chrome.process_input(ui);
+    chrome.order_layers(ui.ctx());
+    let key_action =
+        ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+    if key_action && action != JwLoginToolbarAction::None {
+        return action;
+    }
+    for (id, clicked_action) in [
+        (JwGlassControlId::Back, JwLoginToolbarAction::Back),
+        (
+            JwGlassControlId::ToggleCollapse,
+            JwLoginToolbarAction::ToggleCollapsed,
+        ),
+        (JwGlassControlId::Refresh, JwLoginToolbarAction::Refresh),
+        (JwGlassControlId::ToggleUa, JwLoginToolbarAction::ToggleUa),
+        (
+            JwGlassControlId::Adapter,
+            JwLoginToolbarAction::ChooseAdapter,
+        ),
+        (
+            JwGlassControlId::Address,
+            JwLoginToolbarAction::StartEditingUrl,
+        ),
+        (
+            JwGlassControlId::EditUrl,
+            if state.editing_url {
+                JwLoginToolbarAction::SubmitUrl
+            } else {
+                JwLoginToolbarAction::StartEditingUrl
+            },
+        ),
+    ] {
+        if chrome.take_click(id) {
+            return clicked_action;
+        }
+    }
+    JwLoginToolbarAction::None
 }
 
 /// 单行省略号截断的纯文字胶囊(学校名用, 不感知点击)。`outer_rect` 为
@@ -516,6 +797,8 @@ fn paint_pill_text(
     mut format: egui::text::TextFormat,
     text_color: Color32,
     fill: Color32,
+    material: Option<&JwGlassMaterial>,
+    backdrop: &[egui::epaint::ClippedShape],
 ) {
     if outer_rect.width() <= 0.0 {
         return;
@@ -524,11 +807,16 @@ fn paint_pill_text(
         outer_rect.center(),
         Vec2::new(outer_rect.width(), min_height),
     );
-    ui.painter().rect_filled(
+    ui.painter().add(jw_glass_control_shape(
+        ui.ctx(),
         pill_rect,
-        CornerRadius::same((min_height / 2.0).round() as u8),
+        min_height / 2.0,
         fill,
-    );
+        GlassMaterialRole::Menu,
+        true,
+        material,
+        backdrop,
+    ));
     let content_rect = Rect::from_min_max(
         pill_rect.min + Vec2::new(pad_h, pad_v),
         pill_rect.max - Vec2::new(pad_h, pad_v),
@@ -575,6 +863,8 @@ fn paint_address_pill(
     fill: Color32,
     enabled: bool,
     alpha: f32,
+    material: Option<&JwGlassMaterial>,
+    backdrop: &[egui::epaint::ClippedShape],
 ) -> JwLoginToolbarAction {
     if outer_rect.width() <= 0.0 {
         return JwLoginToolbarAction::None;
@@ -585,11 +875,16 @@ fn paint_address_pill(
         Vec2::new(outer_rect.width(), pill_height),
     );
     let faded_fill = fill.gamma_multiply(alpha);
-    ui.painter().rect_filled(
+    ui.painter().add(jw_glass_control_shape(
+        ui.ctx(),
         pill_rect,
-        CornerRadius::same((pill_height / 2.0).round() as u8),
+        pill_height / 2.0,
         faded_fill,
-    );
+        GlassMaterialRole::Regular,
+        enabled,
+        material,
+        backdrop,
+    ));
     let content_rect = Rect::from_min_max(
         pill_rect.min + Vec2::new(ADDRESS_PAD_H_DP, ADDRESS_PAD_V_DP),
         pill_rect.max - Vec2::new(ADDRESS_PAD_H_DP, ADDRESS_PAD_V_DP),
@@ -793,6 +1088,150 @@ mod tests {
             editing_url: false,
             show_adapter: false,
             desktop_ua: false,
+        }
+    }
+
+    fn production_frame(
+        ctx: &Context,
+        chrome: &mut JwGlassChromeState,
+        time: f64,
+        events: Vec<Event>,
+    ) -> JwLoginToolbarAction {
+        let viewport = Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0));
+        chrome.viewport = viewport;
+        let mut draft = String::new();
+        let mut state = idle_state(&mut draft);
+        let mut action = JwLoginToolbarAction::None;
+        let _ = ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                events,
+                ..base_input(viewport)
+            },
+            |ui| {
+                action = paint_jw_login_glass_toolbar_interactive(
+                    ui,
+                    &scheme(),
+                    "zh-CN",
+                    toolbar_rect(600.0),
+                    0.0,
+                    true,
+                    &mut state,
+                    chrome,
+                );
+            },
+        );
+        action
+    }
+
+    fn pointer_button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    #[test]
+    fn production_long_press_lifts_and_drag_clamps_then_release_does_not_click() {
+        let ctx = app_ctx();
+        let mut chrome = JwGlassChromeState::default();
+        let back = egui::pos2(40.0, 32.0);
+        assert_eq!(
+            production_frame(
+                &ctx,
+                &mut chrome,
+                0.0,
+                vec![Event::PointerMoved(back), pointer_button(back, true)]
+            ),
+            JwLoginToolbarAction::None
+        );
+        production_frame(&ctx, &mut chrome, 0.499, Vec::new());
+        assert!(!chrome.interaction.is_dragging(JwGlassControlId::Back));
+        production_frame(&ctx, &mut chrome, 0.500, Vec::new());
+        assert!(chrome.interaction.is_dragging(JwGlassControlId::Back));
+        production_frame(&ctx, &mut chrome, 0.516, Vec::new());
+        assert!(chrome.interaction.lift_value(JwGlassControlId::Back) > 1.0);
+        let outside = egui::pos2(3000.0, 3000.0);
+        production_frame(&ctx, &mut chrome, 0.532, vec![Event::PointerMoved(outside)]);
+        assert_eq!(
+            chrome
+                .interaction
+                .drag_host
+                .offset_of(JwGlassControlId::Back),
+            GlassOffset::new(536.0, 344.0)
+        );
+        assert_eq!(
+            production_frame(
+                &ctx,
+                &mut chrome,
+                0.548,
+                vec![pointer_button(outside, false)]
+            ),
+            JwLoginToolbarAction::None
+        );
+        assert!(!chrome.interaction.is_dragging(JwGlassControlId::Back));
+    }
+
+    #[test]
+    fn production_early_slop_and_pointer_gone_cancel_without_back_action() {
+        for cancel in [
+            Event::PointerMoved(egui::pos2(70.0, 32.0)),
+            Event::PointerGone,
+        ] {
+            let ctx = app_ctx();
+            let mut chrome = JwGlassChromeState::default();
+            let back = egui::pos2(40.0, 32.0);
+            production_frame(
+                &ctx,
+                &mut chrome,
+                0.0,
+                vec![Event::PointerMoved(back), pointer_button(back, true)],
+            );
+            production_frame(&ctx, &mut chrome, 0.1, vec![cancel]);
+            production_frame(&ctx, &mut chrome, 0.6, Vec::new());
+            assert!(!chrome.interaction.is_dragging(JwGlassControlId::Back));
+            assert_eq!(
+                production_frame(&ctx, &mut chrome, 0.7, vec![pointer_button(back, false)]),
+                JwLoginToolbarAction::None
+            );
+        }
+    }
+
+    #[test]
+    fn production_all_material_tiers_and_no_renderer_keep_back_clickable() {
+        use sleepy_glass::pipeline::decide::PipelineTier;
+        for tier in [
+            Some(PipelineTier::Full),
+            Some(PipelineTier::BlurVibrancy),
+            Some(PipelineTier::TintOnly),
+            None,
+        ] {
+            let ctx = app_ctx();
+            let mut chrome = JwGlassChromeState {
+                material: Some(JwGlassMaterial {
+                    theme: crate::theme::mode::ThemeResolution {
+                        scheme: scheme(),
+                        dark: false,
+                        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                    },
+                    tier,
+                }),
+                ..Default::default()
+            };
+            let back = egui::pos2(40.0, 32.0);
+            let action = production_frame(
+                &ctx,
+                &mut chrome,
+                0.0,
+                vec![
+                    Event::PointerMoved(back),
+                    pointer_button(back, true),
+                    pointer_button(back, false),
+                ],
+            );
+            assert_eq!(action, JwLoginToolbarAction::Back, "{tier:?}");
         }
     }
 

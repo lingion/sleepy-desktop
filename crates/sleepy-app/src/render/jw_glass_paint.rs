@@ -25,8 +25,70 @@ use crate::render::jw_glass_toolbar_motion::{
 };
 use crate::render::strings::resolve_string_locale;
 use crate::theme::fonts::medium_family;
+use crate::theme::mode::ThemeResolution;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
+use sleepy_glass::control::{Component, GlassControl, GlassMaterialRole};
+use sleepy_glass::pipeline::decide::PipelineTier;
+
+/// 登录浮层只传递材质配置，形状选择始终交给公共执行器。
+#[derive(Debug, Clone, Copy)]
+pub struct JwGlassMaterial {
+    pub theme: ThemeResolution,
+    pub tier: Option<PipelineTier>,
+}
+
+pub fn jw_glass_backdrop(ui: &egui::Ui) -> Vec<egui::epaint::ClippedShape> {
+    let background = egui::LayerId::background();
+    let mut layers = vec![background];
+    ui.ctx().memory(|memory| {
+        layers.extend(
+            memory
+                .layer_ids()
+                .filter(|layer| *layer != background && layer.order <= ui.layer_id().order),
+        );
+    });
+    crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, Pos2::ZERO)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn jw_glass_control_shape(
+    ctx: &egui::Context,
+    rect: Rect,
+    radius: f32,
+    fallback: Color32,
+    role: GlassMaterialRole,
+    enabled: bool,
+    material: Option<&JwGlassMaterial>,
+    backdrop: &[egui::epaint::ClippedShape],
+) -> egui::Shape {
+    use crate::glass_host::{component::Backdrop, seat_frame::SeatFrameExecutor};
+    let Some(material) = material else {
+        return egui::epaint::RectShape::filled(rect, radius, fallback).into();
+    };
+    let mut scene = backdrop.to_vec();
+    for shape in &mut scene {
+        shape.shape.translate(-rect.min.to_vec2());
+        shape.clip_rect = shape.clip_rect.translate(-rect.min.to_vec2());
+    }
+    SeatFrameExecutor::for_component(
+        ctx.clone(),
+        rect,
+        &material.theme,
+        material.tier,
+        Backdrop::Host,
+        Component::Control(GlassControl {
+            role,
+            enabled,
+            ..Default::default()
+        }),
+        [radius; 4],
+        true,
+        scene,
+    )
+    .map(SeatFrameExecutor::into_shape)
+    .unwrap_or_else(|| egui::epaint::RectShape::filled(rect, radius, fallback).into())
+}
 
 /// `JwImportGlassChrome.kt:421` `rowHeight = 48.dp`。
 pub const ROW_HEIGHT_DP: f32 = 48.0;
@@ -728,6 +790,63 @@ fn bt709_luminance(c: Color32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn contains_callback(shape: &egui::Shape) -> bool {
+        match shape {
+            egui::Shape::Callback(_) => true,
+            egui::Shape::Vec(shapes) => shapes.iter().any(contains_callback),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn login_chrome_material_shapes_use_gpu_or_cpu_for_each_tier() {
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(44.0, 44.0));
+        for dark in [false, true] {
+            let scheme = if dark {
+                crate::theme::palette::dark_scheme()
+            } else {
+                crate::theme::palette::light_scheme()
+            };
+            for tier in [
+                Some(PipelineTier::Full),
+                Some(PipelineTier::BlurVibrancy),
+                Some(PipelineTier::TintOnly),
+                None,
+            ] {
+                let material = JwGlassMaterial {
+                    theme: ThemeResolution {
+                        scheme,
+                        dark,
+                        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                    },
+                    tier,
+                };
+                let shape = jw_glass_control_shape(
+                    &ctx,
+                    rect,
+                    22.0,
+                    scheme.surface_container_high,
+                    GlassMaterialRole::Regular,
+                    true,
+                    Some(&material),
+                    &[],
+                );
+                assert_eq!(
+                    contains_callback(&shape),
+                    matches!(tier, Some(PipelineTier::Full | PipelineTier::BlurVibrancy)),
+                    "{tier:?}"
+                );
+                if tier.is_none() {
+                    assert!(matches!(shape, egui::Shape::Rect(ref r) if r.fill.a() > 0));
+                }
+                if tier == Some(PipelineTier::TintOnly) {
+                    assert!(!matches!(shape, egui::Shape::Noop));
+                }
+            }
+        }
+    }
 
     fn scheme() -> WakeUpColorScheme {
         crate::theme::palette::light_scheme()
