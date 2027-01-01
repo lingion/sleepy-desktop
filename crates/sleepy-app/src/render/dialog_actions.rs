@@ -65,6 +65,9 @@ pub fn show_dialog_actions(
     spec: &DialogActionSpec,
     available: f32,
 ) -> Option<DialogActionChoice> {
+    if crate::render::dialog_shell::glass_actions_active(ui) {
+        return show_glass_dialog_actions(ui, scheme, spec, available, true);
+    }
     let mut entries: Vec<(DialogActionChoice, &str, Color32, Color32)> = Vec::new();
     if let Some(label) = spec.dismiss {
         entries.push((
@@ -130,6 +133,121 @@ pub fn show_dialog_actions(
                 ui.spacing_mut().item_spacing.y = DIALOG_ACTION_SPACING_DP;
                 for index in 0..entries.len() {
                     draw_button(ui, index, width);
+                }
+            });
+        }
+    }
+    clicked
+}
+
+fn glass_action_format(color: Color32) -> egui::TextFormat {
+    egui::TextFormat {
+        font_id: egui::FontId::new(17.0, crate::theme::fonts::medium_family()),
+        line_height: Some(21.0),
+        color,
+        ..Default::default()
+    }
+}
+
+/// 玻璃动作区的 16 内缩由外壳独占；这里仅负责 12/8 文本内距、48 最小
+/// 高度与 17/21 字阶。正文内的按钮不会进入此路径。
+pub fn show_glass_dialog_actions(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    spec: &DialogActionSpec,
+    available: f32,
+    confirm_enabled: bool,
+) -> Option<DialogActionChoice> {
+    let mut entries = Vec::new();
+    if let Some(label) = spec.dismiss {
+        entries.push((DialogActionChoice::Dismiss, label, false));
+    }
+    if let Some(label) = spec.third {
+        entries.push((DialogActionChoice::Third, label, spec.third_destructive));
+    }
+    entries.push((DialogActionChoice::Confirm, spec.confirm, spec.destructive));
+    let required: Vec<f32> = entries
+        .iter()
+        .map(|(_, label, _)| {
+            ui.painter()
+                .layout_job(egui::text::LayoutJob::single_section(
+                    (*label).to_string(),
+                    glass_action_format(scheme.primary),
+                ))
+                .size()
+                .x
+                + 24.0
+        })
+        .collect();
+    let layout = dialog_action_layout(&required, DIALOG_ACTION_SPACING_DP, available);
+    let widths = match &layout {
+        DialogActionLayout::Horizontal(widths) => widths.clone(),
+        DialogActionLayout::Vertical(width) => vec![*width; entries.len()],
+    };
+    let jobs: Vec<_> = entries
+        .iter()
+        .zip(&widths)
+        .map(|((_, label, destructive), width)| {
+            let color = if *destructive {
+                scheme.error
+            } else {
+                scheme.primary
+            };
+            let mut job = egui::text::LayoutJob::single_section(
+                (*label).to_string(),
+                glass_action_format(color),
+            );
+            job.wrap.max_width = (*width - 24.0).max(1.0);
+            job.halign = egui::Align::Center;
+            job
+        })
+        .collect();
+    let height = jobs
+        .iter()
+        .map(|job| ui.painter().layout_job(job.clone()).size().y + 16.0)
+        .fold(DIALOG_ACTION_HEIGHT_DP, f32::max);
+    let mut clicked = None;
+    let mut draw = |ui: &mut Ui, index: usize| {
+        let (choice, _, destructive) = entries[index];
+        let color = if destructive {
+            scheme.error
+        } else {
+            scheme.primary
+        };
+        let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 31);
+        let button = egui::Button::new(jobs[index].clone())
+            .wrap()
+            .fill(fill)
+            .stroke(egui::Stroke::NONE)
+            .corner_radius(255)
+            .min_size(egui::vec2(widths[index], height));
+        let response = ui
+            .add_enabled_ui(
+                choice != DialogActionChoice::Confirm || confirm_enabled,
+                |ui| {
+                    ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
+                    ui.add_sized([widths[index], height], button)
+                },
+            )
+            .inner;
+        if response.clicked() {
+            clicked = Some(choice);
+        }
+    };
+    match layout {
+        DialogActionLayout::Horizontal(_) => {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = DIALOG_ACTION_SPACING_DP;
+                for index in 0..entries.len() {
+                    draw(ui, index);
+                }
+            });
+        }
+        DialogActionLayout::Vertical(_) => {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = DIALOG_ACTION_SPACING_DP;
+                for index in 0..entries.len() {
+                    draw(ui, index);
                 }
             });
         }

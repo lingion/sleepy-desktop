@@ -1,0 +1,82 @@
+use egui::{Context, Pos2, RawInput, Rect, Shape};
+use sleepy_app::render::dialog_actions::{show_dialog_actions, DialogActionSpec};
+use sleepy_app::render::dialog_shell::dialog_shell;
+use sleepy_app::shell::nav::UiStyle;
+use sleepy_app::theme::{fonts::install_fonts, palette::light_scheme};
+
+fn context() -> Context {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
+    ctx
+}
+
+fn input(time: f64) -> RawInput {
+    RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(700.0, 800.0))),
+        time: Some(time),
+        ..Default::default()
+    }
+}
+
+fn paint(ctx: &Context, raw: RawInput, style: UiStyle, confirm: &str) -> egui::FullOutput {
+    let scheme = light_scheme();
+    ctx.run_ui(raw, |ui| {
+        dialog_shell(
+            ui.ctx(),
+            &scheme,
+            style,
+            false,
+            None,
+            "p09_actions",
+            "title",
+            |ui, _| {
+                ui.button("body button").clicked();
+            },
+            |ui, width| {
+                show_dialog_actions(
+                    ui,
+                    &scheme,
+                    &DialogActionSpec {
+                        dismiss: Some("Cancel"),
+                        third: None,
+                        confirm,
+                        destructive: false,
+                        third_destructive: false,
+                    },
+                    width,
+                );
+            },
+        );
+    })
+}
+
+#[test]
+fn g097_glass_actions_have_native_type_and_body_keeps_its_style() {
+    let ctx = context();
+    for index in 0..3 {
+        let _ = paint(&ctx, input(f64::from(index)), UiStyle::LiquidGlass, "Save");
+    }
+    let out = paint(&ctx, input(3.0), UiStyle::LiquidGlass, "Save");
+    for text in ["Cancel", "Save"] {
+        let text = out
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Text(t) if t.galley.job.text == text => Some(t),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(text.galley.job.sections[0].format.font_id.size, 17.0);
+        assert_eq!(text.galley.job.sections[0].format.line_height, Some(21.0));
+    }
+    let body = out
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(t) if t.galley.job.text == "body button" => Some(t),
+            _ => None,
+        })
+        .unwrap();
+    assert_ne!(body.galley.job.sections[0].format.font_id.size, 17.0);
+}
