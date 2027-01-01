@@ -6,6 +6,7 @@
 use egui::epaint::ClippedShape;
 use egui::{pos2, vec2, Context, RawInput, Rect, Shape};
 use sleepy_app::render::settings::show_mine_page;
+use sleepy_app::render::strings::resolve_string;
 use sleepy_app::screens::mine::model::{build_mine_view_model, MineInput};
 use sleepy_app::screens::mine::settings::layout::{SettingsStyle, SECTION_GAP_DP};
 use sleepy_app::theme::fonts::install_fonts;
@@ -74,7 +75,8 @@ fn assert_block_gaps_are_section_gap(style: SettingsStyle) {
     let about = *cards.last().unwrap();
 
     // 统计卡到第一个分组标题: 只有一个 sectionGap。
-    let first_title = text_rect(&shapes, &view.sections[0].title).expect("first title");
+    let first_title =
+        text_rect(&shapes, &resolve_string(&view.sections[0].title)).expect("first title");
     let gap = first_title.min.y - stats.max.y;
     assert!(
         (gap - SECTION_GAP_DP).abs() < 0.6,
@@ -84,7 +86,8 @@ fn assert_block_gaps_are_section_gap(style: SettingsStyle) {
     // 上一分组卡到下一分组标题: 只有一个 sectionGap。
     for index in 1..view.sections.len() {
         let prev_card = cards[index];
-        let title = text_rect(&shapes, &view.sections[index].title).expect("section title");
+        let title = text_rect(&shapes, &resolve_string(&view.sections[index].title))
+            .expect("section title");
         let gap = title.min.y - prev_card.max.y;
         assert!(
             (gap - SECTION_GAP_DP).abs() < 0.6,

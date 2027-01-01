@@ -1543,13 +1543,16 @@ mod mine_page {
                 .sections
                 .iter()
                 .flat_map(|s| {
-                    s.entries
-                        .iter()
-                        .map(|e| (e.label.clone(), e.detail.clone()))
+                    s.entries.iter().map(|e| {
+                        (
+                            resolve_string(&e.label),
+                            e.detail.as_deref().map(resolve_string),
+                        )
+                    })
                 })
                 .chain(std::iter::once((
-                    view.about.label.clone(),
-                    view.about.detail.clone(),
+                    resolve_string(&view.about.label),
+                    view.about.detail.as_deref().map(resolve_string),
                 )))
                 .collect();
             assert_eq!(entries.len(), 8, "{style:?} 八个入口: {entries:?}");
@@ -1618,8 +1621,8 @@ mod mine_page {
         });
         view.sections
             .iter()
-            .flat_map(|s| s.entries.iter().map(|e| e.label.clone()))
-            .chain(std::iter::once(view.about.label.clone()))
+            .flat_map(|s| s.entries.iter().map(|e| resolve_string(&e.label)))
+            .chain(std::iter::once(resolve_string(&view.about.label)))
             .collect()
     }
 
