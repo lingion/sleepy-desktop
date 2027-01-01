@@ -784,7 +784,10 @@ fn p07_glass_foreground_alpha_follows_lift_and_recovers_after_pointer_release() 
         alpha
     };
     assert_eq!(frame(0.0, vec![]), 1.0);
-    frame(0.01, vec![Event::PointerMoved(pos), pointer(pos, true)]);
+    assert_eq!(
+        frame(0.01, vec![Event::PointerMoved(pos), pointer(pos, true)]),
+        1.0
+    );
     let held = frame(0.51, vec![Event::PointerMoved(pos + egui::vec2(1.0, 0.0))]);
     assert!((held - 0.5).abs() < 0.01);
     frame(0.52, vec![pointer(pos, false)]);

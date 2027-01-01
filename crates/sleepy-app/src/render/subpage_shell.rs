@@ -369,11 +369,11 @@ pub fn chrome_spring(
             value: sleepy_glass::physics::SpringState::new(initial),
             time: now,
         });
+    motion.value.tick_delta((now - motion.time).max(0.0));
+    motion.time = now;
     if motion.value.target != target {
         motion.value.spring_to(target, description);
     }
-    motion.value.tick_delta((now - motion.time).max(0.0));
-    motion.time = now;
     if ui.style().animation_time == 0.0 {
         motion.value.jump_to(target);
     }
