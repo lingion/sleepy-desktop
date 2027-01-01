@@ -218,14 +218,32 @@ fn fluid_field_options_order_name_time_room_countdown_and_label_fallback() {
     // :799-804 下拉序 name/time/room/countdown; fluidPrimaryLabel else → room。
     let keys: Vec<&str> = FLUID_FIELD_OPTIONS.iter().map(|o| o.0).collect();
     assert_eq!(keys, vec!["name", "time", "room", "countdown"]);
-    let labels: Vec<&str> = FLUID_FIELD_OPTIONS.iter().map(|o| o.1).collect();
+    let labels: Vec<String> = FLUID_FIELD_OPTIONS
+        .iter()
+        .map(|o| sleepy_app::render::strings::resolve_string(o.1))
+        .collect();
     assert_eq!(labels, vec!["课程名称", "上课时间", "上课地点", "倒计时"]);
     use sleepy_app::screens::mine::settings::reminder::fluid_primary_label;
-    assert_eq!(fluid_primary_label("name"), "课程名称");
-    assert_eq!(fluid_primary_label("time"), "上课时间");
-    assert_eq!(fluid_primary_label("countdown"), "倒计时");
-    assert_eq!(fluid_primary_label("room"), "上课地点");
-    assert_eq!(fluid_primary_label("garbage"), "上课地点");
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("name")),
+        "课程名称"
+    );
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("time")),
+        "上课时间"
+    );
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("countdown")),
+        "倒计时"
+    );
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("room")),
+        "上课地点"
+    );
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(fluid_primary_label("garbage")),
+        "上课地点"
+    );
 }
 
 #[test]

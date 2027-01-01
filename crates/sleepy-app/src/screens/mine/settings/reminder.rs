@@ -230,8 +230,8 @@ pub fn debounce_minutes(input: &str) -> Option<i32> {
 /// 形态选项 (:736-739)。
 pub fn mode_options() -> [(&'static str, &'static str); 2] {
     [
-        (BEFORE_CLASS_MODE_BANNER, "横幅"),
-        (BEFORE_CLASS_MODE_FLUID, "流体云"),
+        (BEFORE_CLASS_MODE_BANNER, "reminder_mode_banner"),
+        (BEFORE_CLASS_MODE_FLUID, "reminder_mode_fluid"),
     ]
 }
 
@@ -259,19 +259,19 @@ pub fn select_mode(current: &'static str, next: &'static str) -> ModeSelection {
 
 /// fluid 主字段下拉序 (:799-804)。
 pub const FLUID_FIELD_OPTIONS: [(&str, &str); 4] = [
-    ("name", "课程名称"),
-    ("time", "上课时间"),
-    ("room", "上课地点"),
-    ("countdown", "倒计时"),
+    ("name", "reminder_fluid_field_name"),
+    ("time", "reminder_fluid_field_time"),
+    ("room", "reminder_fluid_field_room"),
+    ("countdown", "reminder_fluid_field_countdown"),
 ];
 
 /// fluidPrimaryLabel (:1453-1463): 未知值回落 room (缺陷保留)。
 pub fn fluid_primary_label(primary: &str) -> &'static str {
     match primary {
-        "name" => "课程名称",
-        "time" => "上课时间",
-        "countdown" => "倒计时",
-        _ => "上课地点",
+        "name" => "reminder_fluid_field_name",
+        "time" => "reminder_fluid_field_time",
+        "countdown" => "reminder_fluid_field_countdown",
+        _ => "reminder_fluid_field_room",
     }
 }
 

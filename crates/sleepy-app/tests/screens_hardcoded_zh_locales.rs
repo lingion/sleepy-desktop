@@ -649,3 +649,64 @@ fn daily_agenda_labels_and_fallback_rows_follow_locale() {
         },
     );
 }
+
+#[test]
+fn reminder_options_retained_across_language_switch() {
+    use sleepy_app::render::settings::{show_reminder_page, BeforeClassState};
+    use sleepy_app::screens::mine::settings::reminder::*;
+    let modes = mode_options();
+    let fields = FLUID_FIELD_OPTIONS;
+    let mut gates = ReminderGatesSnapshot {
+        master_enabled: true,
+        before_class_enabled: true,
+        fluid_enabled: true,
+        daily_enabled: false,
+        date_rules_enabled: false,
+        class_dnd_enabled: false,
+    };
+    let mut before =
+        BeforeClassState::new(10, "room".into(), "reminder_before_class_preview".into());
+    let mut choices = DateRuleChoices {
+        public_holiday: true,
+        transfer_holiday: true,
+        makeup_workday: true,
+        ordinary_weekend: true,
+    };
+    let mut daily = DailyReminderChoices {
+        today_enabled: false,
+        tomorrow_enabled: false,
+        today_time: "07:00".into(),
+        tomorrow_time: "22:00".into(),
+    };
+    let reliability = desktop_reliability_snapshot();
+    assert_locale_roundtrip(
+        &[],
+        &[
+            "横幅",
+            "流体云",
+            "课程名称",
+            "上课时间",
+            "上课地点",
+            "倒计时",
+        ],
+        |ui| {
+            let _ = show_reminder_page(
+                ui,
+                &light_scheme(),
+                SettingsStyle::resolve(false, false),
+                &mut gates,
+                false,
+                &mut choices,
+                &mut before,
+                &mut daily,
+                "reminder_daily_today_preview",
+                "reminder_tomorrow_preview",
+                &reliability,
+            );
+            for (_, key) in modes.iter().chain(fields.iter()) {
+                ui.label(resolve_string(key));
+            }
+            ui.label(resolve_string(fluid_primary_label("unknown")));
+        },
+    );
+}
