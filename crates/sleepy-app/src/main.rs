@@ -4182,6 +4182,10 @@ impl ShellApp {
 }
 
 impl eframe::App for ShellApp {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        sleepy_app::host::back_input::map_mouse_back_to_escape(raw_input);
+    }
+
     // 批次 8 整改点 6: eframe 0.38 窗口隐藏(最小化)时只调 `App::logic`,
     // 不调 `App::ui` (epi.rs:168-184 "While the window is hidden, eframe
     // runs no egui pass at all...calls this via egui::Context::run_logic
