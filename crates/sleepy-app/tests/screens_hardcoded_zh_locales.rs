@@ -180,6 +180,61 @@ fn appearance_theme_modes_paint_english_and_original_chinese() {
 }
 
 #[test]
+fn appearance_remaining_options_resolve_when_repainting() {
+    use sleepy_app::screens::mine::settings::appearance::{
+        course_color_options, dock_theme_options,
+    };
+    let docks = dock_theme_options();
+    let colors = course_color_options();
+    let mut original = None;
+    for locale in ["zh-CN", "en", "zh-CN"] {
+        with_locale(locale, || {
+            let texts = painted_text(|ui| {
+                show_appearance_sections(
+                    ui,
+                    &light_scheme(),
+                    SettingsStyle::resolve(false, false),
+                    |ui, key| {
+                        if key == "appearance_section_dock_theme" {
+                            for dock in &docks {
+                                ui.label(resolve_string(dock.label));
+                                if let Some(badge) = dock.badge {
+                                    ui.label(resolve_string(badge));
+                                }
+                            }
+                        }
+                        if key == "appearance_section_course_color" {
+                            for (_, label_key) in &colors {
+                                ui.label(resolve_string(label_key));
+                            }
+                        }
+                    },
+                );
+            });
+            if locale == "en" {
+                assert_no_chinese(&texts, &[]);
+            } else {
+                for label in [
+                    "液态玻璃",
+                    "实验",
+                    "统一底色",
+                    "不跟随主题",
+                    "跟随主题",
+                    "自定义",
+                ] {
+                    assert!(texts.iter().any(|text| text == label), "{texts:?}");
+                }
+                if let Some(original) = &original {
+                    assert_eq!(&texts, original);
+                } else {
+                    original = Some(texts);
+                }
+            }
+        });
+    }
+}
+
+#[test]
 fn course_detail_fields_paint_english_and_original_chinese() {
     let cases = [
         ("课程详情", "Course Details"),
