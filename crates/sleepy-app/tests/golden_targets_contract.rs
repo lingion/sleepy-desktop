@@ -103,6 +103,7 @@ fn lifted_float_card_targets_include_a_real_blur_callback() {
             .iter()
             .filter(|p| matches!(p.primitive, egui::epaint::Primitive::Callback(_)))
             .count();
+        frame.textures_delta.clear();
         if matches!(
             target.theme,
             ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
@@ -112,7 +113,6 @@ fn lifted_float_card_targets_include_a_real_blur_callback() {
             // 玻璃贴底导航额外绘制背板 callback；数量差异不能靠 callback 地址充数。
             assert!(callbacks >= 2, "玻璃主题须同时绘制网格模糊和玻璃背板");
         }
-        frame.textures_delta.clear();
     }
 }
 
@@ -248,20 +248,21 @@ fn p07_transition_frames_include_the_warmup_font_atlas() {
             })
             .unwrap();
         let mut frame = targets::compose_target_frame(&target);
+        let has_full_atlas = frame
+            .textures_delta
+            .set
+            .get(&egui::TextureId::Managed(0))
+            .map(|deltas| deltas.iter().any(|delta| delta.pos.is_none()));
+        frame.textures_delta.clear();
         assert!(
             !frame.primitives.is_empty(),
             "{variant} paints its composed page"
         );
-        let deltas = frame
-            .textures_delta
-            .set
-            .get(&egui::TextureId::Managed(0))
-            .expect("all sizing and transition atlas updates must reach the renderer");
         assert!(
-            deltas.iter().any(|delta| delta.pos.is_none()),
+            has_full_atlas
+                .expect("all sizing and transition atlas updates must reach the renderer"),
             "{variant} lost its full atlas upload"
         );
-        frame.textures_delta.clear();
     }
 }
 
@@ -275,6 +276,7 @@ fn p07_other_week_scene_has_no_active_grid_blur() {
             )
     }) {
         let mut frame = targets::compose_target_frame(&target);
+        frame.textures_delta.clear();
         assert!(
             frame
                 .primitives
@@ -282,7 +284,6 @@ fn p07_other_week_scene_has_no_active_grid_blur() {
                 .all(|p| !matches!(p.primitive, egui::epaint::Primitive::Callback(_))),
             "old-week float must release grid effects"
         );
-        frame.textures_delta.clear();
     }
 }
 
