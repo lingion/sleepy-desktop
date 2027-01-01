@@ -56,7 +56,7 @@ impl LocalBackupFiles {
 
     pub fn in_context(ctx: &egui::Context) -> Arc<Mutex<Self>> {
         ctx.data_mut(|data| {
-            data.get_temp_mut_or_default::<Arc<Mutex<Self>>>(egui::Id::new("local_backup_files"))
+            data.get_temp_mut_or_default::<Arc<Mutex<Self>>>(egui::Id::unique("local_backup_files"))
                 .clone()
         })
     }
