@@ -1007,6 +1007,7 @@ mod tests {
     fn contains_visible_fill(shape: &egui::Shape) -> bool {
         match shape {
             egui::Shape::Rect(rect) => rect.rect.is_positive() && rect.fill.a() > 0,
+            egui::Shape::Path(path) => path.closed && path.fill.a() > 0,
             egui::Shape::Vec(shapes) => shapes.iter().any(contains_visible_fill),
             _ => false,
         }
