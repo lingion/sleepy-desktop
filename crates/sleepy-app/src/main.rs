@@ -14296,13 +14296,15 @@ mod widget_edit_scroll_confirm_dialog {
             "取消不应写入"
         );
         let after = paint(&c, &mut app, id);
+        let scroll_center = switch_center(&after);
         let switch_rect = after
             .shapes
             .iter()
             .find_map(|c| match &c.shape {
                 egui::Shape::Rect(r)
                     if (r.rect.width() - 52.0).abs() < 0.5
-                        && (r.rect.height() - 32.0).abs() < 0.5 =>
+                        && (r.rect.height() - 32.0).abs() < 0.5
+                        && r.rect.contains(scroll_center) =>
                 {
                     Some(r.clone())
                 }

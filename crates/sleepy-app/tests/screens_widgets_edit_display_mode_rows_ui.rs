@@ -40,6 +40,29 @@ fn glass_style() -> SettingsStyle {
     SettingsStyle::resolve(true, true)
 }
 
+/// 只测课表、别名、三天窗口的选项行, 避免把外观卡自己的分隔线算进来。
+fn option_sections(state: &EditState) -> Vec<EditSection> {
+    let sections: Vec<_> = build_edit_sections(state.receiver_simple_name.as_deref())
+        .into_iter()
+        .filter(|section| {
+            matches!(
+                section,
+                EditSection::Schedule | EditSection::Alias | EditSection::Compact
+            )
+        })
+        .collect();
+    assert_eq!(
+        sections,
+        [
+            EditSection::Schedule,
+            EditSection::Alias,
+            EditSection::Compact
+        ],
+        "夹具应挂载三个选项行分区"
+    );
+    sections
+}
+
 fn paint_with_style(
     c: &Context,
     input: RawInput,
@@ -79,7 +102,7 @@ fn classic_option_rows_have_no_top_divider() {
     let c = ctx();
     let scheme = light_scheme();
     let state = edit_state();
-    let sections = build_edit_sections(state.receiver_simple_name.as_deref());
+    let sections = option_sections(&state);
 
     for _ in 0..2 {
         let _ = paint(&c, base_input(), &scheme, &state, &sections);
@@ -98,7 +121,7 @@ fn glass_option_rows_show_divider_from_second_row() {
     let c = ctx();
     let scheme = light_scheme();
     let state = edit_state();
-    let sections = build_edit_sections(state.receiver_simple_name.as_deref());
+    let sections = option_sections(&state);
 
     for _ in 0..2 {
         let _ = paint_with_style(&c, base_input(), &scheme, &state, &sections, glass_style());
@@ -153,7 +176,22 @@ fn reset_row_min_height_and_left_padding_clickable() {
     let reset_text = sleepy_app::render::strings::resolve_string("widget_reset_appearance");
     let reset_center = text_center(&probe, &reset_text);
 
-    let left_edge = egui::pos2(4.0, reset_center.y);
+    let card = probe
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            Shape::Rect(r)
+                if r.fill == scheme.surface_container && r.rect.contains(reset_center) =>
+            {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .expect("重置行应在外观卡内");
+    let row_height = 2.0 * (card.bottom() - reset_center.y);
+    assert!(row_height >= 52.0, "重置行最小高应为 52: {row_height}");
+    // 卡片之外还有页面的 16dp 内边距, 从卡片左边缘向内取 4dp。
+    let left_edge = egui::pos2(card.left() + 4.0, reset_center.y);
     let press = RawInput {
         events: vec![
             Event::PointerMoved(left_edge),

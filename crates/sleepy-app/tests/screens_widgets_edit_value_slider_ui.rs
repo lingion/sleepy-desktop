@@ -110,12 +110,16 @@ fn press_release(
 }
 
 fn classic_thumb_rects(output: &egui::FullOutput, scheme: &WakeUpColorScheme) -> Vec<egui::Rect> {
+    classic_bar_rects(output, scheme.primary)
+}
+
+fn classic_bar_rects(output: &egui::FullOutput, color: egui::Color32) -> Vec<egui::Rect> {
     output
         .shapes
         .iter()
         .filter_map(|s| match &s.shape {
             Shape::Rect(r)
-                if r.fill == scheme.primary
+                if r.fill == color
                     && (r.rect.width() - 4.0).abs() < 0.5
                     && (r.rect.height() - 44.0).abs() < 0.5 =>
             {
@@ -186,9 +190,23 @@ fn clicking_track_ends_yields_zero_and_hundred() {
     let thumb = thumbs.first().expect("应画出经典拇指");
     let center_y = thumb.center().y;
 
-    // 轨道左右边界近似取画面可用宽度范围(内边距 16 两侧), 直接用拇指当前 x
-    // 作为参照, 在其左右各取远端坐标点击。
-    let left_click = egui::pos2(20.0, center_y);
+    // 页面和外观卡各有一层 16dp 内边距。由实际绘制的两段轨道还原边界,
+    // 点击必须落在滑杆命中区内, 不能把页面边缘当成轨道端点。
+    let track = probe
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            Shape::Rect(r)
+                if (r.fill == scheme.primary || r.fill == scheme.secondary_container)
+                    && (r.rect.height() - 16.0).abs() < 0.5 =>
+            {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .reduce(|a, b| a.union(b))
+        .expect("应画出经典滑杆轨道");
+    let left_click = egui::pos2(track.left() + 1.0, center_y);
     let action = press_release(&c, &scheme, &state, classic_style(), left_click);
     match action {
         Some(EditPaintAction::SetAppearance(a)) => {
@@ -197,7 +215,7 @@ fn clicking_track_ends_yields_zero_and_hundred() {
         other => panic!("点击左端应回传 SetAppearance(opacity=0), 实际: {other:?}"),
     }
 
-    let right_click = egui::pos2(580.0, center_y);
+    let right_click = egui::pos2(track.right() - 1.0, center_y);
     let action = press_release(&c, &scheme, &state, classic_style(), right_click);
     match action {
         Some(EditPaintAction::SetAppearance(a)) => {
@@ -284,7 +302,8 @@ fn dragging_changes_value_without_touching_baseline() {
     assert_eq!(state.opacity_baseline, 50, "拖动过程中基线不应改变");
 }
 
-/// 值等于基线时没有原值标记; 改动后有(经典 4x44 竖条用拇指同尺寸矩形计数判别)。
+/// 值等于基线时没有原值标记; 改动后有。原值标记与拇指同为 4x44,
+/// 但填充色为 primary 的 40%, 必须分别检查, 不能只数不透明的拇指。
 #[test]
 fn ghost_marker_only_when_value_differs_from_baseline() {
     let c = ctx();
@@ -294,10 +313,18 @@ fn ghost_marker_only_when_value_differs_from_baseline() {
     let (output, _) = paint(&c, base_input(), &scheme, &at_baseline, classic_style());
     let same_count = classic_thumb_rects(&output, &scheme).len();
     assert_eq!(same_count, 1, "值等于基线时只应画出拇指, 不应有原值标记");
+    assert!(
+        classic_bar_rects(&output, scheme.primary.gamma_multiply(0.40)).is_empty(),
+        "值等于基线时不应画出原值标记"
+    );
 
     let off_baseline = edit_state(70, 50);
     let (output, _) = paint(&c, base_input(), &scheme, &off_baseline, classic_style());
-    let diff_count = classic_thumb_rects(&output, &scheme).len();
+    let thumbs = classic_thumb_rects(&output, &scheme);
+    let ghosts = classic_bar_rects(&output, scheme.primary.gamma_multiply(0.40));
+    assert_eq!(thumbs.len(), 1, "偏离基线时仍应恰有一个拇指");
+    assert_eq!(ghosts.len(), 1, "偏离基线时应恰有一个 40% 原值标记");
+    let diff_count = thumbs.len() + ghosts.len();
     assert_eq!(diff_count, 2, "值偏离基线时应同时画出拇指与原值标记");
 }
 

@@ -53,21 +53,30 @@ fn edit_state(receiver: &str, appearance: TodayWidgetAppearance) -> EditState {
     }
 }
 
-/// 卡片矩形: 外观分组卡底色是 scheme.surface_container 的圆角矩形, 取最宽的
-/// 那一个(页面上没有其他同底色、同宽的矩形)。
+/// 用背景颜色标题定位唯一的外观分组卡。页面后续设置卡也有同样的底色和宽度,
+/// 不能用宽度区分; 开关和重置行是否同卡仍由各测试独立断言。
 fn card_rect(
     output: &egui::FullOutput,
     scheme: &sleepy_app::theme::palette::WakeUpColorScheme,
 ) -> egui::Rect {
-    output
+    let title = resolve("widget_background_color");
+    let title_pos = output
         .shapes
         .iter()
-        .filter_map(|s| match &s.shape {
-            Shape::Rect(r) if r.fill == scheme.surface_container => Some(r.rect),
+        .find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.job.text == title => Some(t.pos),
             _ => None,
         })
-        .max_by(|a, b| a.width().partial_cmp(&b.width()).unwrap())
-        .expect("应画出外观分组卡底色矩形")
+        .expect("应画出外观卡的背景颜色标题");
+    let mut cards = output.shapes.iter().filter_map(|s| match &s.shape {
+        Shape::Rect(r) if r.fill == scheme.surface_container && r.rect.contains(title_pos) => {
+            Some(r.rect)
+        }
+        _ => None,
+    });
+    let card = cards.next().expect("应画出包含背景颜色标题的外观分组卡");
+    assert!(cards.next().is_none(), "背景颜色标题应只属于一张分组卡");
+    card
 }
 
 fn text_entries(output: &mut egui::FullOutput) -> Vec<(String, egui::Pos2)> {
@@ -132,6 +141,7 @@ fn appearance_toggles_and_reset_row_sit_inside_the_card_with_one_16_inset() {
     let mut output = c.run_ui(base_input(), |ui| {
         let _ = show_edit_page(ui, &scheme, style(), &state, &sections, None);
     });
+    output.textures_delta.clear();
     let card = card_rect(&output, &scheme);
     let marker_title = resolve("widget_course_color_marker");
     let capsule_title = resolve("widget_show_remaining_course_capsule");
@@ -293,17 +303,18 @@ fn appearance_card_dividers_are_inset_16_on_both_sides() {
     let scheme = light_scheme();
     let state = edit_state("TodayWidgetReceiver", TodayWidgetAppearance::default());
     let sections = build_edit_sections(state.receiver_simple_name.as_deref());
-    let output = c.run_ui(base_input(), |ui| {
+    let mut output = c.run_ui(base_input(), |ui| {
         let _ = show_edit_page(ui, &scheme, style(), &state, &sections, None);
     });
+    output.textures_delta.clear();
     let card = card_rect(&output, &scheme);
-    let dividers = thin_divider_rects(&output);
+    let dividers: Vec<_> = thin_divider_rects(&output)
+        .into_iter()
+        .filter(|rect| rect.top() >= card.top() && rect.bottom() <= card.bottom())
+        .collect();
     assert!(!dividers.is_empty(), "外观卡内应画出至少一条分隔线");
     const EPS: f32 = 0.5;
     for rect in &dividers {
-        if rect.top() < card.top() || rect.bottom() > card.bottom() {
-            continue;
-        }
         assert!(
             (rect.left() - (card.left() + 16.0)).abs() < EPS,
             "分隔线左端应离卡片左边 16: 分隔线 {rect:?}, 卡片 {card:?}"
