@@ -300,12 +300,7 @@ mod tests {
                     &resolve_string("table_reminder_subtitle")
                 ));
                 assert!(contains(&painted, "My timetable"));
-                frame(
-                    &mut app,
-                    &ctx,
-                    style,
-                    click(text_rect(&painted, "←").center()),
-                );
+                frame(&mut app, &ctx, style, click(egui::pos2(28.0, 32.0)));
                 assert_eq!(app.subpages, vec![Subpage::Mine(MineRoute::Reminder)]);
             }
         }

@@ -473,7 +473,9 @@ fn manage_export_card_opens_export_and_back_returns_to_manage_without_writes() {
     let tables = app.repo.get_all_tables();
     let selected = app.pipeline.selected_table_id();
     enter_export(&ctx, &mut app);
-    click(&ctx, &mut app, "←");
+    frame(&ctx, &mut app, Vec::new());
+    frame(&ctx, &mut app, Vec::new());
+    click_position(&ctx, &mut app, Pos2::new(28.0, 32.0));
     assert!(app.subpages.is_empty());
     assert_eq!(app.host.session().selected(), Tab::Manage);
     assert_eq!(app.pipeline.selected_table_id(), selected);

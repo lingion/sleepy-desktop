@@ -135,6 +135,11 @@ fn click(ctx: &Context, app: &mut ShellApp, style: SettingsStyle, pos: egui::Pos
     let _ = frame(ctx, app, style, vec![button(false)]);
 }
 
+fn click_back(ctx: &Context, app: &mut ShellApp, style: SettingsStyle) {
+    let _ = settled(ctx, app, style);
+    click(ctx, app, style, egui::pos2(28.0, 32.0));
+}
+
 fn click_text(ctx: &Context, app: &mut ShellApp, style: SettingsStyle, text: &str) {
     let output = settled(ctx, app, style);
     click(ctx, app, style, text_rect(&output, text).center());
@@ -357,7 +362,7 @@ fn real_entry_toggles_persist_reopen_and_change_widget_drawing() {
         assert_eq!(app.repo.refresh_widgets_requests(), refreshes + 3);
         assert!(app.widget_edits.is_preview_dirty());
         assert_eq!(app.widget_toast, None);
-        click_text(&ctx, &mut app, style, "←");
+        click_back(&ctx, &mut app, style);
         assert!(app.subpages.is_empty());
         enter(&ctx, &mut app, style);
         drop(app);
@@ -408,10 +413,10 @@ fn settings_navigation_returns_and_compatibility_route_uses_same_page() {
     ] {
         click_text(&ctx, &mut app, style, &resolve_string(key));
         assert_eq!(app.subpages.last(), Some(&target));
-        click_text(&ctx, &mut app, style, "←");
+        click_back(&ctx, &mut app, style);
         assert_eq!(app.subpages.last(), Some(&Subpage::Mine(MineRoute::Widget)));
     }
-    click_text(&ctx, &mut app, style, "←");
+    click_back(&ctx, &mut app, style);
     app.push_subpage(Subpage::WidgetSettings);
     let output = settled(&ctx, &mut app, style);
     assert_eq!(crate::subpage_title(Subpage::WidgetSettings), "mine_widget");
