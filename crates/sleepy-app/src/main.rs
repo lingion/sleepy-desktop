@@ -16813,13 +16813,13 @@ mod host_import_preview_wiring {
             .iter()
             .find_map(|cl| match &cl.shape {
                 egui::Shape::Rect(r)
-                    if r.fill == scheme.primary && (r.rect.height() - 40.0).abs() < 1.0 =>
+                    if r.fill == scheme.primary && (r.rect.height() - 48.0).abs() < 1.0 =>
                 {
                     Some(r.rect.center())
                 }
                 _ => None,
             })
-            .unwrap_or_else(|| panic!("确认键矩形(primary 底, 高 40)应上屏"));
+            .unwrap_or_else(|| panic!("确认键矩形(primary 底, 高 48)应上屏"));
         paint_pure_period_frame(
             &ctx,
             &mut app,
