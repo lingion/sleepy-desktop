@@ -13,6 +13,9 @@ use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
 use sleepy_app::widgets::gallery::{build_groups, WidgetGalleryGroup};
 
+#[path = "support/widget_gallery.rs"]
+mod widget_gallery_fixture;
+
 fn style() -> SettingsStyle {
     SettingsStyle::resolve(false, false)
 }
@@ -91,7 +94,7 @@ fn y_overlaps(a: &egui::Rect, b: &egui::Rect) -> bool {
 #[test]
 fn gallery_card_title_without_chevron_centers_on_card() {
     let ctx = new_context();
-    let group = find_group(|g| !g.is_multi_size);
+    let group = widget_gallery_fixture::single_size_group(find_group(|g| g.is_multi_size));
     let out = paint_single_collapsed_group(&ctx, &group);
 
     let text_rect = out

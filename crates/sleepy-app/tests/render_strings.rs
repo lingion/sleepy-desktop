@@ -6,6 +6,9 @@
 
 use sleepy_app::render::strings::resolve_string;
 
+#[path = "support/widget_gallery.rs"]
+mod widget_gallery_fixture;
+
 #[test]
 fn settings_family_resolves_verbatim_zh() {
     assert_eq!(resolve_string("settings_language"), "语言 / Language");
@@ -218,16 +221,13 @@ fn collapsed_display_name_follows_suffix_format_argument() {
         .iter()
         .find(|g| g.is_multi_size)
         .expect("基线数据应至少有一个多尺寸组");
-    let single = groups
-        .iter()
-        .find(|g| !g.is_multi_size)
-        .expect("基线数据应至少有一个单尺寸组");
+    let single = widget_gallery_fixture::single_size_group(multi.clone());
     let multi_full = resolve_string(multi.primary_variant.display_name_res);
     let single_full = resolve_string(single.primary_variant.display_name_res);
     let multi_base =
         sleepy_app::screens::widgets::gallery::expanded_display_name(multi, &multi_full);
     let single_base =
-        sleepy_app::screens::widgets::gallery::expanded_display_name(single, &single_full);
+        sleepy_app::screens::widgets::gallery::expanded_display_name(&single, &single_full);
     let en_format = "%1$s (Multi-size)";
     assert_eq!(
         collapsed_display_name(multi, &multi_full, en_format),
@@ -235,7 +235,7 @@ fn collapsed_display_name_follows_suffix_format_argument() {
         "多尺寸组应按传入格式串拼出后缀"
     );
     assert_eq!(
-        collapsed_display_name(single, &single_full, en_format),
+        collapsed_display_name(&single, &single_full, en_format),
         single_base,
         "单尺寸组不消费格式串, 只出基名"
     );

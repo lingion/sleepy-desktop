@@ -15,6 +15,9 @@ use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
 use sleepy_app::widgets::gallery::{build_groups, WidgetGalleryGroup};
 
+#[path = "support/widget_gallery.rs"]
+mod widget_gallery_fixture;
+
 fn style() -> SettingsStyle {
     SettingsStyle::resolve(false, false)
 }
@@ -29,15 +32,15 @@ fn base_input() -> RawInput {
     }
 }
 
-/// 取 4 个单尺寸组(排成 2 行 2 列, 不带 AccordionChevron, 避免折叠卡箭头
-/// 几何干扰本批只关心的按压/冷却行为)。
+/// 从不同家族构造 4 个单尺寸组(排成 2 行 2 列, 不带 AccordionChevron,
+/// 避免折叠卡箭头几何干扰本批只关心的按压/冷却行为)。
 fn four_single_size_groups() -> Vec<WidgetGalleryGroup> {
     let groups: Vec<WidgetGalleryGroup> = build_groups()
         .into_iter()
-        .filter(|g| !g.is_multi_size)
         .take(4)
+        .map(widget_gallery_fixture::single_size_group)
         .collect();
-    assert_eq!(groups.len(), 4, "需要至少 4 个单尺寸组才能排成 2 行 2 列");
+    assert_eq!(groups.len(), 4, "需要构造 4 个单尺寸组才能排成 2 行 2 列");
     groups
 }
 
