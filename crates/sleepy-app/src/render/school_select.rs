@@ -29,7 +29,7 @@ use crate::render::strings::resolve_string;
 use crate::render::theme::with_alpha;
 use crate::screens::import::school_select::{
     current_letter_for_offset, filtered_schools, letter_index_from_ratio, recent_schools,
-    sections_for, SchoolSelectAction, SchoolSelectState,
+    sections_for, SchoolSelectAction, SchoolSelectStage, SchoolSelectState,
 };
 use crate::screens::mine::settings::layout::{group_corner_dp, SettingsStyle};
 use crate::theme::fonts::{bold_family, medium_family};
@@ -41,6 +41,17 @@ use crate::theme::type_scale::{font_size, text_format, TypeToken};
 /// 右侧字母索引栏总宽(dp), 含栏自身右内边距 4——对位安卓
 /// `AlphabetIndexBar` 的 `Modifier.width(32.dp)`。
 const INDEX_BAR_WIDTH: f32 = 32.0;
+
+/// 桌面目录为同步资源，加载失败后应退出并重开导入入口。
+pub fn catalog_load_error_text() -> &'static str {
+    match crate::render::strings::ui_locale_tag(&crate::render::strings::current_ui_locale()) {
+        "en" => "Unable to load the school directory. Reopen the import page to retry.",
+        "es" => "No se pudo cargar el directorio. Vuelve a abrir la página de importación.",
+        "ja" => "学校一覧を読み込めません。インポート画面を開き直してください。",
+        "zh-TW" => "學校目錄載入失敗，請重新開啟匯入頁面後重試。",
+        _ => "学校目录加载失败，请重新打开导入页面后重试。",
+    }
+}
 
 /// 协议·裸网址一行(安卓 SchoolRow 第二行 :1160-1167 去掉状态文案后的部分,
 /// 及 `schoolSubtitle` 的 endpoint 段), 网址空则 None。桌面没有
@@ -901,6 +912,22 @@ pub fn show_school_select(
     schools: &[School],
     recent_keys: &[String],
 ) -> Option<SchoolSelectAction> {
+    if state.stage != SchoolSelectStage::Ready {
+        state.section_offsets.clear();
+        state.pending_scroll_to = None;
+        ui.centered_and_justified(|ui| match &state.stage {
+            SchoolSelectStage::Failed(message) => {
+                ui.colored_label(scheme.error, message);
+            }
+            _ => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(resolve_string("loading"));
+                });
+            }
+        });
+        return None;
+    }
     let mut action = None;
 
     // 搜索框(:374-391 非 Glasmio 分支): 占位 search_school_url、
@@ -1033,11 +1060,7 @@ pub fn show_school_select(
             let mut format = text_format(TypeToken::BodyLarge);
             format.color = scheme.on_surface_variant;
             ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
-                if schools.is_empty() {
-                    resolve_string("loading")
-                } else {
-                    resolve_string("no_school_found")
-                },
+                resolve_string("no_school_found"),
                 format,
             )));
         });
@@ -1184,6 +1207,58 @@ mod tests {
     use crate::screens::mine::settings::layout::SettingsStyle;
     use crate::theme::palette::light_scheme;
     use sleepy_jw::catalog::School;
+
+    #[test]
+    fn completed_empty_catalog_does_not_wait_forever() {
+        let ctx = egui::Context::default();
+        let mut state = SchoolSelectState::new();
+        let output = run_frame_capture(&ctx, 480.0, 600.0, vec![], |ui| {
+            assert!(show_school_select(
+                ui,
+                &scheme(),
+                SettingsStyle::resolve(false, false),
+                &mut state,
+                &[],
+                &[]
+            )
+            .is_none());
+        });
+        assert!(find_text_pos(&output.shapes, &resolve_string("no_school_found")).is_some());
+        assert!(find_text_pos(&output.shapes, &resolve_string("loading")).is_none());
+    }
+
+    #[test]
+    fn catalog_and_source_waits_block_the_picker_and_errors_are_visible() {
+        let schools = five_section_schools();
+        for stage in [
+            SchoolSelectStage::LoadingCatalog,
+            SchoolSelectStage::CheckingUpdateSource,
+            SchoolSelectStage::Failed("目录不可用".to_owned()),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState {
+                stage,
+                ..Default::default()
+            };
+            let output = run_frame_capture(&ctx, 480.0, 600.0, vec![], |ui| {
+                assert!(show_school_select(
+                    ui,
+                    &scheme(),
+                    SettingsStyle::resolve(false, false),
+                    &mut state,
+                    &schools,
+                    &[]
+                )
+                .is_none());
+            });
+            assert!(state.section_offsets.is_empty());
+            assert!(find_text_pos(&output.shapes, &resolve_string("custom_url_entry")).is_none());
+            if let SchoolSelectStage::Failed(message) = &state.stage {
+                assert!(find_text_pos(&output.shapes, message).is_some());
+                assert!(find_text_pos(&output.shapes, &resolve_string("loading")).is_none());
+            }
+        }
+    }
 
     fn scheme() -> WakeUpColorScheme {
         light_scheme()

@@ -25,10 +25,21 @@ use sleepy_jw::school_recent;
 use sleepy_jw::school_search::SchoolSearchIndex;
 use sleepy_jw::school_sections::{group_by_letter, SchoolSection};
 
+/// 目录等待和更新来源校验均阻止选校；失败必须显示原因，不能推断为空目录仍在加载。
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum SchoolSelectStage {
+    LoadingCatalog,
+    CheckingUpdateSource,
+    #[default]
+    Ready,
+    Failed(String),
+}
+
 /// 选校页会话态 (searchValue rememberSaveable 对位)。
 #[derive(Debug, Default, Clone)]
 pub struct SchoolSelectState {
     pub query: String,
+    pub stage: SchoolSelectStage,
     /// 按下/拖动索引栏后待消费的目标滚动偏移(内容坐标, 相对列表内容顶部)。
     /// 渲染层取走后置回 `None`, 避免同一目标每帧反复把用户后续手动滚动
     /// 弹回去(对位安卓一次性 `scope.launch { listState.scrollToItem(idx) } `)。

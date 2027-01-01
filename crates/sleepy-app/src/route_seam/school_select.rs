@@ -4,7 +4,9 @@ use crate::ShellApp;
 use crate::Subpage;
 use sleepy_app::jw_login::open_request::{decide_school_select_outcome, SchoolSelectOutcome};
 use sleepy_app::render::school_select::show_school_select;
-use sleepy_app::screens::import::school_select::{SchoolSelectAction, SchoolSelectState};
+use sleepy_app::screens::import::school_select::{
+    SchoolSelectAction, SchoolSelectStage, SchoolSelectState,
+};
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 
@@ -17,7 +19,18 @@ pub(crate) fn paint(
     dark: bool,
 ) {
     if app.school_select_state.is_none() {
-        app.school_select_state = Some(SchoolSelectState::new());
+        // ShellApp 同步装载内置目录；空结果意味着加载已经结束。
+        // 更新来源的异步校验由入口设置 CheckingUpdateSource，校验完成后才可置 Ready。
+        app.school_select_state = Some(SchoolSelectState {
+            stage: if app.catalog.is_empty() {
+                SchoolSelectStage::Failed(
+                    sleepy_app::render::school_select::catalog_load_error_text().to_owned(),
+                )
+            } else {
+                SchoolSelectStage::Ready
+            },
+            ..Default::default()
+        });
     }
     let recent_keys = app.repo.prefs_mut().get_recent_jw_school_keys();
     let catalog = app.catalog.clone();
