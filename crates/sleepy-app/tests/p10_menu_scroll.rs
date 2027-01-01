@@ -229,3 +229,101 @@ fn pressed_glass_row_keeps_08_capsule_until_release_and_closing_disables_input()
         }
     }
 }
+
+#[test]
+fn menu_row_press_and_release_inside_picks_row() {
+    for glass in [false, true] {
+        let ctx = egui::Context::default();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let options = [
+            ChoiceOption::new("one", "One"),
+            ChoiceOption::new("two", "Two"),
+        ];
+        let menu = Rect::from_min_size(egui::pos2(16.0, 16.0), egui::vec2(250.0, 150.0));
+        let mut first = Rect::NOTHING;
+        let mut picked = None;
+        for phase in 0..4 {
+            let pos = first.center() + egui::vec2(if phase >= 2 { 1.0 } else { 0.0 }, 0.0);
+            let events = match phase {
+                1 | 3 => vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed: phase == 1,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+                2 => vec![Event::PointerMoved(pos)],
+                _ => vec![],
+            };
+            let _ = p10::run_ui(
+                &ctx,
+                RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let result = show_scrollable_menu(
+                        ui,
+                        &scheme,
+                        egui::Id::unique("inside_release_menu"),
+                        menu,
+                        &options,
+                        "two",
+                        glass,
+                        true,
+                    );
+                    first = result.rows[0];
+                    picked = result.picked;
+                },
+            );
+            if phase < 3 {
+                assert!(picked.is_none());
+            }
+        }
+        assert_eq!(picked.as_deref(), Some("one"));
+    }
+}
+
+#[test]
+fn focused_menu_row_enter_picks_row() {
+    for glass in [false, true] {
+        let ctx = egui::Context::default();
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let options = [
+            ChoiceOption::new("one", "One"),
+            ChoiceOption::new("two", "Two"),
+        ];
+        let menu = Rect::from_min_size(egui::pos2(16.0, 16.0), egui::vec2(250.0, 150.0));
+        let id = egui::Id::unique("enter_menu");
+        let mut picked = None;
+        let _ = p10::run_ui(&ctx, RawInput::default(), |ui| {
+            let result = show_scrollable_menu(ui, &scheme, id, menu, &options, "two", glass, true);
+            picked = result.picked;
+        });
+        assert!(picked.is_none());
+        let row_id = id.with(("item", "one"));
+        ctx.memory_mut(|memory| memory.request_focus(row_id));
+        assert!(ctx.memory(|memory| memory.has_focus(row_id)));
+        let _ = p10::run_ui(
+            &ctx,
+            RawInput {
+                events: vec![Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: Some(egui::Key::Enter),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ui| {
+                let result =
+                    show_scrollable_menu(ui, &scheme, id, menu, &options, "two", glass, true);
+                picked = result.picked;
+            },
+        );
+        assert_eq!(picked.as_deref(), Some("one"));
+    }
+}

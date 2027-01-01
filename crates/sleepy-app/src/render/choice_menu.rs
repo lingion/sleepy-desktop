@@ -2207,7 +2207,7 @@ pub fn show_scrollable_menu(
                                 ),
                             );
                         }
-                        if enabled && response.clicked() {
+                        if enabled && menu_row_clicked(ui, row, &response) {
                             picked = Some(option.id.clone());
                         }
                     }
@@ -2219,6 +2219,18 @@ pub fn show_scrollable_menu(
         rows,
         scroll_offset: output.state.unclamped_offset().y,
     }
+}
+
+fn menu_row_clicked(ui: &egui::Ui, row: Rect, response: &egui::Response) -> bool {
+    // egui 的命中半径会接受近边界松手，安卓在指针越出可见行时取消点击。
+    response.clicked()
+        && ui.input(|input| {
+            !input.pointer.primary_released()
+                || response
+                    .interact_pointer_pos()
+                    .or_else(|| input.pointer.interact_pos())
+                    .is_some_and(|pos| row.intersect(ui.clip_rect()).contains(pos))
+        })
 }
 
 fn paint_live_glass_row(
