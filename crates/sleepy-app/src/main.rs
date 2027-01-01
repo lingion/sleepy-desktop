@@ -18397,7 +18397,14 @@ mod widget_edit_scroll_confirm_dialog {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let mut out = c.run_ui(raw, |ui| {
-            app.paint_subpage(ui, Subpage::WidgetEdit(id), &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
         out
@@ -18425,7 +18432,14 @@ mod widget_edit_scroll_confirm_dialog {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let style = app.settings_style(UiStyle::Classic);
         let mut out = c.run_ui(input(), |ui| {
-            app.paint_subpage(ui, Subpage::WidgetEdit(id), &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
         out
@@ -18511,7 +18525,14 @@ mod widget_edit_scroll_confirm_dialog {
             ..input()
         };
         let mut mid = c.run_ui(press, |ui| {
-            app.paint_subpage(ui, Subpage::WidgetEdit(id), &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
@@ -18524,7 +18545,14 @@ mod widget_edit_scroll_confirm_dialog {
             ..input()
         };
         let mut out = c.run_ui(release, |ui| {
-            app.paint_subpage(ui, Subpage::WidgetEdit(id), &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
         out
@@ -18722,7 +18750,14 @@ mod widget_edit_scroll_confirm_dialog {
         let mut mid = c.run_ui(press, |ui| {
             let scheme = sleepy_app::theme::palette::light_scheme();
             let style = app.settings_style(UiStyle::Classic);
-            app.paint_subpage(ui, Subpage::WidgetEdit(id), &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         mid.textures_delta.clear();
         let release = egui::RawInput {
@@ -18737,7 +18772,14 @@ mod widget_edit_scroll_confirm_dialog {
         let mut out = c.run_ui(release, |ui| {
             let scheme = sleepy_app::theme::palette::light_scheme();
             let style = app.settings_style(UiStyle::Classic);
-            app.paint_subpage(ui, Subpage::WidgetEdit(id), &scheme, style);
+            app.paint_subpage(
+                ui,
+                Subpage::WidgetEdit(id),
+                &scheme,
+                style,
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
+            );
         });
         out.textures_delta.clear();
         assert!(app.widget_edits.confirming);

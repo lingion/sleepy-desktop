@@ -47,6 +47,8 @@ fn frame(ctx: &egui::Context, app: &mut ShellApp, events: Vec<Event>) -> egui::F
                 page,
                 &scheme,
                 sleepy_app::screens::mine::settings::layout::SettingsStyle::resolve(false, false),
+                sleepy_app::shell::nav::UiStyle::Classic,
+                false,
             );
         } else if app.host.session().selected() == Tab::Schedule {
             let neutral = crate::course_neutral_argb(&scheme);

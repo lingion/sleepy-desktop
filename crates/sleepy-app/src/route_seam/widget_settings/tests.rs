@@ -51,9 +51,14 @@ fn frame(
         ..Default::default()
     };
     let scheme = light_scheme();
+    let ui_style = if style.liquid_glass {
+        sleepy_app::shell::nav::UiStyle::LiquidGlass
+    } else {
+        sleepy_app::shell::nav::UiStyle::Classic
+    };
     let mut output = ctx.run_ui(input, |ui| {
         if let Some(page) = app.subpages.last().copied() {
-            app.paint_subpage(ui, page, &scheme, style);
+            app.paint_subpage(ui, page, &scheme, style, ui_style, false);
         } else {
             app.paint_mine(
                 ui,
