@@ -330,6 +330,39 @@
       "fixture": "golden"
     },
     {
+      "id": "widget_edit_preview_today",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit_preview_today_sample", "widget_edit_preview_today_nearest"],
+      "width": 412,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "widget_edit_preview_week_grid_small",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit_preview_week_grid_small", "widget_edit_preview_week_grid_small_empty"],
+      "width": 412,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "widget_edit_preview_two_day",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit_preview_two_day_sample", "widget_edit_preview_two_day_nearest", "widget_edit_preview_two_day_normal"],
+      "width": 412,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
       "id": "sg_interaction_dialog",
       "batch": "jw-sg-asset",
       "enabled": true,

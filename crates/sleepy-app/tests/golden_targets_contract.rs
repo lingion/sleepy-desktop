@@ -654,10 +654,35 @@ fn scene_source_groups_p1_disabled_and_p0_count_matches() {
             );
         }
     }
-    let total = golden_targets().len();
+    let all = golden_targets();
+    // P13 只新增这七种预览的经典明暗两态，逐个锁定14个目标。
+    let preview_ids: BTreeSet<String> = all
+        .iter()
+        .filter(|target| target.id.starts_with("component/widget_edit_preview_"))
+        .map(|target| target.id.to_owned())
+        .collect();
+    let mut expected_previews = BTreeSet::new();
+    for component in [
+        "widget_edit_preview_today_sample",
+        "widget_edit_preview_today_nearest",
+        "widget_edit_preview_week_grid_small",
+        "widget_edit_preview_week_grid_small_empty",
+        "widget_edit_preview_two_day_sample",
+        "widget_edit_preview_two_day_nearest",
+        "widget_edit_preview_two_day_normal",
+    ] {
+        for theme in ["classic_light", "classic_dark"] {
+            expected_previews.insert(format!("component/{component}/{theme}.png"));
+        }
+    }
     assert_eq!(
-        total, 319,
-        "目标数 = 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头4 + 下拉8 + 选择器8 + 小组件编辑2 + 教务脚本弹窗6 + 更新弹窗6 + 通用组件24 + 玻璃提示条2 + 编辑课表12 + 浮卡模糊3 + 课表头4 + 课表头无日期8 + 分段切换器4 + 设置21(含提醒底部3) + 作息表18 + 选校6 + 浮卡胶囊与整板材质12 + 小组件画廊与管理12 + 周视图8 + 冲突叠层15"
+        preview_ids, expected_previews,
+        "P13预览必须恰好覆盖14个目标"
+    );
+    let total = all.len();
+    assert_eq!(
+        total, 333,
+        "目标数 = 壳48 + 导航16 + 小窗60 + 竖排12 + 小窗头4 + 下拉8 + 选择器8 + 小组件编辑2 + 教务脚本弹窗6 + 更新弹窗6 + 通用组件24 + 玻璃提示条2 + 编辑课表12 + 浮卡模糊3 + 课表头4 + 课表头无日期8 + 分段切换器4 + 设置21(含提醒底部3) + 作息表18 + 选校6 + 浮卡胶囊与整板材质12 + 小组件画廊与管理12 + 周视图8 + 冲突叠层15 + P13外观预览14(今日2态+小号周网格2态+两日3态，各经典明暗两主题)"
     );
     // Cards / 导入预览 / 设置子页 P1 未接线, 不得出现在目标 id。
     for t in golden_targets() {
@@ -939,6 +964,69 @@ fn component_scenes_cover_accordion_and_shell_in_four_themes() {
     for t in &all {
         if t.family != GoldenFamily::Component {
             assert!(t.component_family.is_none(), "{}", t.id);
+        }
+    }
+}
+
+#[test]
+fn widget_edit_today_preview_has_sample_and_real_nearest_scenes() {
+    for component in [
+        targets::ComponentFamily::WidgetEditPreviewTodaySample,
+        targets::ComponentFamily::WidgetEditPreviewTodayNearest,
+    ] {
+        let scenes: Vec<_> = golden_targets()
+            .into_iter()
+            .filter(|t| t.component_family == Some(component))
+            .collect();
+        assert_eq!(scenes.len(), 2);
+        for scene in scenes {
+            assert_eq!((scene.width, scene.height), (412, 760));
+            let mut frame = targets::compose_target_frame(&scene);
+            assert!(!frame.primitives.is_empty(), "{}", scene.id);
+            assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+            // 纯CPU契约不上传字体图集；检查后显式丢弃，截图入口仍负责真实消费。
+            frame.textures_delta.clear();
+        }
+    }
+}
+
+#[test]
+fn widget_edit_small_grid_scenes_cover_real_and_empty_week_data() {
+    for component in [
+        targets::ComponentFamily::WidgetEditPreviewWeekGridSmall,
+        targets::ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty,
+    ] {
+        let scenes: Vec<_> = golden_targets()
+            .into_iter()
+            .filter(|t| t.component_family == Some(component))
+            .collect();
+        assert_eq!(scenes.len(), 2);
+        for scene in scenes {
+            let mut frame = targets::compose_target_frame(&scene);
+            assert!(!frame.primitives.is_empty(), "{}", scene.id);
+            assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+            frame.textures_delta.clear();
+        }
+    }
+}
+
+#[test]
+fn widget_edit_two_day_scenes_cover_normal_nearest_retry_and_sample_fallback() {
+    for component in [
+        targets::ComponentFamily::WidgetEditPreviewTwoDayNormal,
+        targets::ComponentFamily::WidgetEditPreviewTwoDayNearest,
+        targets::ComponentFamily::WidgetEditPreviewTwoDaySample,
+    ] {
+        let scenes: Vec<_> = golden_targets()
+            .into_iter()
+            .filter(|t| t.component_family == Some(component))
+            .collect();
+        assert_eq!(scenes.len(), 2);
+        for scene in scenes {
+            let mut frame = targets::compose_target_frame(&scene);
+            assert!(!frame.primitives.is_empty(), "{}", scene.id);
+            assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+            frame.textures_delta.clear();
         }
     }
 }

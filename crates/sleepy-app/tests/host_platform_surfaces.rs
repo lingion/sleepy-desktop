@@ -16,6 +16,7 @@ fn sample(id: i32, ongoing: bool) -> DesktopNotification {
         body: "08:00 开始 · A101".to_string(),
         expanded: "08:00 开始 · A101\n[1/3]".to_string(),
         ongoing,
+        agenda_date: None,
     }
 }
 
@@ -38,6 +39,177 @@ fn payload_id_is_never_negative_for_platform_u32() {
     // Android notification id 恒正 (NOTIFY_* 1001 起); 防御性转换不 panic。
     let payload = notification_payload(&sample(-1, false));
     assert_eq!(payload.id, 0);
+}
+
+#[test]
+fn daily_timeout_uses_zoned_midnight_on_short_and_long_dst_days() {
+    use chrono::{FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
+    use sleepy_app::desktop::platform::notify::notification_payload_at;
+    use sleepy_app::desktop::reminder::{Clock, CHANNEL_DAILY};
+
+    // Model the clock's zone offsets before and after the DST transition.
+    struct MidnightClock {
+        local: NaiveDateTime,
+        now_epoch: i64,
+        midnight_epoch: i64,
+    }
+    impl Clock for MidnightClock {
+        fn now_epoch_ms(&self) -> i64 {
+            self.now_epoch
+        }
+        fn today(&self) -> NaiveDate {
+            self.local.date()
+        }
+        fn now_local(&self) -> NaiveDateTime {
+            self.local
+        }
+        fn epoch_ms_of(&self, local: NaiveDateTime) -> i64 {
+            assert_eq!(
+                local,
+                self.today()
+                    .succ_opt()
+                    .unwrap()
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap()
+            );
+            self.midnight_epoch
+        }
+    }
+    for (month, day, before_hours, after_hours, expected_hours) in
+        [(3, 8, -5, -4, 23_u32), (11, 1, -4, -5, 25)]
+    {
+        let local = NaiveDate::from_ymd_opt(2026, month, day)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        let midnight = local
+            .date()
+            .succ_opt()
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        let clock = MidnightClock {
+            local,
+            now_epoch: FixedOffset::east_opt(before_hours * 3600)
+                .unwrap()
+                .from_local_datetime(&local)
+                .unwrap()
+                .timestamp_millis(),
+            midnight_epoch: FixedOffset::east_opt(after_hours * 3600)
+                .unwrap()
+                .from_local_datetime(&midnight)
+                .unwrap()
+                .timestamp_millis(),
+        };
+        for tomorrow in [false, true] {
+            let agenda = sleepy_app::desktop::agenda::DailyAgenda {
+                date: if tomorrow {
+                    local.date().succ_opt().unwrap()
+                } else {
+                    local.date()
+                },
+                items: vec![],
+                source_tables: vec![],
+            };
+            let daily = sleepy_app::desktop::notify::daily_summary_notification(
+                &agenda,
+                false,
+                tomorrow,
+                clock.today(),
+            )
+            .unwrap();
+            assert_eq!(daily.channel, CHANNEL_DAILY);
+            let payload = notification_payload_at(&daily, &clock);
+            assert_eq!(payload.expires_at_epoch_ms, Some(clock.midnight_epoch));
+            assert_eq!(payload.timeout_ms, Some(expected_hours * 3_600_000));
+            let builder =
+                sleepy_app::desktop::platform::notify::notification_builder(&payload, false);
+            #[cfg(all(unix, not(target_os = "macos")))]
+            assert_eq!(
+                builder.timeout,
+                notify_rust::Timeout::Milliseconds(expected_hours * 3_600_000)
+            );
+            #[cfg(not(all(unix, not(target_os = "macos"))))]
+            assert_eq!(builder.timeout, notify_rust::Timeout::Default);
+        }
+        assert_eq!(
+            notification_payload_at(&sample(1, false), &clock).timeout_ms,
+            None
+        );
+        let last_ms = MidnightClock {
+            local: midnight - chrono::Duration::milliseconds(1),
+            now_epoch: clock.midnight_epoch - 1,
+            midnight_epoch: clock.midnight_epoch,
+        };
+        let mut daily = sample(1, false);
+        daily.channel = CHANNEL_DAILY;
+        assert_eq!(
+            notification_payload_at(&daily, &last_ms).timeout_ms,
+            Some(1)
+        );
+    }
+}
+
+#[test]
+fn daily_timeout_stays_positive_in_the_signed_dbus_range() {
+    use chrono::{NaiveDate, NaiveDateTime};
+    use sleepy_app::desktop::platform::notify::notification_payload_at;
+    use sleepy_app::desktop::reminder::{Clock, CHANNEL_DAILY};
+
+    struct BoundaryClock {
+        now: i64,
+        end: i64,
+    }
+    impl Clock for BoundaryClock {
+        fn now_epoch_ms(&self) -> i64 {
+            self.now
+        }
+        fn today(&self) -> NaiveDate {
+            NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()
+        }
+        fn now_local(&self) -> NaiveDateTime {
+            self.today().and_hms_opt(0, 0, 0).unwrap()
+        }
+        fn epoch_ms_of(&self, _: NaiveDateTime) -> i64 {
+            self.end
+        }
+    }
+    let mut daily = sample(1, false);
+    daily.channel = CHANNEL_DAILY;
+    for (now, end, expected) in [
+        (0, 1, 1_u32),
+        (1, 1, 1),
+        (2, 1, 1),
+        (0, i64::from(i32::MAX), i32::MAX as u32),
+        (0, i64::from(u32::MAX), i32::MAX as u32),
+        (i64::MIN, i64::MAX, i32::MAX as u32),
+        (i64::MAX, i64::MIN, 1),
+    ] {
+        let clock = BoundaryClock { now, end };
+        let timeout_ms: u32 = notification_payload_at(&daily, &clock).timeout_ms.unwrap();
+        assert_eq!(timeout_ms, expected);
+        let wire: i32 = notify_rust::Timeout::Milliseconds(timeout_ms).into();
+        assert_eq!(wire, i32::try_from(expected).unwrap());
+        assert!(
+            wire > 0,
+            "D-Bus zero and negative timeout values are reserved"
+        );
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn linux_notification_handle_and_async_interfaces_match_the_enabled_backend() {
+    fn assert_send<T: Send + 'static>() {}
+    fn assert_unit_future(_: impl std::future::Future<Output = ()>) {}
+    fn check(handle: notify_rust::NotificationHandle) {
+        assert_unit_future(
+            handle.wait_for_action_async(|_: &notify_rust::NotificationResponse| {}),
+        );
+        assert_unit_future(handle.close_async());
+    }
+    assert_send::<notify_rust::NotificationHandle>();
+    let _: fn(notify_rust::NotificationHandle) = check;
 }
 
 #[test]
