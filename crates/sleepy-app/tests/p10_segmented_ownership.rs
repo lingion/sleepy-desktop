@@ -23,14 +23,15 @@ fn vertical_drag_offset(with_segment: bool) -> f32 {
     let mut seat = Rect::NOTHING;
     let mut picked = None;
     let mut offset = 0.0;
-    for phase in 0..6 {
-        let pos = if phase <= 1 {
+    // 先完整空跑三帧，让滚动背景登记与上一帧命中表就绪后再按下。
+    for phase in 0..8 {
+        let pos = if phase <= 3 {
             seat.center()
         } else {
             seat.center() + egui::vec2(0.0, -100.0)
         };
         let mut events = vec![];
-        if phase == 1 {
+        if phase == 3 {
             events.push(Event::PointerMoved(pos));
             events.push(Event::PointerButton {
                 pos,
@@ -38,9 +39,9 @@ fn vertical_drag_offset(with_segment: bool) -> f32 {
                 pressed: true,
                 modifiers: Modifiers::NONE,
             });
-        } else if (2..=3).contains(&phase) {
+        } else if (4..=5).contains(&phase) {
             events.push(Event::PointerMoved(pos));
-        } else if phase == 4 {
+        } else if phase == 6 {
             events.push(Event::PointerButton {
                 pos,
                 button: PointerButton::Primary,
@@ -55,6 +56,7 @@ fn vertical_drag_offset(with_segment: bool) -> f32 {
                     egui::Pos2::ZERO,
                     egui::vec2(400.0, 350.0),
                 )),
+                time: Some(phase as f64 / 60.0),
                 events,
                 ..Default::default()
             },
@@ -82,7 +84,7 @@ fn vertical_drag_offset(with_segment: bool) -> f32 {
                                 egui::Sense::hover(),
                             );
                         }
-                        if phase == 0 {
+                        if phase < 3 {
                             seat = Rect::from_min_max(
                                 egui::pos2(ui.max_rect().left(), before),
                                 egui::pos2(ui.max_rect().right(), ui.cursor().top()),
