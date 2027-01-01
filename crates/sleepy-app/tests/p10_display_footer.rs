@@ -4,8 +4,17 @@ mod p10;
 use sleepy_app::render::settings::{show_display_group, show_settings_footer};
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 
+struct RestoreLocale(String);
+
+impl Drop for RestoreLocale {
+    fn drop(&mut self) {
+        sleepy_app::render::strings::set_ui_locale(&self.0);
+    }
+}
+
 #[test]
 fn display_help_is_visible_localized_text_in_all_resource_locales() {
+    let _restore_locale = RestoreLocale(sleepy_app::render::strings::current_ui_locale());
     let keys = [
         "settings_visible_days_sub",
         "settings_display_shared_footer",
@@ -38,7 +47,6 @@ fn display_help_is_visible_localized_text_in_all_resource_locales() {
             );
         }
     }
-    sleepy_app::render::strings::set_ui_locale("zh-CN");
 }
 
 #[test]
