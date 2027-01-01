@@ -14,9 +14,32 @@ pub(crate) fn paint(
     use sleepy_app::render::settings::show_settings_footer;
     let rows = common_rows(false);
     for row in &rows {
-        app.paint_common_rows(ui, scheme, settings_style, std::slice::from_ref(row));
         if row.key == "settings_visible_days" {
-            show_settings_footer(ui, scheme, settings_style, "settings_visible_days_sub");
+            let id = ui.scope_id().with("display_days_expanded");
+            let mut expanded = ui
+                .ctx()
+                .data(|d| {
+                    d.get_temp::<sleepy_app::render::expandable_card::ExpandableCardState>(id)
+                })
+                .unwrap_or_default();
+            let mut days = app.repo.prefs_mut().get_visible_days();
+            if sleepy_app::render::settings::show_display_days_card(
+                ui,
+                scheme,
+                settings_style,
+                &mut expanded,
+                &mut days,
+            ) {
+                app.repo.prefs_mut().set_visible_days(&days);
+                app.repo
+                    .prefs()
+                    .store()
+                    .persist()
+                    .expect("prefs persist failed");
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(id, expanded));
+        } else {
+            app.paint_common_rows(ui, scheme, settings_style, std::slice::from_ref(row));
         }
     }
     show_settings_footer(ui, scheme, settings_style, "settings_display_shared_footer");

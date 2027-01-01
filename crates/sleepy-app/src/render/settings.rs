@@ -272,7 +272,11 @@ pub fn show_settings_footer(
     style: SettingsStyle,
     key: &str,
 ) {
-    let inset = option_row_inset(ui) as i8;
+    let inset = if style.is_glasmio() {
+        option_row_inset(ui) as i8
+    } else {
+        16
+    };
     egui::Frame::new()
         .inner_margin(egui::Margin {
             left: inset,
@@ -283,6 +287,53 @@ pub fn show_settings_footer(
         .show(ui, |ui| {
             styled_label(ui, key, TypeToken::BodySmall, scheme.on_surface_variant);
         });
+}
+
+/// ScheduleDisplayGroups.kt:123-145: the help belongs to the expanded day card.
+pub fn show_display_days_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &mut super::expandable_card::ExpandableCardState,
+    days: &mut std::collections::BTreeSet<i32>,
+) -> bool {
+    let before = days.clone();
+    super::expandable_card::paint_expandable_card_with_content(
+        ui,
+        scheme,
+        super::expandable_card::CardStyle::resolve(style),
+        "settings_visible_days",
+        state,
+        |ui| {
+            if style.is_glasmio() {
+                show_settings_footer(ui, scheme, style, "settings_visible_days_sub");
+            } else {
+                styled_label(
+                    ui,
+                    "settings_visible_days_sub",
+                    TypeToken::BodySmall,
+                    scheme.on_surface_variant,
+                );
+            }
+            for day in 1..=7 {
+                let mut selected = days.contains(&day);
+                if ui
+                    .checkbox(
+                        &mut selected,
+                        crate::screens::today::model::current_short_day_name(day),
+                    )
+                    .changed()
+                {
+                    if selected {
+                        days.insert(day);
+                    } else if days.len() > 1 {
+                        days.remove(&day);
+                    }
+                }
+            }
+        },
+    );
+    *days != before
 }
 
 /// SettingsLayout.kt:315-327 and ScheduleDisplayGroups.kt:49-74.

@@ -36,3 +36,28 @@ fn display_help_is_visible_localized_text_in_all_resource_locales() {
         }
     }
 }
+
+#[test]
+fn visible_days_help_only_appears_inside_the_expanded_card() {
+    use sleepy_app::render::expandable_card::ExpandableCardState;
+    use sleepy_app::render::settings::show_display_days_card;
+    let scheme = sleepy_app::theme::palette::light_scheme();
+    let help = sleepy_app::render::strings::resolve_string("settings_visible_days_sub");
+    for glass in [false, true] {
+        for expanded in [false, true] {
+            let ctx = egui::Context::default();
+            let mut state = ExpandableCardState::new(expanded);
+            let mut days = (1..=7).collect();
+            let output = ctx.run_ui(Default::default(), |ui| {
+                assert!(!show_display_days_card(
+                    ui,
+                    &scheme,
+                    SettingsStyle::resolve(glass, glass),
+                    &mut state,
+                    &mut days
+                ));
+            });
+            assert_eq!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == help)), expanded);
+        }
+    }
+}
