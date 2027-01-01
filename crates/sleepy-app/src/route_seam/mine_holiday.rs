@@ -248,6 +248,22 @@ pub(crate) fn paint(
     settings_style: SettingsStyle,
     initial_table_id: Option<i64>,
 ) {
+    sleepy_app::render::settings::with_settings_page_insets(
+        ui,
+        sleepy_app::render::settings::HOLIDAY_PAGE_MARGIN,
+        |ui| {
+            paint_content(app, ui, scheme, settings_style, initial_table_id);
+        },
+    );
+}
+
+fn paint_content(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    settings_style: SettingsStyle,
+    initial_table_id: Option<i64>,
+) {
     let locale = app.repo.prefs().get_language();
     let string = |key: &str| resolve_string_locale(key, &locale);
     let default_year = app.data_now().date().year();

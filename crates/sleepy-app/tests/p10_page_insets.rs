@@ -40,3 +40,10 @@ fn appearance_page_has_16_sides_and_16_total_after_shell() {
     check_margin(margin, 8.0);
     assert_eq!(margin.top + SUBPAGE_BODY_GAP_DP, 16);
 }
+
+#[test]
+fn holiday_page_owns_outer_16_without_reusing_card_padding() {
+    let margin = sleepy_app::render::settings::HOLIDAY_PAGE_MARGIN;
+    check_margin(margin, 8.0);
+    assert_eq!(margin.top + SUBPAGE_BODY_GAP_DP, 16);
+}
