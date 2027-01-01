@@ -567,6 +567,24 @@ pub fn topbar_fade_mesh(rect: egui::Rect, color: egui::Color32) -> egui::Mesh {
     mesh
 }
 
+/// 固定标题栏子页的可选参数。默认值与 show_pinned_subpage 原行为一致。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PinnedSubpageOptions {
+    /// 正文左右留白（dp）。
+    pub content_inset: i8,
+    /// 标题栏右侧为动作按钮预留的宽度（dp）。
+    pub trailing_width: f32,
+}
+
+impl Default for PinnedSubpageOptions {
+    fn default() -> Self {
+        Self {
+            content_inset: content_horizontal_inset_dp() as i8,
+            trailing_width: 0.0,
+        }
+    }
+}
+
 pub struct PinnedSubpageResponse<R> {
     pub back: egui::Response,
     pub inner: R,
@@ -615,6 +633,28 @@ pub fn show_pinned_subpage<R>(
     id: egui::Id,
     content: impl FnOnce(&mut egui::Ui) -> R,
 ) -> PinnedSubpageResponse<R> {
+    show_pinned_subpage_with(
+        ui,
+        scheme,
+        style,
+        title_key,
+        tier,
+        id,
+        PinnedSubpageOptions::default(),
+        content,
+    )
+}
+
+pub fn show_pinned_subpage_with<R>(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title_key: &str,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    id: egui::Id,
+    options: PinnedSubpageOptions,
+    content: impl FnOnce(&mut egui::Ui) -> R,
+) -> PinnedSubpageResponse<R> {
     let full = ui.available_rect_before_wrap();
     let header_rect =
         egui::Rect::from_min_size(full.min, egui::vec2(full.width(), TOP_APP_BAR_HEIGHT_DP));
@@ -637,10 +677,7 @@ pub fn show_pinned_subpage<R>(
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         egui::Frame::new()
-                            .inner_margin(egui::Margin::symmetric(
-                                content_horizontal_inset_dp() as i8,
-                                0,
-                            ))
+                            .inner_margin(egui::Margin::symmetric(options.content_inset, 0))
                             .show(ui, |ui| {
                                 if glass {
                                     ui.add_space(TOP_APP_BAR_HEIGHT_DP);
@@ -659,13 +696,14 @@ pub fn show_pinned_subpage<R>(
                 .max_rect(header_rect),
             |ui| {
                 ui.set_clip_rect(header_rect);
-                show_subpage_header_scrolled(
+                show_subpage_header_with_trailing(
                     ui,
                     scheme,
                     style,
                     title_key,
                     tier,
                     body.state.clamped_offset().y,
+                    options.trailing_width,
                 )
             },
         )
@@ -795,11 +833,22 @@ pub fn show_subpage_header_scrolled(
     tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
     scroll_offset: f32,
 ) -> egui::Response {
+    show_subpage_header_with_trailing(ui, scheme, style, title, tier, scroll_offset, 0.0)
+}
+
+fn show_subpage_header_with_trailing(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    scroll_offset: f32,
+    trailing_width: f32,
+) -> egui::Response {
     let bar_h = TOP_APP_BAR_HEIGHT_DP;
-    let (bar_rect, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), bar_h),
-        egui::Sense::hover(),
-    );
+    // 标题栏要吃掉点击，正文滚到玻璃标题栏下面时不能被点到；安卓 TopAppBar 的 Surface 同样拦截点击。
+    let (bar_rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), bar_h), egui::Sense::CLICK);
     // 顶部栏容器色 background(:95)。
     paint_topbar_backing(
         ui,
@@ -848,7 +897,8 @@ pub fn show_subpage_header_scrolled(
     // 标题: 单行, TitleLarge, onBackground(:65-69)。
     let title_text = subpage_title(title);
     let title_x = back_center.x + chrome_dp * 0.5 + NAV_TITLE_GAP_DP;
-    let title_width = (bar_rect.right() - title_x - content_horizontal_inset_dp()).max(0.0);
+    let title_width =
+        (bar_rect.right() - title_x - content_horizontal_inset_dp() - trailing_width).max(0.0);
     let title_galley = ui.painter().layout_job({
         let mut fmt = text_format(TypeToken::TitleLarge);
         fmt.color = scheme.on_background;
@@ -982,5 +1032,225 @@ mod tests {
         assert_eq!(single_line("第一行\n第二行"), "第一行");
         assert_eq!(single_line("独立一行"), "独立一行");
         assert_eq!(single_line(""), "");
+    }
+
+    fn flatten_test_shapes(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+        match shape {
+            egui::Shape::Vec(children) => children
+                .iter()
+                .for_each(|child| flatten_test_shapes(child, out)),
+            other => out.push(other.clone()),
+        }
+    }
+
+    fn title_extent(output: &egui::FullOutput, text: &str) -> Option<(f32, f32)> {
+        let mut flat = Vec::new();
+        for clipped in &output.shapes {
+            flatten_test_shapes(&clipped.shape, &mut flat);
+        }
+        flat.iter().find_map(|shape| match shape {
+            egui::Shape::Text(title) if title.galley.job.text == text => {
+                let width = title.galley.size().x;
+                Some((title.pos.x + width, width))
+            }
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn trailing_width_shortens_title() {
+        const TITLE: &str =
+            "A very long unknown subpage title that must shorten when trailing actions reserve width";
+        let scheme = crate::theme::palette::light_scheme();
+        let style = SettingsStyle::resolve(false, false);
+        let measure = |trailing: f32| {
+            let ctx = egui::Context::default();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(412.0, 800.0),
+                )),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let _ = show_subpage_header_with_trailing(
+                    ui, &scheme, style, TITLE, None, 0.0, trailing,
+                );
+            });
+            output.textures_delta.clear();
+            title_extent(&output, TITLE).expect("title galley is painted")
+        };
+        let (right_plain, width_plain) = measure(0.0);
+        let (right_trailing, width_trailing) = measure(104.0);
+        assert!(
+            right_trailing <= 412.0 - 16.0 - 104.0,
+            "title right edge {right_trailing} must stay inside the trailing reserve"
+        );
+        assert!(
+            width_plain > width_trailing,
+            "title without trailing width ({width_plain}) must be wider than with it ({width_trailing})"
+        );
+        assert!(right_plain > right_trailing);
+    }
+
+    struct GlassHeaderProbe {
+        scroll_offset: f32,
+        header_rect: egui::Rect,
+        button_rect: egui::Rect,
+        clicked: bool,
+    }
+
+    impl GlassHeaderProbe {
+        fn new() -> Self {
+            Self {
+                scroll_offset: 0.0,
+                header_rect: egui::Rect::NOTHING,
+                button_rect: egui::Rect::NOTHING,
+                clicked: false,
+            }
+        }
+    }
+
+    fn paint_glass_header_probe(
+        ui: &mut egui::Ui,
+        scheme: &WakeUpColorScheme,
+        probe: &mut GlassHeaderProbe,
+    ) {
+        let pinned = show_pinned_subpage_with(
+            ui,
+            scheme,
+            SettingsStyle::resolve(true, true),
+            "glass header click probe",
+            Some(sleepy_glass::pipeline::decide::PipelineTier::TintOnly),
+            egui::Id::new("glass-header-click"),
+            PinnedSubpageOptions::default(),
+            |ui| {
+                let button = ui.add_sized([300.0, 40.0], egui::Button::new("按钮"));
+                ui.add_space(2000.0);
+                button
+            },
+        );
+        probe.scroll_offset = pinned.scroll_offset;
+        probe.header_rect = pinned.header_rect;
+        probe.button_rect = pinned.inner.rect;
+        probe.clicked |= pinned.inner.clicked();
+    }
+
+    fn glass_probe_input(time: f64, predicted_dt: f32, events: Vec<egui::Event>) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(412.0, 800.0),
+            )),
+            time: Some(time),
+            predicted_dt,
+            events,
+            ..Default::default()
+        }
+    }
+
+    fn run_glass_header_frame(
+        ctx: &egui::Context,
+        scheme: &WakeUpColorScheme,
+        input: egui::RawInput,
+        probe: &mut GlassHeaderProbe,
+    ) {
+        let mut output = ctx.run_ui(input, |ui| paint_glass_header_probe(ui, scheme, probe));
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn glass_header_blocks_clicks_on_scrolled_content() {
+        let scheme = crate::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        let mut probe = GlassHeaderProbe::new();
+        let mut time = 0.0_f64;
+        for _ in 0..3 {
+            time += 0.1;
+            run_glass_header_frame(
+                &ctx,
+                &scheme,
+                glass_probe_input(time, 0.1, Vec::new()),
+                &mut probe,
+            );
+        }
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -60.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Default::default(),
+        };
+        time += 0.1;
+        run_glass_header_frame(
+            &ctx,
+            &scheme,
+            glass_probe_input(
+                time,
+                0.1,
+                vec![egui::Event::PointerMoved(egui::pos2(200.0, 400.0)), wheel],
+            ),
+            &mut probe,
+        );
+        for _ in 0..12 {
+            time += 0.1;
+            run_glass_header_frame(
+                &ctx,
+                &scheme,
+                glass_probe_input(time, 0.1, Vec::new()),
+                &mut probe,
+            );
+        }
+        assert!(
+            probe.scroll_offset > 40.0,
+            "body should scroll under the header, got {}",
+            probe.scroll_offset
+        );
+        let center = probe.button_rect.center();
+        assert!(
+            probe.header_rect.contains(center),
+            "button centre {center:?} must sit under the pinned header {:?}",
+            probe.header_rect
+        );
+        assert!(center.x > 80.0, "button centre must clear the back button");
+        let press = egui::Event::PointerButton {
+            pos: center,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        };
+        let release = egui::Event::PointerButton {
+            pos: center,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        };
+        time += 0.1;
+        run_glass_header_frame(
+            &ctx,
+            &scheme,
+            glass_probe_input(time, 0.1, vec![egui::Event::PointerMoved(center), press]),
+            &mut probe,
+        );
+        time += 0.1;
+        run_glass_header_frame(
+            &ctx,
+            &scheme,
+            glass_probe_input(time, 0.1, vec![release]),
+            &mut probe,
+        );
+        for _ in 0..3 {
+            time += 0.1;
+            run_glass_header_frame(
+                &ctx,
+                &scheme,
+                glass_probe_input(time, 0.1, Vec::new()),
+                &mut probe,
+            );
+        }
+        assert!(
+            !probe.clicked,
+            "a click on the pinned header must not reach scrolled content"
+        );
     }
 }
