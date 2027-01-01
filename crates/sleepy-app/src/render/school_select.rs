@@ -627,10 +627,7 @@ fn show_possible_schools_card(
                 false,
                 scene,
             ) {
-                ui.painter().set(
-                    material,
-                    egui::Shape::Callback(egui_wgpu::Callback::new_paint_callback(rect, executor)),
-                );
+                ui.painter().set(material, executor.into_shape());
             }
         }
     }
@@ -1596,6 +1593,19 @@ mod tests {
                     .count(),
                 expected
             );
+            if tier == Some(PipelineTier::TintOnly) {
+                let material_tint = egui::Color32::from_rgba_unmultiplied(0xfd, 0xfd, 0xfd, 0x8a);
+                assert!(
+                    output.shapes.iter().any(|shape| {
+                        matches!(
+                            &shape.shape,
+                            egui::Shape::Rect(rect)
+                                if rect.fill == material_tint && rect.rect.is_positive()
+                        )
+                    }),
+                    "TintOnly 推荐卡应绘制 regular 材质色块"
+                );
+            }
         }
     }
 

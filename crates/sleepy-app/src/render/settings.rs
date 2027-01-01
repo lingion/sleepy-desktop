@@ -1522,6 +1522,7 @@ pub fn show_widget_page(
                         false,
                         false,
                         None,
+                        None,
                     ) {
                         clicked_key = Some(row.key);
                     }
