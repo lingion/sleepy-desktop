@@ -8801,11 +8801,13 @@ impl ShellApp {
                 }
             }
             DisplayRowKind::Slider => {
-                let value = self
-                    .display_sliders
-                    .entry(row.key.to_owned())
-                    .or_insert(1.0);
-                ui.add(egui::Slider::new(value, 0.5..=2.0).text(resolve_string(row.key)));
+                route_seam::mine_schedule_display::paint_slider(
+                    self,
+                    ui,
+                    scheme,
+                    settings_style,
+                    row.key,
+                );
             }
             _ => {
                 show_settings_row(

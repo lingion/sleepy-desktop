@@ -10,6 +10,7 @@ pub(crate) fn paint(
     scheme: &WakeUpColorScheme,
     settings_style: SettingsStyle,
 ) {
+    prepare_sliders(app, ui);
     let rows = common_rows(false);
     app.paint_common_rows(ui, scheme, settings_style, &rows);
     for row in week_rows(app.repo.prefs().is_week_two_column()) {
@@ -41,4 +42,85 @@ pub(crate) fn paint(
     if open_header {
         super::header_settings::open(app);
     }
+}
+
+#[derive(Clone)]
+struct SliderSession {
+    frame: u64,
+    states: Vec<sleepy_app::screens::mine::settings::display::DisplaySliderState>,
+}
+
+fn slider_session_id() -> egui::Id {
+    egui::Id::unique("schedule_display_sliders")
+}
+
+fn prepare_sliders(app: &mut ShellApp, ui: &egui::Ui) {
+    use sleepy_app::screens::mine::settings::display::{
+        read_slider, slider_config, DisplaySliderState,
+    };
+    let frame = ui.ctx().cumulative_frame_nr();
+    let mut session = ui
+        .ctx()
+        .data(|d| d.get_temp::<SliderSession>(slider_session_id()));
+    if session
+        .as_ref()
+        .is_none_or(|s| frame.saturating_sub(s.frame) > 1)
+    {
+        let states = [
+            "grid_scale",
+            "week_scale",
+            "corner_ratio",
+            "conflict_stack_inset",
+            "conflict_rail_inset",
+            "conflict_fold_size",
+        ]
+        .into_iter()
+        .map(|key| {
+            DisplaySliderState::enter(
+                read_slider(app.repo.prefs_mut(), key).unwrap(),
+                slider_config(key).unwrap(),
+            )
+        })
+        .collect();
+        session = Some(SliderSession { frame, states });
+    }
+    let mut session = session.unwrap();
+    session.frame = frame;
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(slider_session_id(), session));
+}
+
+pub(crate) fn paint_slider(
+    app: &mut ShellApp,
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    row_key: &str,
+) {
+    use sleepy_app::screens::mine::settings::display::{slider_config, write_slider};
+    let Some(config) = slider_config(row_key) else {
+        return;
+    };
+    prepare_sliders(app, ui);
+    let mut session = ui
+        .ctx()
+        .data(|d| d.get_temp::<SliderSession>(slider_session_id()))
+        .unwrap();
+    let state = session
+        .states
+        .iter_mut()
+        .find(|s| s.config.key == config.key)
+        .unwrap();
+    let result =
+        sleepy_app::render::settings::value_slider::show(ui, scheme, state, style.is_glasmio());
+    if result.finished {
+        write_slider(app.repo.prefs_mut(), config.key, state.value);
+        app.repo
+            .prefs()
+            .store()
+            .persist()
+            .expect("prefs persist failed");
+    }
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(slider_session_id(), session));
 }

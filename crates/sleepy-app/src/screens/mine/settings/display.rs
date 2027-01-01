@@ -133,6 +133,45 @@ pub fn display_content_sliders(
     sliders
 }
 
+pub fn slider_config(row_key: &str) -> Option<DisplaySliderConfig> {
+    let key = row_key.strip_suffix("_slider").unwrap_or(row_key);
+    ["stack", "fold", "rail"]
+        .into_iter()
+        .flat_map(|style| display_content_sliders(DisplaySection::All, style))
+        .find(|config| config.key == key)
+}
+
+pub fn read_slider<S: sleepy_core::prefs::store::PrefsStore>(
+    prefs: &mut sleepy_core::prefs::store::AppPrefs<S>,
+    key: &str,
+) -> Option<f32> {
+    Some(match key {
+        "grid_scale" => prefs.get_grid_scale(),
+        "week_scale" => prefs.get_week_scale(),
+        "corner_ratio" => prefs.get_grid_corner_ratio(),
+        "conflict_stack_inset" => prefs.get_conflict_stack_inset(),
+        "conflict_rail_inset" => prefs.get_conflict_rail_inset(),
+        "conflict_fold_size" => prefs.get_conflict_fold_size(),
+        _ => return None,
+    })
+}
+
+pub fn write_slider<S: sleepy_core::prefs::store::PrefsStore>(
+    prefs: &mut sleepy_core::prefs::store::AppPrefs<S>,
+    key: &str,
+    value: f32,
+) {
+    match key {
+        "grid_scale" => prefs.set_grid_scale(value),
+        "week_scale" => prefs.set_week_scale(value),
+        "corner_ratio" => prefs.set_grid_corner_ratio(value),
+        "conflict_stack_inset" => prefs.set_conflict_stack_inset(value),
+        "conflict_rail_inset" => prefs.set_conflict_rail_inset(value),
+        "conflict_fold_size" => prefs.set_conflict_fold_size(value),
+        _ => {}
+    }
+}
+
 /// 缩放读数 "${(v*100).toInt()}%" (向零截断)。
 pub fn scale_value_text(value: f32) -> String {
     format!("{}%", (value * 100.0) as i32)
