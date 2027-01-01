@@ -2426,13 +2426,16 @@ fn paint_settings_page_frame(
                             first_course: None,
                         };
                     let today_preview =
-                        sleepy_app::screens::mine::settings::reminder::build_daily_preview_text(
-                            &today_day, "今日",
+                        sleepy_app::screens::mine::settings::reminder::build_daily_preview_text_locale(
+                            &today_day,
+                            "reminder_preview_today_date",
+                            &sleepy_app::render::strings::current_ui_locale(),
                         );
                     let tomorrow_preview =
-                        sleepy_app::screens::mine::settings::reminder::build_daily_preview_text(
+                        sleepy_app::screens::mine::settings::reminder::build_daily_preview_text_locale(
                             &tomorrow_day,
-                            "明日",
+                            "reminder_preview_tomorrow_date",
+                            &sleepy_app::render::strings::current_ui_locale(),
                         );
                     // 权限快照: 桌面生产代码当前给出的那组状态(通知未知,
                     // 精确闹钟/电池优化/小组件绑定三项结构性不适用), 不自造字段值。
