@@ -20,7 +20,7 @@
 
 use egui::Color32;
 
-use crate::render::dialog_shell::{dialog_body_label, dialog_shell};
+use crate::render::dialog_shell::{clicked_outside, dialog_body_label, dialog_shell};
 use crate::render::filled_text_field::{filled_text_field, FilledTextFieldOptions};
 use crate::render::import::{dialog_action_buttons, DialogButton};
 use crate::render::strings::resolve_string_locale;
@@ -130,7 +130,7 @@ pub fn show_jw_shsmu_start_date(
     // 按 `Cancelled` 统一处理)。`clicked_elsewhere` 把弹框内部(含按钮/
     // 输入框)的点击算作"内部", 只有真正落在面板矩形外的点击才算数,
     // 不会跟上面按钮分支的 `action` 赋值冲突。
-    if action == JwShsmuStartDateAction::None && panel_response.clicked_elsewhere() {
+    if action == JwShsmuStartDateAction::None && clicked_outside(&panel_response) {
         action = JwShsmuStartDateAction::Cancelled;
     }
     action

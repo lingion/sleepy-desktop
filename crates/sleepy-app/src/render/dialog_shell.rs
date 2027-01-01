@@ -239,15 +239,6 @@ fn themed_dialog_geometry<B, R>(
         },
         kind,
     );
-    let frame = ctx.cumulative_frame_nr();
-    ctx.data_mut(|data| {
-        let id = seen_id(response.layer_id);
-        let first = match data.get_temp::<(u64, u64)>(id) {
-            Some((first, last)) if frame.saturating_sub(last) <= 1 => first,
-            _ => frame,
-        };
-        data.insert_temp(id, (first, frame));
-    });
     (
         response,
         result.into_inner().expect("dialog actions rendered"),
@@ -258,14 +249,22 @@ fn seen_id(layer_id: LayerId) -> Id {
     Id::unique("dialog_shell_seen").with(layer_id)
 }
 
-pub fn dismiss_requested(response: &egui::Response) -> bool {
+/// 点弹窗外部(不含 Esc)。弹窗刚出现的那一帧不算, 避免打开它的同一次点击把它关掉。
+pub fn clicked_outside(response: &egui::Response) -> bool {
     let top = response.ctx.memory(|memory| memory.top_modal_layer());
     let first_frame = response
         .ctx
         .data(|data| data.get_temp::<(u64, u64)>(seen_id(response.layer_id)))
         .is_some_and(|(first, _)| first == response.ctx.cumulative_frame_nr());
     (top.is_none() || top == Some(response.layer_id))
-        && ((!first_frame && response.clicked_elsewhere())
+        && !first_frame
+        && response.clicked_elsewhere()
+}
+
+pub fn dismiss_requested(response: &egui::Response) -> bool {
+    let top = response.ctx.memory(|memory| memory.top_modal_layer());
+    (top.is_none() || top == Some(response.layer_id))
+        && (clicked_outside(response)
             || response
                 .ctx
                 .input(|input| input.key_pressed(egui::Key::Escape)))
@@ -866,6 +865,15 @@ fn dialog_shell_geometry(
     // 面板。用 `set_sublayer` 把面板钉在挡板之上, 每帧都重新声明一次,
     // 不依赖"谁后画谁在上"这个靠调用顺序维持、会被拖拽打破的隐含关系。
     ctx.set_sublayer(scrim_layer, panel_response.layer_id);
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        let id = seen_id(panel_response.layer_id);
+        let first = match data.get_temp::<(u64, u64)>(id) {
+            Some((first, last)) if frame.saturating_sub(last) <= 1 => first,
+            _ => frame,
+        };
+        data.insert_temp(id, (first, frame));
+    });
     panel_response
 }
 
