@@ -1,18 +1,15 @@
-//! C05a: 教务直连选校页渲染 (SchoolSelectScreen.kt 主干子集直译,
-//! baseline b356e2349)。范围见 `crate::screens::import::school_select`
-//! 模块文档——同城推荐卡与自定义 URL 直连行不在本批移植范围内。
+//! 教务选校页渲染，对照 SchoolSelectScreen.kt（baseline b356e2349）。
+//! 同城推荐使用桌面城市选择，目录及来源等待状态由页面状态控制。
 //!
 //! school-select-look 批: 补齐搜索框/计数行/分组标题/字母索引栏的像素面
 //! (:230-300 索引栏显示条件与换算、:350-400 搜索框与计数行、:430-540 列表
-//! 与索引栏横排、:1010-1090 SectionHeader/AlphabetIndexBar)。本批固定范围:
-//! 不碰同城推荐卡、自定义教务网址入口与学校行外观——后两块已分别在
-//! school-select-look-row 批与网址直连批补齐, 同城推荐卡仍留给后续批次。
+//! 与索引栏横排、:1010-1090 SectionHeader/AlphabetIndexBar)。
 //!
 //! school-select-look-row 批: 补学校行外观与最近学校卡(:556-586
 //! RecentSchoolsCard、:1095-1172 SchoolRow、:1188-1222 SchoolStatusBadge、
 //! :507-525 分组/索引栏列表外壳)、修点击拦截(对位 `isClickable` 语义)。
 //! 自定义教务网址入口已在之后的网址直连批补齐(见 show_classic_url_direct_row)。
-//! 仍不碰: 同城推荐卡。
+//! 推荐卡位于最近学校与自定义网址之间，搜索时收起。
 
 use egui::{Color32, FontId, Margin, Rect, Sense, Vec2};
 
@@ -29,7 +26,7 @@ use crate::render::strings::resolve_string;
 use crate::render::theme::with_alpha;
 use crate::screens::import::school_select::{
     current_letter_for_offset, filtered_schools, letter_index_from_ratio, recent_schools,
-    sections_for, SchoolSelectAction, SchoolSelectState,
+    recommended_schools, sections_for, SchoolSelectAction, SchoolSelectStage, SchoolSelectState,
 };
 use crate::screens::mine::settings::layout::{group_corner_dp, SettingsStyle};
 use crate::theme::fonts::{bold_family, medium_family};
@@ -37,10 +34,29 @@ use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{font_size, text_format, TypeToken};
+use sleepy_glass::pipeline::decide::PipelineTier;
+
+/// 真实路由提供当前主题和管线能力；纯绘制调用保留无 GPU 的回退。
+#[derive(Debug, Clone, Copy)]
+pub struct SchoolSelectGlass {
+    pub theme: crate::theme::mode::ThemeResolution,
+    pub tier: Option<PipelineTier>,
+}
 
 /// 右侧字母索引栏总宽(dp), 含栏自身右内边距 4——对位安卓
 /// `AlphabetIndexBar` 的 `Modifier.width(32.dp)`。
 const INDEX_BAR_WIDTH: f32 = 32.0;
+
+/// 桌面目录在应用启动时同步解析；只报告不可用，不承诺重开页面会重新加载。
+pub fn catalog_load_error_text() -> &'static str {
+    match crate::render::strings::ui_locale_tag(&crate::render::strings::current_ui_locale()) {
+        "en" => "Unable to load the school directory.",
+        "es" => "No se pudo cargar el directorio de centros.",
+        "ja" => "学校一覧を読み込めません。",
+        "zh-TW" => "學校目錄載入失敗。",
+        _ => "学校目录加载失败。",
+    }
+}
 
 /// 协议·裸网址一行(安卓 SchoolRow 第二行 :1160-1167 去掉状态文案后的部分,
 /// 及 `schoolSubtitle` 的 endpoint 段), 网址空则 None。桌面没有
@@ -339,6 +355,52 @@ fn show_school_row(
     }
 }
 
+/// 复用已移植的连续超椭圆轮廓，不把玻璃分组退化成圆弧圆角矩形。
+fn school_group_shape(rect: Rect, corners: [f32; 4], fill: Color32) -> egui::Shape {
+    use sleepy_glass::shape::{build_path, tessellate_path, Radii, Rect2, Size2};
+    let radii = corners.map(|radius| Size2::new(radius, radius));
+    let operations = build_path(
+        Rect2::new(rect.left(), rect.top(), rect.right(), rect.bottom()),
+        Radii {
+            top_left: radii[0],
+            top_right: radii[1],
+            bottom_right: radii[2],
+            bottom_left: radii[3],
+        },
+    );
+    let points = tessellate_path(&operations, 0.1)
+        .into_iter()
+        .map(|point| egui::pos2(point.x, point.y))
+        .collect();
+    egui::Shape::convex_polygon(points, fill, egui::Stroke::NONE)
+}
+
+fn show_grouped_school_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    school: &School,
+    first: bool,
+    last: bool,
+) -> bool {
+    let background = ui.painter().add(egui::Shape::Noop);
+    let row = ui.scope(|ui| {
+        show_glasmio_school_row(ui, scheme, style, school, !first, school.can_import())
+    });
+    let radius = group_corner_dp(style);
+    let top = if first { radius } else { 0.0 };
+    let bottom = if last { radius } else { 0.0 };
+    ui.painter().set(
+        background,
+        school_group_shape(
+            row.response.rect,
+            [top, top, bottom, bottom],
+            scheme.surface_container,
+        ),
+    );
+    row.inner
+}
+
 /// `RecentSchoolsCard` 经典分支直译(:556-586): 外边距上下 8(本函数两头各
 /// `ui.add_space(8.0)` 对位), `groupShape`(经典即 `ShapeToken::Large`)
 /// 圆角、`surfaceContainer` 底, 内边距 12; 标题 `recent_import_schools`
@@ -445,6 +507,196 @@ fn show_glasmio_recent_card(
             }
         });
     ui.add_space(8.0);
+    action
+}
+
+fn city_picker_text() -> &'static str {
+    match crate::render::strings::ui_locale_tag(&crate::render::strings::current_ui_locale()) {
+        "en" => "Select city",
+        "es" => "Seleccionar ciudad",
+        "ja" => "都市を選択",
+        "zh-TW" => "選擇城市",
+        _ => "选择城市",
+    }
+}
+
+/// 桌面的显式城市选择对位定位完成后的 Ready(city)，学校仍走同一个选择动作。
+fn show_possible_schools_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &mut SchoolSelectState,
+    schools: &[School],
+    glass: Option<&SchoolSelectGlass>,
+) -> Option<SchoolSelectAction> {
+    let cities = state.cached_cities(schools);
+    let mut action = None;
+    ui.add_space(8.0);
+    // 在卡片及其子项绘制之前冻结底图，避免推荐列表被捕获到自己的磨砂材质中。
+    let scene = if style.is_glasmio() && glass.is_some() {
+        let background = egui::LayerId::background();
+        let mut layers = vec![background];
+        ui.ctx().memory(|memory| {
+            layers.extend(
+                memory
+                    .layer_ids()
+                    .filter(|layer| *layer != background && layer.order <= ui.layer_id().order),
+            );
+        });
+        crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, egui::Pos2::ZERO)
+    } else {
+        Vec::new()
+    };
+    let material = ui.painter().add(egui::Shape::Noop);
+    let card = egui::Frame::new()
+        .fill(if style.is_glasmio() {
+            Color32::TRANSPARENT
+        } else {
+            scheme.surface_container
+        })
+        .corner_radius(group_corner_dp(style))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let mut title = text_format(if style.is_glasmio() {
+                TypeToken::BodyMedium
+            } else {
+                TypeToken::TitleMedium
+            });
+            title.color = if style.is_glasmio() {
+                scheme.on_surface
+            } else {
+                scheme.primary
+            };
+            ui.label(egui::text::LayoutJob::single_section(
+                resolve_string("possible_schools"),
+                title,
+            ));
+            let mut selected_city = state.selected_city.clone();
+            egui::ComboBox::from_id_salt("school_select_city")
+                .selected_text(state.selected_city.as_deref().unwrap_or(city_picker_text()))
+                .width(ui.available_width().min(280.0))
+                .height(240.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut selected_city, None, city_picker_text());
+                    for city in cities.iter() {
+                        ui.selectable_value(&mut selected_city, Some(city.clone()), city.as_str());
+                    }
+                });
+            state.select_city(selected_city);
+            let recommended = recommended_schools(state.selected_city.as_deref(), schools);
+            if let Some(city) = state.selected_city.as_deref() {
+                let key = if recommended.len() == 1 {
+                    "school_location_city_one"
+                } else {
+                    "school_location_city"
+                };
+                let summary = crate::render::strings::format_string(
+                    key,
+                    &[city, &recommended.len().to_string()],
+                );
+                ui.label(egui::RichText::new(summary).color(scheme.on_surface_variant));
+                action = show_possible_schools_content(ui, scheme, style, state, &recommended);
+            }
+        });
+    if style.is_glasmio() {
+        let rect = card.response.rect;
+        let corners = [group_corner_dp(style); 4];
+        ui.painter().set(
+            material,
+            school_group_shape(rect, corners, scheme.surface_container_high),
+        );
+        if let Some(glass) = glass {
+            use crate::glass_host::component::Backdrop;
+            use crate::glass_host::seat_frame::SeatFrameExecutor;
+            use sleepy_glass::control::{Component, GlassControl};
+            let mut scene = scene;
+            for shape in &mut scene {
+                shape.shape.translate(-rect.min.to_vec2());
+                shape.clip_rect = shape.clip_rect.translate(-rect.min.to_vec2());
+            }
+            if let Some(executor) = SeatFrameExecutor::for_component(
+                ui.ctx().clone(),
+                rect,
+                &glass.theme,
+                glass.tier,
+                Backdrop::Host,
+                Component::Control(GlassControl::default()),
+                corners,
+                false,
+                scene,
+            ) {
+                ui.painter().set(
+                    material,
+                    egui::Shape::Callback(egui_wgpu::Callback::new_paint_callback(rect, executor)),
+                );
+            }
+        }
+    }
+    ui.add_space(8.0);
+    action
+}
+
+fn show_possible_schools_content(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &mut SchoolSelectState,
+    recommended: &[School],
+) -> Option<SchoolSelectAction> {
+    if recommended.is_empty() {
+        ui.label(
+            egui::RichText::new(resolve_string("school_location_no_matches"))
+                .color(scheme.on_surface_variant),
+        );
+        return None;
+    }
+    let mut action = None;
+    ui.label(
+        egui::RichText::new(resolve_string("school_location_city_hint"))
+            .color(scheme.on_surface_variant),
+    );
+    let mut scroll = egui::ScrollArea::vertical()
+        .id_salt(("school_possible_list", &state.selected_city))
+        .max_height(if style.is_glasmio() {
+            68.0 * 5.0
+        } else {
+            360.0
+        })
+        .auto_shrink([false, true]);
+    if !state.recommendations_expanded {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
+    scroll.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let limit = if state.recommendations_expanded {
+            recommended.len()
+        } else {
+            5
+        };
+        for school in recommended.iter().take(limit) {
+            let clicked = ui
+                .push_id(("possible_school", school.stable_key()), |ui| {
+                    show_school_row(ui, scheme, style, school, true, true, true)
+                })
+                .inner;
+            if clicked {
+                action = Some(SchoolSelectAction::SchoolSelected(school.clone()));
+            }
+        }
+    });
+    if recommended.len() > 5 {
+        let key = if state.recommendations_expanded {
+            "school_location_collapse"
+        } else {
+            "school_location_show_all"
+        };
+        if ui.button(resolve_string(key)).clicked() {
+            state.recommendations_expanded = !state.recommendations_expanded;
+            ui.ctx().request_repaint();
+        }
+    }
     action
 }
 
@@ -901,6 +1153,34 @@ pub fn show_school_select(
     schools: &[School],
     recent_keys: &[String],
 ) -> Option<SchoolSelectAction> {
+    show_school_select_with_glass(ui, scheme, style, state, schools, recent_keys, None)
+}
+
+pub fn show_school_select_with_glass(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &mut SchoolSelectState,
+    schools: &[School],
+    recent_keys: &[String],
+    glass: Option<&SchoolSelectGlass>,
+) -> Option<SchoolSelectAction> {
+    if state.stage != SchoolSelectStage::Ready {
+        state.section_offsets.clear();
+        state.pending_scroll_to = None;
+        ui.centered_and_justified(|ui| match &state.stage {
+            SchoolSelectStage::Failed(message) => {
+                ui.colored_label(scheme.error, message);
+            }
+            _ => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(resolve_string("loading"));
+                });
+            }
+        });
+        return None;
+    }
     let mut action = None;
 
     // 搜索框(:374-391 非 Glasmio 分支): 占位 search_school_url、
@@ -1033,11 +1313,7 @@ pub fn show_school_select(
             let mut format = text_format(TypeToken::BodyLarge);
             format.color = scheme.on_surface_variant;
             ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
-                if schools.is_empty() {
-                    resolve_string("loading")
-                } else {
-                    resolve_string("no_school_found")
-                },
+                resolve_string("no_school_found"),
                 format,
             )));
         });
@@ -1119,6 +1395,14 @@ pub fn show_school_select(
                         }
                     }
 
+                    if query_blank {
+                        if let Some(selected) =
+                            show_possible_schools_card(ui, scheme, style, state, schools, glass)
+                        {
+                            action = Some(selected);
+                        }
+                    }
+
                     ui.spacing_mut().item_spacing.y = item_gap;
                     // 自定义教务链接入口行(school-select-look-custom-url 批):
                     // 最近学校卡后、首个字母分组前恒显示, 有无搜索词都显示
@@ -1135,7 +1419,19 @@ pub fn show_school_select(
                         new_offsets.push((section.letter.clone(), header_top - content_top));
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for (index, school) in section.schools.iter().enumerate() {
-                            if show_school_row(ui, scheme, style, school, index > 0, false, true) {
+                            let clicked = if style.is_glasmio() {
+                                show_grouped_school_row(
+                                    ui,
+                                    scheme,
+                                    style,
+                                    school,
+                                    index == 0,
+                                    index + 1 == section.schools.len(),
+                                )
+                            } else {
+                                show_classic_school_row(ui, scheme, school, true)
+                            };
+                            if clicked {
                                 action = Some(SchoolSelectAction::SchoolSelected(school.clone()));
                             }
                         }
@@ -1184,6 +1480,362 @@ mod tests {
     use crate::screens::mine::settings::layout::SettingsStyle;
     use crate::theme::palette::light_scheme;
     use sleepy_jw::catalog::School;
+
+    #[test]
+    fn catalog_and_city_choices_are_reused_across_frames_and_refresh_on_content_change() {
+        use crate::screens::import::school_select::DERIVED_CATALOG_BUILDS;
+
+        for style in [
+            SettingsStyle::resolve(false, false),
+            SettingsStyle::resolve(true, true),
+        ] {
+            DERIVED_CATALOG_BUILDS.with(|counts| counts.set((0, 0)));
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState::new();
+            let mut source = vec![school("beijing", "北京大学", "https://pku.example")];
+            let frame =
+                |state: &mut SchoolSelectState, source: &[School], events: Vec<egui::Event>| {
+                    run_frame_capture(&ctx, 480.0, 1000.0, events, |ui| {
+                        let catalog = state.cached_catalog(source);
+                        show_school_select(ui, &scheme(), style, state, &catalog, &[]);
+                    })
+                };
+
+            for _ in 0..2 {
+                frame(&mut state, &source, vec![]);
+            }
+            let output = frame(&mut state, &source, vec![]);
+            let city_picker = find_text_rect(&output.shapes, city_picker_text())
+                .expect("城市选择器应可见")
+                .center();
+            for event in [press_at(city_picker), release_at(city_picker)] {
+                frame(&mut state, &source, vec![event]);
+            }
+            for _ in 0..3 {
+                let output = frame(&mut state, &source, vec![]);
+                assert!(find_text_pos(&output.shapes, "北京").is_some());
+                assert_eq!(
+                    DERIVED_CATALOG_BUILDS.with(|counts| counts.get()),
+                    (1, 1),
+                    "菜单持续展开也只能附加一次城市并整理一次城市列表"
+                );
+            }
+
+            // 原地替换同一条目，数量和 Vec 地址均不变，仍须按内容使两个缓存失效。
+            source[0] = school("shanghai", "复旦大学", "https://fudan.example");
+            for _ in 0..3 {
+                let output = frame(&mut state, &source, vec![]);
+                assert!(find_text_pos(&output.shapes, "复旦大学").is_some());
+                assert!(find_text_pos(&output.shapes, "上海").is_some());
+                assert!(find_text_pos(&output.shapes, "北京").is_none());
+                assert_eq!(
+                    DERIVED_CATALOG_BUILDS.with(|counts| counts.get()),
+                    (2, 2),
+                    "目录内容改变后各重算一次，随后继续复用"
+                );
+            }
+            assert_eq!(
+                state.cached_catalog(&source)[0].url,
+                "https://fudan.example"
+            );
+        }
+    }
+
+    #[test]
+    fn recommendation_backplate_registers_one_optical_callback_only_when_available() {
+        let s = scheme();
+        for (style, tier, expected) in [
+            (
+                SettingsStyle::resolve(true, true),
+                Some(PipelineTier::Full),
+                1,
+            ),
+            (
+                SettingsStyle::resolve(true, true),
+                Some(PipelineTier::BlurVibrancy),
+                1,
+            ),
+            (
+                SettingsStyle::resolve(true, true),
+                Some(PipelineTier::TintOnly),
+                0,
+            ),
+            (SettingsStyle::resolve(true, true), None, 0),
+            (
+                SettingsStyle::resolve(false, false),
+                Some(PipelineTier::Full),
+                0,
+            ),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState::new();
+            let glass = SchoolSelectGlass {
+                theme: crate::theme::mode::ThemeResolution {
+                    scheme: s,
+                    dark: false,
+                    ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                },
+                tier,
+            };
+            let output = run_frame_capture(&ctx, 480.0, 1200.0, vec![], |ui| {
+                show_school_select_with_glass(
+                    ui,
+                    &s,
+                    style,
+                    &mut state,
+                    &five_section_schools(),
+                    &[],
+                    Some(&glass),
+                );
+            });
+            assert_eq!(
+                output
+                    .shapes
+                    .iter()
+                    .filter(|shape| matches!(shape.shape, egui::Shape::Callback(_)))
+                    .count(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn recommendation_card_uses_one_shared_continuous_backplate() {
+        let ctx = egui::Context::default();
+        let mut state = SchoolSelectState::new();
+        let s = scheme();
+        let output = run_frame_capture(&ctx, 480.0, 600.0, vec![], |ui| {
+            show_possible_schools_card(
+                ui,
+                &s,
+                SettingsStyle::resolve(true, true),
+                &mut state,
+                &five_section_schools(),
+                None,
+            );
+        });
+        let backplates = output.shapes.iter().filter(|shape| {
+                matches!(&shape.shape, egui::Shape::Path(path) if path.fill == s.surface_container_high)
+        }).count();
+        assert_eq!(backplates, 1, "推荐卡应由一个连续形状承载全部内容");
+    }
+
+    #[test]
+    fn glass_school_sections_round_only_the_outer_corners() {
+        let schools: Vec<School> = (0..3)
+            .map(|index| {
+                school(
+                    &format!("aa{index}"),
+                    &format!("A学校{index}"),
+                    "https://group.example",
+                )
+            })
+            .collect();
+        let ctx = egui::Context::default();
+        let mut state = SchoolSelectState::new();
+        let s = scheme();
+        let output = run_frame_capture(&ctx, 480.0, 1200.0, vec![], |ui| {
+            show_school_select(
+                ui,
+                &s,
+                SettingsStyle::resolve(true, true),
+                &mut state,
+                &schools,
+                &[],
+            );
+        });
+        let paths: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Path(path) if path.fill == s.surface_container => Some(path),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(paths.len(), 3, "每所学校都必须消费分组背景形状");
+        for (index, path) in paths.iter().enumerate() {
+            let bounds = Rect::from_points(&path.points);
+            let has_corner =
+                |corner: egui::Pos2| path.points.iter().any(|point| point.distance(corner) < 0.1);
+            assert_eq!(has_corner(bounds.left_top()), index != 0);
+            assert_eq!(has_corner(bounds.right_bottom()), index != 2);
+            if index > 0 {
+                let previous = Rect::from_points(&paths[index - 1].points);
+                assert!(
+                    (bounds.top() - previous.bottom()).abs() < 0.5,
+                    "组内背景必须相接"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn recommended_school_list_has_working_expand_and_collapse_actions() {
+        let schools: Vec<School> = (0..7)
+            .map(|index| {
+                let mut item = school(
+                    &format!("a{index}"),
+                    &format!("同城学校{index}"),
+                    "https://city.example",
+                );
+                item.cities = vec!["北京".to_owned()];
+                item
+            })
+            .collect();
+        for style in [
+            SettingsStyle::resolve(false, false),
+            SettingsStyle::resolve(true, true),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState {
+                selected_city: Some("北京".to_owned()),
+                ..Default::default()
+            };
+            for _ in 0..2 {
+                run_frame(&ctx, 480.0, 1000.0, vec![], |ui| {
+                    show_possible_schools_card(ui, &scheme(), style, &mut state, &schools, None);
+                });
+            }
+            for (key, expanded) in [
+                ("school_location_show_all", true),
+                ("school_location_collapse", false),
+            ] {
+                let output = run_frame_capture(&ctx, 480.0, 1000.0, vec![], |ui| {
+                    show_possible_schools_card(ui, &scheme(), style, &mut state, &schools, None);
+                });
+                let point = find_text_rect(&output.shapes, &resolve_string(key))
+                    .expect("超过五项必须能展开及收起")
+                    .center();
+                for event in [press_at(point), release_at(point)] {
+                    run_frame(&ctx, 480.0, 1000.0, vec![event], |ui| {
+                        show_possible_schools_card(
+                            ui,
+                            &scheme(),
+                            style,
+                            &mut state,
+                            &schools,
+                            None,
+                        );
+                    });
+                }
+                assert_eq!(state.recommendations_expanded, expanded);
+            }
+        }
+    }
+
+    #[test]
+    fn ready_city_without_matches_explains_how_to_continue() {
+        for style in [
+            SettingsStyle::resolve(false, false),
+            SettingsStyle::resolve(true, true),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState {
+                selected_city: Some("未收录城市".to_owned()),
+                ..Default::default()
+            };
+            let output = run_frame_capture(&ctx, 480.0, 600.0, vec![], |ui| {
+                show_school_select(
+                    ui,
+                    &scheme(),
+                    style,
+                    &mut state,
+                    &five_section_schools(),
+                    &[],
+                );
+            });
+            assert!(find_text_pos(
+                &output.shapes,
+                &resolve_string("school_location_no_matches")
+            )
+            .is_some());
+            assert!(find_text_pos(&output.shapes, &resolve_string("custom_url_entry")).is_some());
+        }
+    }
+
+    #[test]
+    fn recommendation_card_follows_recent_schools_and_precedes_url_and_letters() {
+        let schools = five_section_schools();
+        let recent = vec![schools[0].stable_key()];
+        for style in [
+            SettingsStyle::resolve(false, false),
+            SettingsStyle::resolve(true, true),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState::new();
+            let output = run_frame_capture(&ctx, 480.0, 1200.0, vec![], |ui| {
+                show_school_select(ui, &scheme(), style, &mut state, &schools, &recent);
+            });
+            let recent_y = find_text_pos(&output.shapes, &resolve_string("recent_import_schools"))
+                .unwrap()
+                .y;
+            let possible_y = find_text_pos(&output.shapes, &resolve_string("possible_schools"))
+                .expect("空搜索必须显示同城推荐区")
+                .y;
+            let url_y = find_text_pos(&output.shapes, &resolve_string("custom_url_entry"))
+                .unwrap()
+                .y;
+            let section_y = find_text_pos(&output.shapes, "A").unwrap().y;
+            assert!(recent_y < possible_y && possible_y < url_y && url_y < section_y);
+            state.query = "A1".to_owned();
+            let output = run_frame_capture(&ctx, 480.0, 1200.0, vec![], |ui| {
+                show_school_select(ui, &scheme(), style, &mut state, &schools, &recent);
+            });
+            assert!(find_text_pos(&output.shapes, &resolve_string("possible_schools")).is_none());
+        }
+    }
+
+    #[test]
+    fn completed_empty_catalog_does_not_wait_forever() {
+        let ctx = egui::Context::default();
+        let mut state = SchoolSelectState::new();
+        let output = run_frame_capture(&ctx, 480.0, 600.0, vec![], |ui| {
+            assert!(show_school_select(
+                ui,
+                &scheme(),
+                SettingsStyle::resolve(false, false),
+                &mut state,
+                &[],
+                &[]
+            )
+            .is_none());
+        });
+        assert!(find_text_pos(&output.shapes, &resolve_string("no_school_found")).is_some());
+        assert!(find_text_pos(&output.shapes, &resolve_string("loading")).is_none());
+    }
+
+    #[test]
+    fn catalog_and_source_waits_block_the_picker_and_errors_are_visible() {
+        let schools = five_section_schools();
+        for stage in [
+            SchoolSelectStage::LoadingCatalog,
+            SchoolSelectStage::CheckingUpdateSource,
+            SchoolSelectStage::Failed("目录不可用".to_owned()),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState {
+                stage,
+                ..Default::default()
+            };
+            let output = run_frame_capture(&ctx, 480.0, 600.0, vec![], |ui| {
+                assert!(show_school_select(
+                    ui,
+                    &scheme(),
+                    SettingsStyle::resolve(false, false),
+                    &mut state,
+                    &schools,
+                    &[]
+                )
+                .is_none());
+            });
+            assert!(state.section_offsets.is_empty());
+            assert!(find_text_pos(&output.shapes, &resolve_string("custom_url_entry")).is_none());
+            if let SchoolSelectStage::Failed(message) = &state.stage {
+                assert!(find_text_pos(&output.shapes, message).is_some());
+                assert!(find_text_pos(&output.shapes, &resolve_string("loading")).is_none());
+            }
+        }
+    }
 
     fn scheme() -> WakeUpColorScheme {
         light_scheme()
