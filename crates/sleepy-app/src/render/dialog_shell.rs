@@ -249,13 +249,34 @@ fn seen_id(layer_id: LayerId) -> Id {
     Id::unique("dialog_shell_seen").with(layer_id)
 }
 
+/// 每帧画完弹窗后登记。打开弹窗的那次按压松开之前一直算刚出现,
+/// 松开那一帧也不会被当成点了弹窗外面。
+pub fn register_dialog_frame(ctx: &egui::Context, layer_id: LayerId) {
+    let frame = ctx.cumulative_frame_nr();
+    let down = ctx.input(|input| input.pointer.any_down());
+    ctx.data_mut(|data| {
+        let id = seen_id(layer_id);
+        let first = match data.get_temp::<(u64, u64, bool)>(id) {
+            Some((first, last, was_down)) if frame.saturating_sub(last) <= 1 => {
+                if first == last && was_down {
+                    frame
+                } else {
+                    first
+                }
+            }
+            _ => frame,
+        };
+        data.insert_temp(id, (first, frame, down));
+    });
+}
+
 /// 点弹窗外部(不含 Esc)。弹窗刚出现的那一帧不算, 避免打开它的同一次点击把它关掉。
 pub fn clicked_outside(response: &egui::Response) -> bool {
     let top = response.ctx.memory(|memory| memory.top_modal_layer());
     let first_frame = response
         .ctx
-        .data(|data| data.get_temp::<(u64, u64)>(seen_id(response.layer_id)))
-        .is_some_and(|(first, _)| first == response.ctx.cumulative_frame_nr());
+        .data(|data| data.get_temp::<(u64, u64, bool)>(seen_id(response.layer_id)))
+        .is_some_and(|(first, _, _)| first == response.ctx.cumulative_frame_nr());
     (top.is_none() || top == Some(response.layer_id))
         && !first_frame
         && response.clicked_elsewhere()
@@ -888,15 +909,7 @@ fn dialog_shell_geometry(
     // 面板。用 `set_sublayer` 把面板钉在挡板之上, 每帧都重新声明一次,
     // 不依赖"谁后画谁在上"这个靠调用顺序维持、会被拖拽打破的隐含关系。
     ctx.set_sublayer(scrim_layer, panel_response.layer_id);
-    let frame = ctx.cumulative_frame_nr();
-    ctx.data_mut(|data| {
-        let id = seen_id(panel_response.layer_id);
-        let first = match data.get_temp::<(u64, u64)>(id) {
-            Some((first, last)) if frame.saturating_sub(last) <= 1 => first,
-            _ => frame,
-        };
-        data.insert_temp(id, (first, frame));
-    });
+    register_dialog_frame(ctx, panel_response.layer_id);
     panel_response
 }
 
@@ -964,6 +977,15 @@ mod tests {
             assert_eq!(frame(0.35, None, false), None);
             assert_eq!(frame(0.40, Some(true), false), None);
             assert_eq!(frame(0.45, Some(false), true), Some((true, false)));
+            // 弹窗在按下那一帧就出现, 隔几帧才松手。
+            assert_eq!(frame(0.50, None, false), None);
+            assert_eq!(frame(0.55, Some(true), true), Some((false, false)));
+            assert_eq!(frame(0.60, None, true), Some((false, false)));
+            assert_eq!(frame(0.65, None, true), Some((false, false)));
+            assert_eq!(frame(0.70, Some(false), true), Some((true, false)));
+            assert_eq!(frame(0.75, None, true), Some((false, false)));
+            assert_eq!(frame(0.80, Some(true), true), Some((false, false)));
+            assert_eq!(frame(0.85, Some(false), true), Some((true, true)));
         }
     }
 

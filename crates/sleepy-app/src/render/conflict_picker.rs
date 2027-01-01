@@ -8,6 +8,9 @@
 use egui::{Align2, Area, Color32, Frame, Margin};
 
 use crate::render::conflict_paint::PICKER_CHECK_DP;
+use crate::render::dialog_shell::{
+    dismiss_requested, register_dialog_frame, set_self_closing_dialog_open,
+};
 use crate::render::icons::{paint_icon, CHECK_OUTLINED};
 use crate::render::strings::resolve_string_locale;
 use crate::render::theme::with_alpha;
@@ -74,18 +77,14 @@ pub fn show_conflict_course_picker(
     // 二者互不吞没; settings.rs::settings_dropdown 同一"全屏透明接收层
     // 借层序盖住下方"写法, 此处额外画出可见暗色)。
     let scrim_id = egui::Id::unique("conflict_course_picker_scrim");
-    let mut scrim_clicked = false;
     Area::new(scrim_id)
         .order(egui::Order::Foreground)
         .fixed_pos(egui::Pos2::ZERO)
         .movable(false)
         .show(ctx, |ui| {
-            let response = ui.interact(screen, scrim_id.with("catcher"), egui::Sense::click());
+            let _ = ui.interact(screen, scrim_id.with("catcher"), egui::Sense::click());
             let color = with_alpha(Color32::BLACK, scrim_alpha_for(31));
             ui.painter().rect_filled(screen, 0.0, color);
-            if response.clicked() {
-                scrim_clicked = true;
-            }
         });
 
     let dialog_id = egui::Id::unique("conflict_course_picker");
@@ -185,17 +184,12 @@ pub fn show_conflict_course_picker(
         egui::LayerId::new(egui::Order::Foreground, scrim_id),
         egui::LayerId::new(egui::Order::Foreground, dialog_id),
     );
-    // 卡本弹窗无按钮(confirmButton={}/dismissButton={}, :1255-1256), 点遮罩
-    // 即安卓 onDismissRequest 同落点(与 jw_shsmu_start_date 同写法, 额外加
-    // 遮罩显式点击判据 — 遮罩与弹窗同为 Foreground 层, `clicked_elsewhere`
-    // 本身已经把遮罩算作弹窗之外, 这里 scrim_clicked 是同一落点的双重确认)。
-    if action == ConflictPickerAction::None
-        && (scrim_clicked || area_response.response.clicked_elsewhere())
-    {
+    register_dialog_frame(ctx, area_response.response.layer_id);
+    // 卡本弹窗无按钮, 点遮罩或 Esc 即安卓 onDismissRequest。遮罩在弹窗
+    // 之外, 点遮罩已包含在 dismiss_requested 里。
+    if action == ConflictPickerAction::None && dismiss_requested(&area_response.response) {
         action = ConflictPickerAction::Dismissed;
     }
-    if action == ConflictPickerAction::None && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        action = ConflictPickerAction::Dismissed;
-    }
+    set_self_closing_dialog_open(ctx, action == ConflictPickerAction::None);
     action
 }
