@@ -1535,7 +1535,7 @@ pub fn show_time_slot_editor(
                 }
             });
             ui.allocate_rect(title_rect, egui::Sense::hover());
-            ui.add_space(6.0);
+            ui.add_space((6.0 - ui.spacing().item_spacing.y).max(0.0));
             let list_inset = if narrow { 4 } else { 10 };
             let row_pad = if narrow { 4.0 } else { 10.0 };
             let gap = if narrow { 4.0 } else { 8.0 };
@@ -1566,8 +1566,8 @@ pub fn show_time_slot_editor(
                                 .max(1.0);
                             let column = |left: f32, width: f32| {
                                 egui::Rect::from_min_max(
-                                    egui::pos2(left, row_rect.top()),
-                                    egui::pos2(left + width, row_rect.bottom()),
+                                    egui::pos2(left, row_rect.top() + 8.0),
+                                    egui::pos2(left + width, row_rect.bottom() - 8.0),
                                 )
                             };
                             let label_left = row_rect.left() + row_pad;
