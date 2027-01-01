@@ -128,15 +128,17 @@ const NAV_TITLE_GAP_DP: f32 = 16.0;
 /// - 内容区: 左右 16 内边距(SettingsLayout.pageInset)。
 ///
 /// 本函数只做外壳的组件级绘制(不接页面), 供 golden 组件场景消费。
-pub fn paint_subpage_shell(
+pub fn show_subpage_header(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
     title: &str,
-) {
+) -> egui::Response {
     let bar_h = TOP_APP_BAR_HEIGHT_DP;
-    let bar_rect =
-        egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), bar_h));
+    let (bar_rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), bar_h),
+        egui::Sense::hover(),
+    );
     // 顶部栏容器色 background(:95)。
     ui.painter()
         .rect_filled(bar_rect, egui::CornerRadius::ZERO, scheme.background);
@@ -173,18 +175,28 @@ pub fn paint_subpage_shell(
         title_galley,
         scheme.on_background,
     );
-    // 内容区: 左右 16 内边距(pageInset), 由调用方在顶部栏下方排内容。
-    let content_rect = egui::Rect::from_min_size(
-        egui::pos2(
-            bar_rect.min.x + content_horizontal_inset_dp(),
-            bar_rect.max.y,
-        ),
-        egui::vec2(
-            (bar_rect.width() - 2.0 * content_horizontal_inset_dp()).max(0.0),
-            ui.available_height() - bar_h,
-        ),
+    let response = ui.interact(
+        egui::Rect::from_center_size(back_center, egui::Vec2::splat(chrome_dp)),
+        egui::Id::new("settings-subpage-back"),
+        egui::Sense::click(),
     );
-    ui.allocate_rect(content_rect, egui::Sense::hover());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))
+    });
+    response
+}
+
+/// Existing golden shell and live pages share exactly the same header painter.
+pub fn paint_subpage_shell(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+) {
+    let _ = show_subpage_header(ui, scheme, style, title);
+    let available = ui.available_rect_before_wrap();
+    let content = available.shrink2(egui::vec2(content_horizontal_inset_dp(), 0.0));
+    ui.allocate_rect(content, egui::Sense::hover());
 }
 
 #[cfg(test)]

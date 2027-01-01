@@ -25,6 +25,7 @@
 
 use egui::Color32;
 
+pub mod custom_theme;
 pub mod table_reminder;
 
 use crate::render::icons::{material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGHT_ROUNDED};

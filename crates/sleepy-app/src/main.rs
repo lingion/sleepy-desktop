@@ -862,6 +862,7 @@ struct ShellApp {
     /// V09(M-156/I18N-07): 语言行下拉选择会话态, 跨帧记录展开/关闭阶段。
     general_language_menu: ChoiceSession,
     table_reminder: route_seam::table_reminder::PageState,
+    custom_theme_editor: Option<route_seam::custom_theme_editor::PageState>,
     widget_colorless: bool,
     widget_separator: bool,
     widget_vert_punct: bool,
@@ -1360,6 +1361,7 @@ impl ShellApp {
             general_undo_state,
             general_language_menu: ChoiceSession::idle(),
             table_reminder: Default::default(),
+            custom_theme_editor: None,
             widget_colorless: false,
             widget_separator: false,
             widget_vert_punct: false,
@@ -3284,7 +3286,9 @@ impl ShellApp {
         {
             return true;
         }
-        if self.subpages.last() == Some(&Subpage::EditTable) {
+        if self.subpages.last() == Some(&Subpage::CustomThemeEditor) {
+            route_seam::custom_theme_editor::back(self);
+        } else if self.subpages.last() == Some(&Subpage::EditTable) {
             self.handle_edit_table_back();
         } else if self.subpages.last() == Some(&Subpage::PeriodEdit) {
             self.handle_period_edit_back();
@@ -5142,6 +5146,9 @@ impl ShellApp {
         scheme: &WakeUpColorScheme,
         settings_style: SettingsStyle,
     ) {
+        if page == Subpage::CustomThemeEditor {
+            return route_seam::custom_theme_editor::paint(self, ui, scheme, settings_style);
+        }
         let scroll = match page {
             Subpage::WidgetEdit(id) => egui::ScrollArea::vertical().id_salt(("widget_edit", id)),
             _ => egui::ScrollArea::vertical(),
@@ -5234,7 +5241,7 @@ impl ShellApp {
                     route_seam::holiday_page::paint(self, ui, scheme, settings_style)
                 }
                 Subpage::CustomThemeEditor => {
-                    route_seam::custom_theme_editor::paint(self, ui, scheme)
+                    route_seam::custom_theme_editor::paint(self, ui, scheme, settings_style)
                 }
                 Subpage::PeriodEdit => route_seam::period_edit::paint(self, ui, scheme, ui_style),
                 Subpage::HeaderSettings => route_seam::header_settings::paint(self, ui, scheme),
@@ -8326,7 +8333,7 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::Export => "导出",
         Subpage::TableReminder => "settings_table_reminder_scope",
         Subpage::Holiday => "节假日与调休",
-        Subpage::CustomThemeEditor => "自定义主题",
+        Subpage::CustomThemeEditor => "theme_custom_edit",
         Subpage::PeriodEdit => "period_table_edit_title",
         Subpage::HeaderSettings => "节次表头设置",
         Subpage::WidgetSettings => "小组件设置",
