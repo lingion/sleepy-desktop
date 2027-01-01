@@ -10,6 +10,7 @@ use egui::epaint::PaintCallbackInfo;
 use egui_wgpu::{CallbackResources, CallbackTrait, ScreenDescriptor};
 use sleepy_glass::pipeline::decide::PipelineTier;
 use sleepy_glass::pipeline::frame::{rt_spec, RtKind};
+use sleepy_glass::pipeline::neutral::NeutralBlurPlan;
 use sleepy_glass::pipeline::wire::{fallback_uniform_bytes, uniform_bytes, FallbackUniform};
 use sleepy_glass::shader::GlassUniforms;
 
@@ -73,6 +74,7 @@ impl SeatFrameExecutor {
     }
 
     /// The caller supplies the scene below this component, in local coordinates.
+    /// Use `into_shape` to select GPU material or the explicit TintOnly CPU path.
     /// None leaves the classic fill or the resting solid thumb in place.
     pub fn for_component(
         ctx: egui::Context,
@@ -85,9 +87,25 @@ impl SeatFrameExecutor {
         circular_corners: bool,
         scene: Vec<egui::epaint::ClippedShape>,
     ) -> Option<Self> {
-        let selected = resolve_component(theme, tier, backdrop, component)?;
+        let tier = tier?;
+        let selected = if tier == PipelineTier::TintOnly {
+            // An explicit CPU material does not enable optical navigation or
+            // settings chrome. Preserve the shared source/grouping contract.
+            let has_source = backdrop == Backdrop::Host
+                || (backdrop == Backdrop::Override && matches!(component, Component::Control(_)));
+            if !theme.glass_host_enabled() || !has_source {
+                return None;
+            }
+            material(component, &theme.scheme, theme.dark, tier)?
+        } else {
+            resolve_component(theme, Some(tier), backdrop, component)?
+        };
         let density = ctx.pixels_per_point();
-        if !rect_dp.is_positive() || !rect_dp.is_finite() || !density.is_finite() || density <= 0.0
+        if !rect_dp.is_positive()
+            || !rect_dp.is_finite()
+            || !density.is_finite()
+            || density <= 0.0
+            || corners_dp.iter().any(|v| !v.is_finite() || *v < 0.0)
         {
             return None;
         }
@@ -98,11 +116,58 @@ impl SeatFrameExecutor {
             theme.scheme,
             theme.dark,
             density,
-            tier?,
+            tier,
             scene,
         );
         executor.component = Some((selected, corners_dp, circular_corners));
         Some(executor)
+    }
+
+    /// One paint entry for controls, menus, dialogs and sheets. GPU tiers
+    /// capture the supplied backdrop; TintOnly never installs a GPU callback.
+    /// Full uses a front hairline only for rims absent from the analytic shader.
+    pub fn into_shape(self) -> egui::Shape {
+        if self.tier == PipelineTier::TintOnly {
+            return super::pipeline::tint_only_pane_shapes(
+                self.rect_dp,
+                &self.pane().fallback,
+                self.density,
+            );
+        }
+        let front_rim = self.component.as_ref().and_then(|(selected, _, _)| {
+            let rim = selected.rim?;
+            if self.tier != PipelineTier::Full
+                || rim.analytic_stroke
+                || (rim.side == 0.0 && rim.corner == 0.0 && rim.flat == 0.0)
+            {
+                return None;
+            }
+            let mut fallback = self.pane().fallback;
+            fallback.tint = [0.0; 4];
+            Some(super::pipeline::tint_only_pane_shapes(
+                self.rect_dp,
+                &fallback,
+                self.density,
+            ))
+        });
+        let callback =
+            egui::Shape::Callback(egui_wgpu::Callback::new_paint_callback(self.rect_dp, self));
+        match front_rim {
+            Some(rim) => egui::Shape::Vec(vec![callback, rim]),
+            None => callback,
+        }
+    }
+
+    fn component_blur_plan(&self) -> Option<NeutralBlurPlan> {
+        if self.tier != PipelineTier::BlurVibrancy {
+            return None;
+        }
+        let (selected, _, _) = self.component.as_ref()?;
+        NeutralBlurPlan::new(
+            [self.rect_dp.width(), self.rect_dp.height()],
+            selected.style.blur as f32,
+            self.density,
+        )
     }
 
     fn pane(&self) -> crate::render::nav::GlassControlSeat {
@@ -119,6 +184,16 @@ impl SeatFrameExecutor {
                 pane.fallback =
                     sleepy_glass::fallback::with_hairline_gradient(pane.fallback, rim, radius);
             }
+            // Fragment positions remain in screen pixels after set_viewport.
+            // The captured scene and sampling fields are pane-local.
+            let frame = [
+                -self.rect_dp.left(),
+                -self.rect_dp.top(),
+                1.0 / self.density,
+                1.0 / self.density,
+            ];
+            pane.uniforms.u_frame = frame;
+            pane.fallback.frame = frame;
             return pane;
         }
         let side = 36.0 * self.seat_scale;
@@ -201,7 +276,22 @@ impl CallbackTrait for SeatFrameExecutor {
             mapped_at_creation: false,
         });
         queue.write_buffer(&buffer, 0, &bytes);
-        let view = state.targets[&capture_id].view.clone();
+        let view = if let Some(plan) = self.component_blur_plan() {
+            // Fallback WGSL expects a prefiltered source, unlike Full's own
+            // optical sampling. Reuse the existing separable Gaussian passes.
+            let temp = create_rt(device, RtKind::BlurTemp, size_px, "component-blur-temp");
+            let output = create_rt(device, RtKind::Backdrop, size_px, "component-blurred");
+            state.pipeline.compose_neutral_blur(
+                device,
+                queue,
+                encoder,
+                [&state.targets[&capture_id], &temp, &output],
+                &plan,
+            );
+            output.view
+        } else {
+            state.targets[&capture_id].view.clone()
+        };
         if self.component.is_some() {
             state.targets.remove(&capture_id);
         }
@@ -453,6 +543,213 @@ mod fallback_tests {
             let f = executor.pane().fallback;
             assert_eq!(f.border, [0.0, 0.25, 0.15, 0.09]);
             assert_eq!(&f.params[2..], &[0.15, 1.0]);
+        }
+    }
+
+    #[test]
+    fn component_shape_supports_all_tiers_and_maps_screen_pixels_to_local_dp() {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(160.0, 80.0));
+        for dark in [false, true] {
+            let theme = ThemeResolution {
+                scheme: if dark {
+                    crate::theme::palette::dark_scheme()
+                } else {
+                    crate::theme::palette::light_scheme()
+                },
+                dark,
+                ui_style: UiStyle::LiquidGlass,
+            };
+            for tier in [
+                PipelineTier::Full,
+                PipelineTier::BlurVibrancy,
+                PipelineTier::TintOnly,
+            ] {
+                for density in [1.0, 2.75] {
+                    let mut executor = SeatFrameExecutor::for_component(
+                        egui::Context::default(),
+                        rect,
+                        &theme,
+                        Some(tier),
+                        Backdrop::Host,
+                        Component::Control(GlassControl {
+                            role: GlassMaterialRole::Menu,
+                            ..Default::default()
+                        }),
+                        [24.0; 4],
+                        false,
+                        Vec::new(),
+                    )
+                    .expect("explicit TintOnly must retain a CPU material");
+                    executor.density = density;
+                    let pane = executor.pane();
+                    let expected = [-10.0, -20.0, 1.0 / density, 1.0 / density];
+                    assert_eq!(pane.uniforms.u_frame, expected);
+                    assert_eq!(pane.fallback.frame, expected);
+                    assert_eq!(
+                        pane.fallback.size_shape,
+                        [160.0 * density, 80.0 * density, 160.0, 80.0]
+                    );
+                    assert_eq!(pane.fallback.params[1] / density, 0.5);
+                    let blur = executor.component_blur_plan();
+                    if tier == PipelineTier::BlurVibrancy {
+                        let plan = blur.expect("raw fallback capture needs Gaussian blur");
+                        assert_eq!(
+                            plan.size_px,
+                            [(160.0 * density) as u32, (80.0 * density) as u32]
+                        );
+                        assert!((plan.sigma_px - (0.57735 * 12.0 * density + 0.5)).abs() < 1e-5);
+                    } else {
+                        assert!(blur.is_none());
+                    }
+                    match (tier, executor.into_shape()) {
+                        (PipelineTier::TintOnly, egui::Shape::Path(path)) => {
+                            assert_eq!(path.stroke.width, 0.5);
+                            assert!(path.fill.a() > 0);
+                        }
+                        (PipelineTier::BlurVibrancy, egui::Shape::Callback(callback)) => {
+                            assert_eq!(callback.rect, rect);
+                        }
+                        (PipelineTier::Full, egui::Shape::Vec(shapes)) => {
+                            assert_eq!(shapes.len(), 2);
+                            assert!(matches!(shapes[0], egui::Shape::Callback(_)));
+                            let egui::Shape::Path(rim) = &shapes[1] else {
+                                panic!("nonanalytic Full rim must overlay the callback")
+                            };
+                            assert_eq!(rim.fill, egui::Color32::TRANSPARENT);
+                            assert_eq!(rim.stroke.width, 0.5);
+                        }
+                        _ => panic!("material selected the wrong rendering path"),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cpu_component_preserves_theme_source_and_grouping_gates() {
+        let mut theme = ThemeResolution {
+            scheme: crate::theme::palette::light_scheme(),
+            dark: false,
+            ui_style: UiStyle::LiquidGlass,
+        };
+        let control = Component::Control(GlassControl::default());
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(36.0, 36.0));
+        let make = |theme: &ThemeResolution, tier, source, component, rect, corners| {
+            SeatFrameExecutor::for_component(
+                egui::Context::default(),
+                rect,
+                theme,
+                tier,
+                source,
+                component,
+                corners,
+                true,
+                Vec::new(),
+            )
+        };
+        for source in [Backdrop::Host, Backdrop::Override] {
+            assert!(make(
+                &theme,
+                Some(PipelineTier::TintOnly),
+                source,
+                control,
+                rect,
+                [18.0; 4]
+            )
+            .is_some());
+        }
+        for source in [Backdrop::Grouped, Backdrop::Missing] {
+            assert!(make(
+                &theme,
+                Some(PipelineTier::TintOnly),
+                source,
+                control,
+                rect,
+                [18.0; 4]
+            )
+            .is_none());
+        }
+        assert!(make(&theme, None, Backdrop::Host, control, rect, [18.0; 4]).is_none());
+        assert!(make(
+            &theme,
+            Some(PipelineTier::TintOnly),
+            Backdrop::Override,
+            Component::Slider { lift: 1.0 },
+            rect,
+            [18.0; 4]
+        )
+        .is_none());
+        assert!(make(
+            &theme,
+            Some(PipelineTier::TintOnly),
+            Backdrop::Host,
+            Component::Slider { lift: 0.0 },
+            rect,
+            [18.0; 4]
+        )
+        .is_none());
+        assert!(make(
+            &theme,
+            Some(PipelineTier::Full),
+            Backdrop::Host,
+            control,
+            rect,
+            [f32::NAN; 4]
+        )
+        .is_none());
+        assert!(make(
+            &theme,
+            Some(PipelineTier::TintOnly),
+            Backdrop::Host,
+            control,
+            egui::Rect::NOTHING,
+            [18.0; 4]
+        )
+        .is_none());
+        theme.ui_style = UiStyle::Classic;
+        assert!(make(
+            &theme,
+            Some(PipelineTier::TintOnly),
+            Backdrop::Host,
+            control,
+            rect,
+            [18.0; 4]
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn full_component_does_not_duplicate_analytic_or_absent_hairlines() {
+        let theme = ThemeResolution {
+            scheme: crate::theme::palette::light_scheme(),
+            dark: false,
+            ui_style: UiStyle::LiquidGlass,
+        };
+        for role in [
+            GlassMaterialRole::Regular,
+            GlassMaterialRole::Alert,
+            GlassMaterialRole::Sheet,
+        ] {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(160.0, 80.0));
+            let executor = SeatFrameExecutor::for_component(
+                egui::Context::default(),
+                rect,
+                &theme,
+                Some(PipelineTier::Full),
+                Backdrop::Host,
+                Component::Control(GlassControl {
+                    role,
+                    ..Default::default()
+                }),
+                [24.0; 4],
+                false,
+                Vec::new(),
+            )
+            .unwrap();
+            let egui::Shape::Callback(callback) = executor.into_shape() else {
+                panic!("analytic, absent and zero-alpha rims need no extra stroke");
+            };
+            assert_eq!(callback.rect, rect);
         }
     }
 }
