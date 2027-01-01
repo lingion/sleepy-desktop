@@ -12,7 +12,7 @@ use targets::{golden_targets, GoldenFamily, ThemeVariant, WidgetForm};
 fn lifted_float_card_targets_include_a_real_blur_callback() {
     let targets: Vec<_> = golden_targets()
         .into_iter()
-        .filter(|t| t.id.starts_with("shell/float_card/"))
+        .filter(|t| t.id.starts_with("shell/float_card/") && t.header_variant == "float_lifted")
         .collect();
     let ids: BTreeSet<_> = targets.iter().map(|t| t.id).collect();
     assert_eq!(
@@ -39,6 +39,121 @@ fn lifted_float_card_targets_include_a_real_blur_callback() {
             // 玻璃贴底导航额外绘制背板 callback；数量差异不能靠 callback 地址充数。
             assert!(callbacks >= 2, "玻璃主题须同时绘制网格模糊和玻璃背板");
         }
+        frame.textures_delta.clear();
+    }
+}
+
+#[test]
+fn p07_screenshot_targets_preserve_all_page_shell_states_and_themes() {
+    let variants = [
+        "p07_history_keep",
+        "p07_week_start",
+        "p07_week_middle",
+        "p07_week_end",
+        "p07_switch_middle",
+        "p07_week_held",
+        "p07_action_held",
+        "p07_manage_held",
+        "p07_subpage_scrolled",
+        "p07_subpage_color_middle",
+        "p07_course_new",
+        "p07_course_edit",
+        "p07_course_quick",
+        "p07_tab_start",
+        "p07_tab_middle",
+        "p07_tab_end",
+        "p07_push_start",
+        "p07_push_middle",
+        "p07_push_end",
+        "p07_pop_start",
+        "p07_pop_middle",
+        "p07_pop_end",
+    ];
+    let mut expected = BTreeSet::new();
+    for variant in variants {
+        for layout in ["single_pane", "dual_pane"] {
+            for theme in ["classic_light", "classic_dark", "glass_light", "glass_dark"] {
+                expected.insert(format!(
+                    "shell/schedule_header/{variant}/{layout}/{theme}.png"
+                ));
+            }
+        }
+    }
+    for theme in ["classic_light", "classic_dark", "glass_dark"] {
+        expected.insert(format!(
+            "shell/float_card/p07_other_week/single_pane/{theme}.png"
+        ));
+    }
+    let targets = golden_targets();
+    let actual: BTreeSet<_> = targets
+        .iter()
+        .filter(|t| t.header_variant.starts_with("p07_"))
+        .map(|t| t.id.to_owned())
+        .collect();
+    assert_eq!(actual, expected);
+    assert_eq!(
+        targets.len(),
+        289 + expected.len(),
+        "retain the original 289 targets"
+    );
+}
+
+#[test]
+fn p07_transition_frames_include_the_warmup_font_atlas() {
+    for variant in [
+        "p07_tab_start",
+        "p07_tab_middle",
+        "p07_tab_end",
+        "p07_push_start",
+        "p07_push_middle",
+        "p07_push_end",
+        "p07_pop_start",
+        "p07_pop_middle",
+        "p07_pop_end",
+    ] {
+        let target = golden_targets()
+            .into_iter()
+            .find(|t| {
+                t.header_variant == variant
+                    && t.width == 412
+                    && t.theme == ThemeVariant::ClassicLight
+            })
+            .unwrap();
+        let mut frame = targets::compose_target_frame(&target);
+        assert!(
+            !frame.primitives.is_empty(),
+            "{variant} paints its composed page"
+        );
+        let deltas = frame
+            .textures_delta
+            .set
+            .get(&egui::TextureId::Managed(0))
+            .expect("all sizing and transition atlas updates must reach the renderer");
+        assert!(
+            deltas.iter().any(|delta| delta.pos.is_none()),
+            "{variant} lost its full atlas upload"
+        );
+        frame.textures_delta.clear();
+    }
+}
+
+#[test]
+fn p07_other_week_scene_has_no_active_grid_blur() {
+    for target in golden_targets().into_iter().filter(|t| {
+        t.header_variant == "p07_other_week"
+            && matches!(
+                t.theme,
+                ThemeVariant::ClassicLight | ThemeVariant::ClassicDark
+            )
+    }) {
+        let mut frame = targets::compose_target_frame(&target);
+        assert!(
+            frame
+                .primitives
+                .iter()
+                .all(|p| !matches!(p.primitive, egui::epaint::Primitive::Callback(_))),
+            "old-week float must release grid effects"
+        );
         frame.textures_delta.clear();
     }
 }
