@@ -19,7 +19,7 @@ impl BackupFilePicker for Picker {
 }
 
 fn frame(ctx: &egui::Context, app: &mut ShellApp, events: Vec<Event>) -> egui::FullOutput {
-    ctx.run_ui(
+    let mut output = ctx.run_ui(
         RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 Pos2::ZERO,
@@ -37,7 +37,9 @@ fn frame(ctx: &egui::Context, app: &mut ShellApp, events: Vec<Event>) -> egui::F
                 SettingsStyle::resolve(false, false),
             );
         },
-    )
+    );
+    output.textures_delta.clear();
+    output
 }
 
 fn text_position(shape: &Shape, target: &str) -> Option<Pos2> {
