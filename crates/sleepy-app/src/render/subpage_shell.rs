@@ -664,7 +664,7 @@ pub fn show_pinned_subpage<R>(
                     style,
                     title_key,
                     tier,
-                    body.state.offset.y,
+                    body.state.clamped_offset().y,
                 )
             },
         )
@@ -672,7 +672,7 @@ pub fn show_pinned_subpage<R>(
     PinnedSubpageResponse {
         back,
         inner: body.inner,
-        scroll_offset: body.state.offset.y,
+        scroll_offset: body.state.clamped_offset().y,
         header_rect,
     }
 }

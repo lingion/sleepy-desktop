@@ -211,7 +211,7 @@ fn p07_nested_tab_week_content_keeps_native_click_and_wheel_routing() {
                                         clicked = response.clicked();
                                         ui.add_space(1000.0);
                                     });
-                            offset = scroll.state.offset.y;
+                            offset = scroll.state.clamped_offset().y;
                         });
                     },
                 );
