@@ -97,6 +97,8 @@ pub enum ComponentFamily {
     WidgetEdit,
     WidgetEditPreviewTodaySample,
     WidgetEditPreviewTodayNearest,
+    WidgetEditPreviewWeekGridSmall,
+    WidgetEditPreviewWeekGridSmallEmpty,
     /// M-071 批次 0: 登录子页「导入此页」入口, 空闲态(按钮可点)。
     JwImportCaptureBarIdle,
     /// M-071 批次 0: 登录子页「导入此页」入口, 抓取进行中态(按钮置灰,
@@ -136,6 +138,12 @@ impl ComponentFamily {
             ComponentFamily::WidgetEdit => "widget_edit",
             ComponentFamily::WidgetEditPreviewTodaySample => "widget_edit_preview_today_sample",
             ComponentFamily::WidgetEditPreviewTodayNearest => "widget_edit_preview_today_nearest",
+            ComponentFamily::WidgetEditPreviewWeekGridSmall => {
+                "widget_edit_preview_week_grid_small"
+            }
+            ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty => {
+                "widget_edit_preview_week_grid_small_empty"
+            }
             ComponentFamily::JwImportCaptureBarIdle => "jw_import_capture_bar_idle",
             ComponentFamily::JwImportCaptureBarCapturing => "jw_import_capture_bar_capturing",
             ComponentFamily::JwSgAlertDialog => "sg_interaction_dialog_alert",
@@ -919,6 +927,10 @@ fn component_family_from_id(id: &str) -> ComponentFamily {
         "widget_edit" => ComponentFamily::WidgetEdit,
         "widget_edit_preview_today_sample" => ComponentFamily::WidgetEditPreviewTodaySample,
         "widget_edit_preview_today_nearest" => ComponentFamily::WidgetEditPreviewTodayNearest,
+        "widget_edit_preview_week_grid_small" => ComponentFamily::WidgetEditPreviewWeekGridSmall,
+        "widget_edit_preview_week_grid_small_empty" => {
+            ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
+        }
         "jw_import_capture_bar_idle" => ComponentFamily::JwImportCaptureBarIdle,
         "jw_import_capture_bar_capturing" => ComponentFamily::JwImportCaptureBarCapturing,
         "sg_interaction_dialog_alert" => ComponentFamily::JwSgAlertDialog,
@@ -1599,7 +1611,9 @@ fn paint_component_frame(
         ui.set_clip_rect(area);
         match component {
             ComponentFamily::WidgetEditPreviewTodaySample
-            | ComponentFamily::WidgetEditPreviewTodayNearest => {
+            | ComponentFamily::WidgetEditPreviewTodayNearest
+            | ComponentFamily::WidgetEditPreviewWeekGridSmall
+            | ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty => {
                 paint_widget_edit_preview_frame(ui, scheme, dark, style, component);
             }
             ComponentFamily::ExpandableCard => {
@@ -1843,8 +1857,21 @@ fn paint_widget_edit_preview_frame(
     use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
     let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
     prefs.set_nearest_busy_day(false);
-    let family = sleepy_app::widgets::forms::WidgetFamily::Today;
-    let source = if component == ComponentFamily::WidgetEditPreviewTodaySample {
+    let small_grid = matches!(
+        component,
+        ComponentFamily::WidgetEditPreviewWeekGridSmall
+            | ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
+    );
+    let family = if small_grid {
+        WidgetFamily::WeekGridSmall
+    } else {
+        WidgetFamily::Today
+    };
+    let source = if matches!(
+        component,
+        ComponentFamily::WidgetEditPreviewTodaySample
+            | ComponentFamily::WidgetEditPreviewWeekGridSmallEmpty
+    ) {
         None
     } else {
         let table = golden_table();
@@ -1859,7 +1886,7 @@ fn paint_widget_edit_preview_frame(
                 golden_now(),
                 &courses,
                 &table.time_json,
-                false,
+                small_grid,
                 &[],
                 NearestBusyDayTrigger::AfterClasses,
             ),
@@ -1889,7 +1916,14 @@ fn paint_widget_edit_preview_frame(
         compact_raw: Default::default(),
         wide_raw: Default::default(),
         appearance_raw: Default::default(),
-        receiver_class_name: Some("TodayWidgetReceiver".to_owned()),
+        receiver_class_name: Some(
+            if small_grid {
+                "WeekGridSmallWidgetProvider"
+            } else {
+                "TodayWidgetReceiver"
+            }
+            .to_owned(),
+        ),
         configure_class_name: None,
     });
     let preview = EditAppearancePreview {

@@ -328,6 +328,26 @@ pub fn paint_widget_form(
             .x
     };
     match family {
+        WidgetFamily::WeekGridSmall => {
+            let mut data = crate::widgets::geometry::week_grid_minimum_today_data(week, today);
+            data.appearance = week.appearance.clone();
+            show_today_widget(
+                ui,
+                scheme,
+                prefs,
+                &data,
+                WidgetFamily::TodaySmall,
+                h,
+                now_min,
+                true,
+                false,
+                true,
+                WidgetScrollPolicy::Fixed,
+                true,
+                &measure,
+                &color_of,
+            );
+        }
         WidgetFamily::Today | WidgetFamily::TodaySmall | WidgetFamily::TodayWide => {
             show_today_widget(
                 ui,
@@ -392,7 +412,6 @@ pub fn paint_widget_form(
             );
         }
         WidgetFamily::WeekGrid
-        | WidgetFamily::WeekGridSmall
         | WidgetFamily::WeekGridVertical
         | WidgetFamily::WeekGridHorizontal => {
             // 网格族恒静止; 与金像目标同款紧凑网格单点(宽档 wide 渲染器
@@ -418,5 +437,15 @@ pub fn paint_widget_form(
                 color_of,
             );
         }
+    }
+}
+
+/// WidgetAppearancePreview.kt:70-73：小号周网格用160×160今日卡片。
+/// 其余外观预览保留既有尺寸，宽网格仍由专用分区承载。
+pub fn edit_preview_logical_size(family: WidgetFamily) -> (f32, f32) {
+    if family == WidgetFamily::WeekGridSmall {
+        (160.0, 160.0)
+    } else {
+        (280.0, 120.0)
     }
 }

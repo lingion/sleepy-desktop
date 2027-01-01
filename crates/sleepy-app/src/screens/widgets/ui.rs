@@ -1194,16 +1194,8 @@ fn edit_sections(
                     scheme.on_surface,
                 );
                 ui.add_space(8.0);
-                // 预览块(WidgetEditAppearanceSection.kt 预览块): 撑满宽, 圆角同
-                // 分组卡, 底色 #30362E, 内边距 16; 内容按逻辑尺寸 280x120 等比缩放
-                // 撑满内宽画出(本实例绑定课表+别名+正在编辑的外观), 没有数据(未绑到
-                // 任何课表)整块不画。宽网格(WeekGridVertical/WeekGridHorizontal)
-                // 有自己的整宽预览卡(EditSection::WideGrid), 这里按 family 过滤掉,
-                // 不重复画第二份。egui 0.38 没有现成的"视觉不缩放仅内容缩放"的干净
-                // 变换层 API 可以不连带吞掉点击, 这里改用直接按比例把缩放后的宽高
-                // 喂给 paint_widget_form(与悬浮小窗同一入口), 不走 280x120 画完再
-                // transform 的路线: 差异是字号/图标等绝对 dp 尺寸不会跟着整体缩放
-                // 一起变小变大, 只有布局占的宽高跟着缩放, 记档为与安卓的已知偏差。
+                // 预览块底色/内边距与安卓一致。小号周网格先按160×160绘制，
+                // 再连同字体和裁切框等比缩放，预览不接受输入。宽网格由专用分区承载。
                 let wide_family = preview.is_some_and(|prev| {
                     matches!(
                         prev.family,
@@ -1220,7 +1212,8 @@ fn edit_sections(
                             .inner_margin(16.0)
                             .show(ui, |ui| {
                                 let inner_w = ui.available_width();
-                                let inner_h = inner_w * (120.0 / 280.0);
+                                let (logical_w, logical_h) = crate::host::float_runtime::edit_preview_logical_size(prev.family);
+                                let inner_h = inner_w * (logical_h / logical_w);
                                 let (rect, _resp) = ui.allocate_exact_size(
                                     egui::vec2(inner_w, inner_h),
                                     egui::Sense::hover(),
@@ -1231,6 +1224,25 @@ fn edit_sections(
                                             .max_rect(rect)
                                             .sense(egui::Sense::hover()),
                                         |ui| {
+                                            if prev.family == crate::widgets::forms::WidgetFamily::WeekGridSmall {
+                                                let scale = inner_w / logical_w;
+                                                let transform = egui::emath::TSTransform::new(
+                                                    rect.min.to_vec2() * (1.0 - scale), scale,
+                                                );
+                                                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(
+                                                    egui::Rect::from_min_size(rect.min, egui::vec2(logical_w, logical_h)),
+                                                ));
+                                                child.set_clip_rect(transform.inverse() * rect.intersect(ui.clip_rect()));
+                                                child.with_visual_transform(transform, |ui| {
+                                                    crate::host::float_runtime::paint_widget_form(
+                                                        ui, scheme, prev.prefs, prev.family, &prev.today,
+                                                        &prev.two_day, &prev.week, prev.resolved_today,
+                                                        prev.now_min, logical_w, logical_h,
+                                                        |c| prev.colors.get(&c.id).copied().unwrap_or(prev.neutral),
+                                                    );
+                                                });
+                                                return;
+                                            }
                                             crate::host::float_runtime::paint_widget_form(
                                                 ui,
                                                 scheme,
@@ -2102,6 +2114,49 @@ mod appearance_preview_tests {
             colors: HashMap::new(),
             neutral: 0xFF8899AA,
         }
+    }
+
+    /// 小号周网格的外框保持正方形，逻辑卡片和裁切框一起放大。
+    #[test]
+    fn week_grid_small_preview_keeps_square_and_scales_the_logical_card() {
+        let scheme = crate::theme::palette::light_scheme();
+        let state = edit_state("WeekGridSmallWidgetProvider");
+        let sections = crate::screens::widgets::edit::build_edit_sections(
+            state.receiver_simple_name.as_deref(),
+        );
+        let prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+        let mut preview = sample_preview(&prefs);
+        preview.family = crate::widgets::forms::WidgetFamily::WeekGridSmall;
+        assert_eq!(
+            crate::host::float_runtime::edit_preview_logical_size(preview.family),
+            (160.0, 160.0)
+        );
+        let ctx = Context::default();
+        crate::theme::fonts::install_fonts(&ctx);
+        let mut out = ctx.run_ui(base_input(), |ui| {
+            let _ = show_edit_page(ui, &scheme, style(), &state, &sections, Some(&preview));
+        });
+        let container = out
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Rect(rect) if rect.fill == egui::Color32::from_rgb(0x30, 0x36, 0x2E) => {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .expect("small preview container");
+        assert!((container.width() - container.height()).abs() < 1.0);
+        let inner = container.shrink(16.0);
+        assert!(inner.width() > 160.0);
+        assert!(out
+            .shapes
+            .iter()
+            .any(
+                |shape| (shape.clip_rect.width() - inner.width()).abs() < 1.0
+                    && (shape.clip_rect.height() - inner.height()).abs() < 1.0
+            ));
+        out.textures_delta.clear();
     }
 
     /// Today 系列、已有预览数据: 画出底色 #30362E 的预览容器。
