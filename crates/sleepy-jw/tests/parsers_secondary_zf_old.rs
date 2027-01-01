@@ -4,7 +4,7 @@
 
 use sleepy_jw::course::Course;
 use sleepy_jw::parsers::old_zf::{confidence, generate, generate_result, matched_features};
-use sleepy_jw::registry::{run_factory, select_best};
+use sleepy_jw::registry::{run_factory, select_best, select_best_with, ParserOutput};
 
 fn jc(
     name: &str,
@@ -406,6 +406,79 @@ fn registry_zf_old_xskbcx_has_old_zf_winner() {
         .max_by_key(|a| a.confidence)
         .unwrap();
     assert!(winner.parser_name.contains("JwOldZfParser"));
+}
+
+const SINGLE_ZHOU_TIME_HTML: &str = r#"<table id="Table1"><tr><td>第1节</td><td><a>高等数学<br>{第1-16周}<br>张老师<br>A101</a></td><td><a>离散数学<br>周<br>陈老师<br>B202</a></td></tr></table>"#;
+
+#[test]
+fn single_zhou_time_aborts_candidate_and_discards_prior_courses() {
+    // Android JwOldZfParser.kt:233-234 的 substring(0, 2) 在单字周上抛错,
+    // JwParserRegistry.kt:286-300 记录该候选零课程和异常, 不返回前序好课。
+    let exception = "StringIndexOutOfBoundsException: begin 0, end 2, length 1";
+    assert_eq!(
+        generate_result(SINGLE_ZHOU_TIME_HTML, 0),
+        Err(exception.to_string())
+    );
+    let output = run_factory("zf", SINGLE_ZHOU_TIME_HTML);
+    assert_eq!(output.courses.len(), 0);
+    assert_eq!(output.exception.as_deref(), Some(exception));
+    assert_eq!(generate(SINGLE_ZHOU_TIME_HTML, 0), Vec::<Course>::new());
+
+    let repaired = SINGLE_ZHOU_TIME_HTML.replace("<br>周<br>", "<br>周二<br>");
+    assert_eq!(
+        generate_result(&repaired, 0),
+        Ok(vec![
+            jc("高等数学", "A101", "张老师", 1, 1, 1, 1, 16),
+            jc("离散数学", "B202", "陈老师", 2, 1, 1, 1, 20),
+        ])
+    );
+}
+
+#[test]
+fn single_zhou_time_failure_propagates_through_class_table_rewrite() {
+    // JwZfVariantHtml.kt:36-51 不捕获老正方解析异常。
+    for table_id in ["Table6", "table6"] {
+        let html = SINGLE_ZHOU_TIME_HTML.replace("Table1", table_id);
+        for ty in ["zf", "zf_cls"] {
+            let output = run_factory(ty, &html);
+            assert_eq!(output.courses.len(), 0, "{table_id}/{ty}");
+            assert_eq!(
+                output.exception.as_deref(),
+                Some("StringIndexOutOfBoundsException: begin 0, end 2, length 1"),
+                "{table_id}/{ty}"
+            );
+        }
+    }
+}
+
+#[test]
+fn single_zhou_time_does_not_fail_another_parser_candidate() {
+    let html = format!(
+        r#"{SINGLE_ZHOU_TIME_HTML}<table id="kbtable"><tr><td>第一节</td><td>
+        <div class="kbcontent">备选课程<br><font title="教师">王老师</font><br>
+        <font title="教室">C303</font><br><font title="周次(节次)">1-8(周)[1-2节]</font>
+        </div></td></tr></table>"#
+    );
+    let (best, attempts) = select_best_with(&html, Some("zf"), |ty, source| match ty {
+        "zf" | "qz" => run_factory(ty, source),
+        _ => ParserOutput::default(),
+    });
+    assert_eq!(best, vec![jc("备选课程", "C303", "王老师", 1, 1, 2, 1, 8)]);
+    let failed = attempts
+        .iter()
+        .find(|a| a.ty.as_deref() == Some("zf"))
+        .unwrap();
+    assert_eq!(failed.course_count, 0);
+    assert_eq!(
+        failed.exception.as_deref(),
+        Some("StringIndexOutOfBoundsException: begin 0, end 2, length 1")
+    );
+    let other = attempts
+        .iter()
+        .find(|a| a.ty.as_deref() == Some("qz"))
+        .unwrap();
+    assert_eq!(other.course_count, 1);
+    assert_eq!(other.exception, None);
 }
 
 // fix1 F6: 基线 JwOldZfParser.kt:114 属性分支 split.size==3 时读 split[4]

@@ -19,7 +19,7 @@
 //! 矩形的 paint callback 进场。render_capture 产生的纹理 delta 由
 //! capture_renderer 自行消化(pipeline.rs:494 契约, per-Renderer 纹理表)。
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use egui::epaint::{ClippedShape, PaintCallbackInfo};
 use egui_wgpu::{CallbackResources, CallbackTrait, ScreenDescriptor};
@@ -306,6 +306,102 @@ struct PreparedPass {
     bind: wgpu::BindGroup,
     viewport_px: [f32; 4],
     scissor_px: [u32; 4],
+    lens: bool,
+}
+
+/// LiquidGlassNavigationBar.kt:692-720：镜片独立投影，单位为逻辑点。
+/// offsetY=8*lift、blur=8、黑色 alpha=dark .35/light .18，沿用安卓截断。
+pub fn dock_lens_shadow(
+    input: &DockFrameInput,
+    frame: &DockFrame,
+) -> Option<egui::epaint::RectShape> {
+    let alpha = (if input.dark { 0.35 } else { 0.18 }) * input.lift.clamp(0.0, 1.0);
+    if input.lift <= LIFT_GATE || alpha <= 0.001 {
+        return None;
+    }
+    let origin = crate::render::nav::lens_carrier_origin_px(input, frame.layout, frame.lens_rect);
+    let rect = egui::Rect::from_min_size(
+        input.carrier_rect.min
+            + egui::vec2(
+                origin[0] / input.density,
+                origin[1] / input.density + 8.0 * input.lift,
+            ),
+        egui::vec2(frame.lens_rect.width(), frame.lens_rect.height()),
+    );
+    Some(
+        egui::epaint::RectShape::filled(
+            rect,
+            rect.height() / 2.0,
+            egui::Color32::from_black_alpha((alpha * 255.0) as u8),
+        )
+        .with_blur_width(8.0),
+    )
+}
+
+/// 抬升时把 egui 投影夹在底盘和镜片之间；两段共享一次 prepare 和字形捕获。
+/// 静置时保留原有单 callback 路径。
+pub fn paint_dock_frame(
+    painter: &egui::Painter,
+    input: DockFrameInput,
+    frame: DockFrame,
+    scene: Vec<ClippedShape>,
+    glyphs: Vec<ClippedShape>,
+) {
+    let carrier = input.carrier_rect;
+    let shadow = dock_lens_shadow(&input, &frame);
+    let executor = DockFrameExecutor::new(painter.ctx().clone(), input, frame, scene, glyphs);
+    if let Some(shadow) = shadow {
+        let executor = Arc::new(executor);
+        painter.add(egui_wgpu::Callback::new_paint_callback(
+            carrier,
+            DockPaintPart {
+                executor: executor.clone(),
+                lens: false,
+            },
+        ));
+        painter.add(shadow);
+        painter.add(egui_wgpu::Callback::new_paint_callback(
+            carrier,
+            DockPaintPart {
+                executor,
+                lens: true,
+            },
+        ));
+    } else {
+        painter.add(egui_wgpu::Callback::new_paint_callback(carrier, executor));
+    }
+}
+
+struct DockPaintPart {
+    executor: Arc<DockFrameExecutor>,
+    lens: bool,
+}
+
+impl CallbackTrait for DockPaintPart {
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        screen: &ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        resources: &mut CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        if self.lens {
+            Vec::new()
+        } else {
+            self.executor
+                .prepare(device, queue, screen, encoder, resources)
+        }
+    }
+
+    fn paint(
+        &self,
+        _info: PaintCallbackInfo,
+        pass: &mut wgpu::RenderPass<'static>,
+        resources: &CallbackResources,
+    ) {
+        self.executor.paint_passes(pass, resources, Some(self.lens));
+    }
 }
 
 /// ui 阶段场景快照(载体本地坐标; 层序保持)。必须在 Dock 自身元素
@@ -695,6 +791,10 @@ impl CallbackTrait for DockFrameExecutor {
                                 bind: bg,
                                 viewport_px,
                                 scissor_px,
+                                lens: matches!(
+                                    spec,
+                                    DockPaneSpec::Lens { .. } | DockPaneSpec::LensContent { .. }
+                                ),
                             });
                         }
                     }
@@ -710,6 +810,17 @@ impl CallbackTrait for DockFrameExecutor {
         _info: PaintCallbackInfo,
         render_pass: &mut wgpu::RenderPass<'static>,
         resources: &CallbackResources,
+    ) {
+        self.paint_passes(render_pass, resources, None);
+    }
+}
+
+impl DockFrameExecutor {
+    fn paint_passes(
+        &self,
+        render_pass: &mut wgpu::RenderPass<'static>,
+        resources: &CallbackResources,
+        lens: Option<bool>,
     ) {
         let state = resources
             .get::<GlassHostState>()
@@ -731,6 +842,9 @@ impl CallbackTrait for DockFrameExecutor {
         // 日志同序重放: platter 可见面(不受 lift 闸)→ lens → lensContent。
         // 每 pass 自带 viewport/scissor(prepare 已按载体/lens px 算好)。
         for pass in guard.iter() {
+            if lens.is_some_and(|lens| lens != pass.lens) {
+                continue;
+            }
             render_pass.set_viewport(
                 pass.viewport_px[0],
                 pass.viewport_px[1],

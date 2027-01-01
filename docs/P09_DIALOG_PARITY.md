@@ -1,6 +1,6 @@
 # P09 弹窗、选择器与课程编辑交付记录
 
-分支为 `feat/dialog-parity`，PR 基线为 `int/wave24-next`。开始点是包含公共材质入口的 `d0c63c63fd0679ab6db37985661a1e11c11dbb2c`。安卓参照固定为 `b356e2349f2faa35fb760a9d76a66e573ba207dc`，源码均通过指定的 GitHub contents API 读取。本文行号对应本分支实现提交 `8cfffc8f` 后的源码。
+分支为 `feat/dialog-parity`，PR 186 当前基线为 `feat/desktop-port`，本次已合入 fetch 得到的 `3121d311f15724d1eb17b7a420b3b9f10841fcda`。初始实现开始点仍为包含公共材质入口的 `d0c63c63fd0679ab6db37985661a1e11c11dbb2c`，与当前 PR 基线区分记录。安卓参照固定为 `b356e2349f2faa35fb760a9d76a66e573ba207dc`，源码均通过指定的 GitHub contents API 读取。逐编号表的源码行号保留 `8cfffc8f` 后的初始实现锚点；本轮合并和静态复核的位置见文末附录。
 
 本包完成了课程弹窗与时间选择器的生产接线，提供日期和作息弹窗的完整玻璃入口，补充了更新弹窗的宽度修正和带版本号的下载失败夹具。日期、作息、删表及关于页还存在调用方接线工作，详见后文，不能把独立截图入口视为全部生产路径已经接通。
 
@@ -10,7 +10,7 @@
 2. 玻璃弹窗的外壳、动作域、按压反馈和材质入口应共用，普通主题保留原分支。代码及事件回归已提交；编译、clippy、GPU 像素和普通主题金像均待线上验证。
 3. 新状态应有独立截图目标，弹层预热产生的全部纹理增量应保留，基线 PNG 应不变。新增 21 个状态、四主题共 84 个目标，目标总数契约由 289 调整到 373；截图和契约测试未执行。
 
-本机只进行源码读取、Git 检查、rustfmt 和 JSON 语法检查，没有执行编译、测试、clippy 或截图。下文的“已实现”只说明源码落点，不表示线上检查已经通过。
+本机只进行源码读取、Git 检查、rustfmt、JSON 语法检查和截图清单静态展开，没有执行编译、测试、clippy 或截图。下文的“已实现”只说明源码落点，不表示线上检查已经通过。
 
 ## 源码简称
 
@@ -30,7 +30,7 @@
 
 | 编号 | 安卓依据 | 桌面落点 | 回归名称 | 状态、仍有差异和未核实部分 |
 | --- | --- | --- | --- | --- |
-| G10-046 | E:543–577，玻璃动作放独立 confirm 槽，取消在前、删除在后 | `render/edit_paint.rs:277`；`render/dialog_shell.rs:133` | `g046_table_delete_and_course_save_error_use_scoped_glass_shell` | 渲染入口已支持玻璃。基线已有的取消、删除顺序和经典色块保留；`main.rs:5588` 尚需主题作用域，生产删表路径未全部接通。 |
+| G10-046 | E:543–577，玻璃动作放独立 confirm 槽，取消在前、删除在后 | `render/edit_paint.rs:277`；`render/dialog_shell.rs:133` | `g046_table_delete_and_course_save_error_use_scoped_glass_shell` | 渲染入口已支持玻璃。基线已有的取消、删除顺序和经典色块保留；`main.rs:5598` 尚需主题作用域，生产删表路径未全部接通。 |
 | G11-096 | C:71–78，玻璃动作样式作用域 | `render/dialog_shell.rs:225,303`；`render/dialog_actions.rs:68`；`route_seam/course_edit.rs:31` | `g096_action_scope_excludes_body_and_restores_parent_theme` | 已实现仅 footer 生效的作用域；正文按钮不进入该样式。真实外观待线上。 |
 | G11-097 | C:85–95，16 内缩、17/21、最小高 48、文字内距 12/8 | `render/dialog_actions.rs:143,169`；`render/dialog_shell.rs:666` | `g097_glass_actions_have_native_type_and_body_keeps_its_style` | 已实现；动作字体使用已有 Medium，普通主题原分支保留。像素未核实。 |
 | G11-099 | C:242–330，实测文案、双键等宽、放不下整组竖排 | `render/dialog_actions.rs:154,169` | `g099_equal_cells_use_widest_label_and_three_actions_stack`；`g099_painted_short_actions_are_equal_and_long_pair_wraps_together` | 已实现最宽文案测量、双键等宽、三键竖排、组内等高。长翻译实机截图待线上。 |
@@ -98,7 +98,7 @@ M-199 的其余七个回归名称位于 `crates/sleepy-app/tests/p09_course_dura
 
 | 位置 | 要接的入口或作用域 | 保留的行为 |
 | --- | --- | --- |
-| `main.rs:5588`，删表确认调用周围 | `with_dialog_theme(ctx, DialogTheme { style, dark, tier }, ...)`，继续调用 `show_delete_table_confirm` | 原 `DeleteTableAnswer` 分派和数据库处理 |
+| `main.rs:5598`，删表确认调用周围，已按本轮合并刷新行号 | `with_dialog_theme(ctx, DialogTheme { style, dark, tier }, ...)`，继续调用 `show_delete_table_confirm` | 原 `DeleteTableAnswer` 分派和数据库处理 |
 | `route_seam/mine_about.rs:45` | 对 `paint_update_dialog` 加同一主题作用域 | 原检查结果、浏览器出口和重试分派 |
 | `render/manage.rs:1790–1818`，开学日期字段弹窗 | 玻璃分支用 `show_glass_date_picker` 替代整个外层 Modal；不要在原 Modal 内再嵌完整入口 | 原字段临时状态和确认写回 |
 | `screens/mine/settings/holiday_edit_dialog.rs:568–605` | 玻璃分支用 `show_glass_date_picker` 替代外层 Window 或 Modal | 日期范围限制及取消不写回 |
@@ -159,7 +159,7 @@ M-199 的其余七个回归名称位于 `crates/sleepy-app/tests/p09_course_dura
 
 ## 验证与未完成工作
 
-已执行的最终静态检查如下：
+初始实现阶段已执行的静态检查如下，本轮合并检查另列在附录中：
 
 - `cargo fmt --all -- --check` 返回 0。
 - `git diff --check d0c63c63fd0679ab6db37985661a1e11c11dbb2c..HEAD` 和 `git diff --check` 均返回 0。
@@ -170,3 +170,34 @@ M-199 的其余七个回归名称位于 `crates/sleepy-app/tests/p09_course_dura
 没有本机编译、测试或 clippy 结果，没有生成截图，没有查看或宣称线上检查成功。
 
 尚未完成：上表列出的生产调用方接线、真实 SemiBold 字体、第六种语言的资源架构确认、全局保存校验的小数秒支持，以及 CI 编译、clippy、事件测试和 GPU 金像验收。普通主题视觉回归也需由线上截图确认。
+
+## PR 186 基线同步与静态复核附录
+
+2027 年 1 月 1 日先执行 `git fetch origin`，再以合并提交同步移植分支。第一轮合入 `21c64a6c3e55d292726dfc90ed8f3146126ede5b`，提交为 `f1709b6a6ecdc3f5369537b5554c059aaf10c5cf`；复核期间再次 fetch 得到 `3121d311f15724d1eb17b7a420b3b9f10841fcda`，第二轮合并提交为 `d61d1f2e7c32c86a7127697825a6ca7e21a4eb27`。后续增量核对固定使用这个移植分支提交，避免其它工作树刷新远端引用影响比较结果。未变基、未强推。
+
+唯一文本冲突在 `tests/golden/targets.rs:1428` 的 `picker_three_open` 预热分支：保留移植分支的固定时间输入，预热分别为 0.0 和 1.0 秒，正式帧为 2.0 秒；两帧预热的纹理创建和局部更新全部通过第 1456 行的 `merge_frame_textures` 合并。第 1342 行起的 P09 六帧预热、真实指针事件和嵌套时间子窗额外预热，以及第 1410 行起的关于页更新预热均保留。
+
+将合并前本分支、同步的移植分支和合并结果的 `scenes.json` 按 `golden_targets()` 路径规则分别静态展开，得到下表。静态展开只读取 Git 和 JSON，不执行 Rust 测试或渲染。
+
+| 集合 | 唯一目标数 | 与合并结果的关系 |
+| --- | --- | --- |
+| 合并前 `8e90e797` | 373 | 全部保留 |
+| 移植分支 `3121d311` | 289 | 全部保留 |
+| 两边并集及合并结果 | 373 | 缺失 0，额外 0，重复 0 |
+| P09 相对移植分支新增 | 84 | 21 个状态乘四种主题 |
+
+`tests/golden/scenes.json:287` 的两个 P09 组已包含完整清单，本轮无需改写。`crates/sleepy-app/tests/golden_targets_contract.rs:432` 保留 373 总数断言并补齐说明；第 477 行的 `p09_overlay_scenes_cover_material_motion_and_versioned_download_failure` 改为比较完整的 84 条路径，同时保留全局排序、唯一性和下载失败版本断言。该契约改动单独提交为 `48e4df4bd7ad08f7042ebc7a9c8b4a544fe2db3f`，未执行 Rust 测试。
+
+两次合并没有改写 `render/dialog_shell.rs`、`render/edit_paint.rs`、`render/update_dialog.rs` 的 P09 内容。复核了共享材质接口、相关路由和截图预热，其它自动合并文件逐文件比较与 incoming 一致；相对 `3121d311` 的最终范围仍为 17 个文件，其中 Rust 文件 15 个。没有相对该基线的 PNG 增量，也没有新增 lint 压制属性。
+
+合并三项静态检查的证据如下：
+
+- `main.rs` 首轮为 22144 + (22144 - 22144) = 22144 行，第二轮为 22144 + (22154 - 22144) = 22154 行，符合双方净增量。
+- `git diff --check` 及固定基线到 HEAD 的检查无空白错误，源码扫描无冲突标记。
+- 对 15 个 Rust 增量文件检查顶层定义、相同顶层 use 和测试模块位置，没有发现重复或测试模块后仍有正式顶层代码。源码扫描依赖 rustfmt 缩进，不代替 Rust 解析和类型检查。
+
+全部 PR 增量含测试已对照本机 registry 的 egui、epaint、emath、ecolor 和 egui-wgpu 0.38.0 源码静态复核。`egui/src/id.rs:91` 提供 `Id::unique`，第 101 行将 `Id::new` 标为弃用；当前增量文件没有 `Id::new` 调用。`egui/src/containers/scroll_area.rs:34` 的 `State.offset` 为私有字段，第 121 行提供 `clamped_offset()`；当前增量未读取该私有字段。`FontId::new` 和 `LayerId::new` 是不同的合法构造方法，没有机械替换。
+
+同时核对了层变换和模态层 API、`ClippedShape::new` 的两个参数、`SeatFrameExecutor::for_component` 的九个参数、新日期网格参数及唯一调用、已移除 helper 的残留引用、纹理增量所有权和新增 import/helper 使用情况。`Shape::transform` 只变换 callback 外框，`render/dialog_shell.rs:556,719` 的最终屏幕矩形与外框逆变换仍相容；范围滑杆在 `render/edit_paint.rs:2722` 使用同一材质接口。更新弹窗及三个回归位置仍为 `render/update_dialog.rs:179,375,397,421`。这些检查未发现需要改写生产 API 的问题，不表示编译或 `clippy --all-targets -- -D warnings` 已通过。
+
+本轮实际执行 `cargo fmt --all -- --check`、`git diff --check`、`git diff --check 3121d311f15724d1eb17b7a420b3b9f10841fcda..HEAD`、`python3 -B -m json.tool tests/golden/scenes.json`，并使用只读 Python 脚本展开目标集合、索引 0.38.0 方法定义、扫描新增源码及核对合并行数。未执行本机编译、clippy、Rust 测试或截图，线上检查结果未核实。

@@ -4,8 +4,8 @@
 //! 资源批: nav_item 24dp tab 图标(NavigationTabIcon, SleepyNavHost.kt:1034/1038,
 //! MainActivity.kt:238-241 Outlined)与 combined_rail_item 22dp 双图标
 //! (:1099/:1110)已接真源; 图标 tint 沿用各消费点原色决议。
-//! 部件级动效(NavIconParts.kt pageFlip/hop/gear/jelly 拆分件 + driver)依赖
-//! 在飞动画面, 本批只落静态 fallback 图标, motion 归动画批记档。
+//! 部件级动效按 NavIconParts.kt 和 NavIconMotion.kt 接入所有容器，
+//! 静置时保持原图标路径，玻璃镜片内外圈复用同一帧字形。
 //! 玻璃 Dock 光学 callback 由 glass_host 帧规划承载; TintOnly 纯 CPU
 //! 色块走 plan::DockFallbackPaint 常量, 不复制导航决策。
 
@@ -21,6 +21,9 @@ use crate::shell::tabs::{ordered_tabs, Tab};
 use crate::theme::mode::ThemeResolution;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{text_format, TypeToken};
+
+#[path = "nav_motion.rs"]
+pub mod motion;
 
 /// 官方/玻璃贴底栏首帧高(SleepyNavHost.kt:918-922 80dp + 系统导航栏 insets;
 /// 桌面无系统导航栏, insets=0)。
@@ -219,6 +222,7 @@ fn pill_dock_item(
     selected: bool,
     update_dot: bool,
     style: &NavStyle,
+    motion: &mut motion::IconFrame,
 ) -> bool {
     let response = ui.interact(seat, ui.scope_id().with(tab_label(tab)), Sense::click());
     let color = if selected {
@@ -235,7 +239,7 @@ fn pill_dock_item(
         );
     }
     let (icon_rect, label_pos) = pill_dock_item_geometry(seat);
-    crate::render::icons::paint_icon(ui.painter(), tab_icon(tab), icon_rect, color);
+    paint_nav_icon(ui, tab, icon_rect, color, &response, motion);
     let mut format = text_format(TypeToken::LabelSmall);
     format.color = color;
     ui.painter().text(
@@ -268,7 +272,32 @@ pub fn tab_icon(tab: Tab) -> &'static crate::render::icons::Icon {
     }
 }
 
-fn nav_item(ui: &mut Ui, tab: Tab, selected: bool, update_dot: bool, style: &NavStyle) -> bool {
+fn paint_nav_icon(
+    ui: &Ui,
+    tab: Tab,
+    rect: Rect,
+    color: Color32,
+    response: &egui::Response,
+    motion: &mut motion::IconFrame,
+) {
+    let phase = motion.observe(ui, tab, response.is_pointer_button_down_on());
+    if let Some(shape) =
+        motion::animated_icon_shape(tab, rect, color, phase, ui.ctx().pixels_per_point())
+    {
+        ui.painter().add(shape);
+    } else {
+        crate::render::icons::paint_icon(ui.painter(), tab_icon(tab), rect, color);
+    }
+}
+
+fn nav_item(
+    ui: &mut Ui,
+    tab: Tab,
+    selected: bool,
+    update_dot: bool,
+    style: &NavStyle,
+    motion: &mut motion::IconFrame,
+) -> bool {
     // 等价改写原式 available_width().min(96.0).max(56.0): 非 NaN 输入与 clamp(56.0, 96.0)
     // 逐值相同; NaN 输入时原式得 96.0 而 clamp 返回 NaN, 故单列 NaN 分支保持原结果。
     let available = ui.available_width();
@@ -298,7 +327,7 @@ fn nav_item(ui: &mut Ui, tab: Tab, selected: bool, update_dot: bool, style: &Nav
         Pos2::new(rect.center().x, rect.center().y - 8.0),
         Vec2::new(24.0, 24.0),
     );
-    crate::render::icons::paint_icon(ui.painter(), tab_icon(tab), icon_rect, color);
+    paint_nav_icon(ui, tab, icon_rect, color, &response, motion);
     let mut format = text_format(TypeToken::LabelMedium);
     format.color = color;
     ui.painter().text(
@@ -330,6 +359,7 @@ pub fn show_bottom_nav(
     update_notice_visible: bool,
     style: &NavStyle,
 ) -> Option<Tab> {
+    let mut motion = motion::IconFrame::begin(ui, selected, form);
     let surface = style.scheme.surface_container;
     match form {
         NavForm::GlassDock | NavForm::GlassAttachedNavigationBar => {
@@ -341,7 +371,7 @@ pub fn show_bottom_nav(
                 // 绘制前录, 故贴在 match 分支里、nav_item 循环之前)。
                 if form == NavForm::GlassAttachedNavigationBar {
                     let density = ui.ctx().pixels_per_point();
-                    let dark = ui.ctx().global_style().visuals.dark_mode;
+                    let dark = ui.visuals().dark_mode;
                     let tier = style.tier.expect("glass_pipeline_available gate");
                     let backing = glass_attached_nav_backing(rect, dark, density, tier);
                     let scene = crate::glass_host::dock_frame::scene_capture_shapes(
@@ -398,6 +428,7 @@ pub fn show_bottom_nav(
             today_first,
             update_notice_visible,
             style,
+            &mut motion,
         );
     } else if form == NavForm::PillNavigationBar {
         let capsule = pill_dock_capsule(rect, tabs.len());
@@ -410,6 +441,7 @@ pub fn show_bottom_nav(
                 selected == tab,
                 update_notice_visible && tab == Tab::Mine,
                 style,
+                &mut motion,
             ) {
                 clicked = Some(tab);
             }
@@ -432,6 +464,7 @@ pub fn show_bottom_nav(
                                 selected == tab,
                                 update_notice_visible && tab == Tab::Mine,
                                 style,
+                                &mut motion,
                             ) {
                                 clicked = Some(tab);
                             }
@@ -441,6 +474,7 @@ pub fn show_bottom_nav(
             });
         });
     }
+    motion.finish(ui);
     clicked
 }
 
@@ -454,9 +488,7 @@ pub fn glass_dock_carrier_rect(bar_rect: Rect) -> Rect {
     )
 }
 
-/// 玻璃 Dock 装配 + 执行器接线 + DestinationsRow 静态消费。
-/// 动力学快照: position=选中序, lift/jelly/glow 静置(:GlassDockMotion
-/// SpringState rest; 起落/果冻弹簧归动画批, 本批消费静态装配面)。
+/// 玻璃 Dock 装配；按压抬升与镜片位置由容器共享状态逐帧推进。
 fn show_glass_dock(
     ui: &mut Ui,
     bar_rect: Rect,
@@ -464,24 +496,11 @@ fn show_glass_dock(
     today_first: bool,
     update_notice_visible: bool,
     style: &NavStyle,
+    motion: &mut motion::IconFrame,
 ) -> Option<Tab> {
     let tabs = ordered_tabs(today_first);
     let carrier = glass_dock_carrier_rect(bar_rect);
     let position = tabs.iter().position(|t| *t == selected).unwrap_or(0) as f32;
-    let input = DockFrameInput {
-        carrier_rect: carrier,
-        density: ui.ctx().pixels_per_point(),
-        count: tabs.len() as i32,
-        position,
-        lift: 0.0,
-        jelly: 0.0,
-        stretch_y: None,
-        glow: LiquidGlassGlow::NONE,
-        scheme: style.scheme,
-        dark: ui.ctx().global_style().visuals.dark_mode,
-        tier: style.tier.expect("glass_pipeline_available gate"),
-    };
-    let frame = assemble_dock_frame(&input);
     // 场景快照必须在 Dock 自身元素绘制前录(end_pass 清 graphics, prepare
     // 读不到本帧); 层序 = 当前层已绘内容(内容区 + 宿主背景)。
     let scene = crate::glass_host::dock_frame::scene_capture_shapes(
@@ -490,13 +509,11 @@ fn show_glass_dock(
         carrier.min,
     );
     // 沉底底盘(:594-616): lift<1 时选中指示由沉底色块承担。
-    if let Some(rest) = resting_platter_paint(&input) {
-        ui.painter().rect_filled(rest.rect, rest.radius, rest.color);
-    }
+    let resting_slot = ui.painter().add(egui::Shape::Noop);
     // DestinationsRow(:968-1060): padding(horizontal=layout.inset) + weight(1f)。
     let (_, layout) = dock_content_geometry(
-        carrier.width() * input.density,
-        input.density,
+        carrier.width() * ui.ctx().pixels_per_point(),
+        ui.ctx().pixels_per_point(),
         tabs.len() as i32,
     );
     let row = Rect::from_min_max(
@@ -510,59 +527,104 @@ fn show_glass_dock(
         ),
     );
     let mut clicked = None;
+    let mut pressed = None;
+    let mut icons = Vec::with_capacity(tabs.len());
     let mut glyph_shapes: Vec<crate::glass_host::dock_frame::DockGlyph> = Vec::new();
     ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let n = tabs.len() as f32;
-            for tab in tabs {
+            for (index, tab) in tabs.into_iter().enumerate() {
                 let w = row.width() / n;
                 ui.allocate_ui_with_layout(
                     Vec2::new(w, row.height()),
                     egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                     |ui| {
-                        let hit = glass_dock_item(
+                        let item = glass_dock_item(
                             ui,
                             tab,
                             update_notice_visible && tab == Tab::Mine,
                             style,
                             &mut glyph_shapes,
                         );
-                        if hit {
+                        if item.response.clicked() {
                             clicked = Some(tab);
                         }
+                        if item.response.is_pointer_button_down_on() {
+                            pressed = Some(index as f32);
+                        }
+                        icons.push((index, tab, item));
                     },
                 );
             }
         });
     });
+    let selected_position = clicked
+        .and_then(|tab| tabs.iter().position(|item| *item == tab))
+        .map_or(position, |index| index as f32);
+    let lens = motion::lens_frame(ui, selected_position, pressed);
+    for (index, tab, item) in icons {
+        // LiquidGlassNavigationBar.kt:205-211：按住期间仅镜片覆盖项缓转。
+        let held = pressed.is_some() && (lens.position() - index as f32).abs() < 0.5;
+        let phase = motion.observe(ui, tab, held);
+        if let Some(shape) = motion::animated_icon_shape(
+            tab,
+            item.icon_rect,
+            style.scheme.on_surface_variant,
+            phase,
+            ui.ctx().pixels_per_point(),
+        ) {
+            item.painter.set(item.icon_slot, shape.clone());
+            glyph_shapes[item.glyph_index].shape = shape;
+        }
+    }
+    let input = DockFrameInput {
+        carrier_rect: carrier,
+        density: ui.ctx().pixels_per_point(),
+        count: tabs.len() as i32,
+        position: lens.position(),
+        lift: lens.lift(),
+        jelly: 0.0,
+        stretch_y: None,
+        glow: LiquidGlassGlow::NONE,
+        scheme: style.scheme,
+        // 主界面通过 Ui::set_style 注入主题，Context 的全局主题可能不同。
+        dark: ui.visuals().dark_mode,
+        tier: style.tier.expect("glass_pipeline_available gate"),
+    };
+    let frame = assemble_dock_frame(&input);
+    if let Some(rest) = resting_platter_paint(&input) {
+        ui.painter().set(
+            resting_slot,
+            egui::epaint::RectShape::filled(rest.rect, rest.radius, rest.color),
+        );
+    }
     let glyphs = crate::glass_host::dock_frame::glyph_capture_shapes(&glyph_shapes, carrier.min);
-    let executor = crate::glass_host::dock_frame::DockFrameExecutor::new(
-        ui.ctx().clone(),
-        input,
-        frame,
-        scene,
-        glyphs,
-    );
+    crate::glass_host::dock_frame::paint_dock_frame(ui.painter(), input, frame, scene, glyphs);
     // egui-wgpu 0.38 只有 new_paint_callback 一个入口(lib.rs:33), 执行器
     // 搭载体矩形 paint callback 进场(prepare 做捕获/合成/platter pass,
     // paint 画 lens/lensContent — 排在字形之后, 层3/4 覆盖层2 同基线)。
-    ui.painter().add(egui::epaint::Shape::Callback(
-        egui_wgpu::Callback::new_paint_callback(carrier, executor),
-    ));
     clicked
 }
 
 /// DestinationsRow 单项(:989-1058): 24dp 图标 + LABEL_GAP 2 + LABEL_SIZE 10sp
 /// Medium 标签; tint=ordinaryTint(未选 onSurfaceVariant, 选中亦同 — 镜片
 /// 内容承担选中着色); badge 7dp TopEnd primary。绘制同时录字形捕获。
+struct GlassDockItem {
+    response: egui::Response,
+    painter: egui::Painter,
+    icon_rect: Rect,
+    icon_slot: egui::layers::ShapeIdx,
+    glyph_index: usize,
+}
+
 fn glass_dock_item(
     ui: &mut Ui,
     tab: Tab,
     update_dot: bool,
     style: &NavStyle,
     glyphs: &mut Vec<crate::glass_host::dock_frame::DockGlyph>,
-) -> bool {
+) -> GlassDockItem {
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
     let tint = style.scheme.on_surface_variant;
     let font = egui::FontId::proportional(dock::LABEL_SIZE);
@@ -577,7 +639,8 @@ fn glass_dock_item(
         Vec2::new(24.0, 24.0),
     );
     let icon_shape = crate::render::icons::icon_shape(tab_icon(tab), icon_rect, tint);
-    ui.painter().add(icon_shape.clone());
+    let icon_slot = ui.painter().add(icon_shape.clone());
+    let glyph_index = glyphs.len();
     glyphs.push(crate::glass_host::dock_frame::DockGlyph {
         shape: icon_shape,
         clip_rect: rect,
@@ -601,7 +664,13 @@ fn glass_dock_item(
             clip_rect: rect,
         });
     }
-    response.clicked()
+    GlassDockItem {
+        response,
+        painter: ui.painter().clone(),
+        icon_rect,
+        icon_slot,
+        glyph_index,
+    }
 }
 
 /// P2-6: 合成跑道胶囊(CombinedRailItem, SleepyNavHost.kt:1055-1121)。
@@ -616,6 +685,7 @@ fn combined_rail_item(
     selected: bool,
     update_dot: bool,
     style: &NavStyle,
+    motion: &mut motion::IconFrame,
 ) -> bool {
     // 外形 72×72.5 = 8+56+8 / 4+64.5+4; 胶囊高 4+28+0.5+28+4=64.5。
     let (outer, response) = ui.allocate_exact_size(Vec2::new(72.0, 72.5), Sense::click());
@@ -639,13 +709,21 @@ fn combined_rail_item(
         Pos2::new(capsule.center().x, capsule.bottom() - 4.0 - 14.0),
         Vec2::new(28.0, 28.0),
     );
-    for (center, icon) in [
-        (top_box_center, tab_icon(Tab::Schedule)),
-        (bottom_box.center(), tab_icon(tab)),
-    ] {
-        let slot = Rect::from_center_size(center, Vec2::new(22.0, 22.0));
-        crate::render::icons::paint_icon(painter, icon, slot, icon_color);
-    }
+    // SleepyNavHost.kt:1099 上半课表图标不接 driver，下半才用 tabDriver。
+    crate::render::icons::paint_icon(
+        painter,
+        tab_icon(Tab::Schedule),
+        Rect::from_center_size(top_box_center, Vec2::splat(22.0)),
+        icon_color,
+    );
+    paint_nav_icon(
+        ui,
+        tab,
+        Rect::from_center_size(bottom_box.center(), Vec2::splat(22.0)),
+        icon_color,
+        &response,
+        motion,
+    );
     let mid_y = capsule.center().y;
     painter.line_segment(
         [
@@ -680,6 +758,7 @@ pub fn show_rail(
     update_notice_visible: bool,
     style: &NavStyle,
 ) -> Option<Tab> {
+    let mut motion = motion::IconFrame::begin(ui, current, NavForm::Rail);
     ui.painter().rect_filled(rect, 0.0, style.scheme.surface);
     let mut clicked = None;
     let items = rail_items(current);
@@ -695,6 +774,7 @@ pub fn show_rail(
                         selected,
                         item.show_update_dot(update_notice_visible),
                         style,
+                        &mut motion,
                     ),
                     RailItem::Plain { selected, .. } => nav_item(
                         ui,
@@ -702,6 +782,7 @@ pub fn show_rail(
                         selected,
                         item.show_update_dot(update_notice_visible),
                         style,
+                        &mut motion,
                     ),
                 };
                 if hit {
@@ -711,6 +792,7 @@ pub fn show_rail(
             }
         });
     });
+    motion.finish(ui);
     clicked
 }
 
