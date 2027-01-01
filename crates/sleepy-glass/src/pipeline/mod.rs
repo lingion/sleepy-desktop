@@ -8,6 +8,7 @@ pub mod blur;
 pub mod decide;
 pub mod frame;
 pub mod luma;
+pub mod neutral;
 pub mod scenes;
 pub mod uniforms;
 pub mod wire;

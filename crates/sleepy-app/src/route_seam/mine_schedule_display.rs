@@ -18,4 +18,27 @@ pub(crate) fn paint(
     for row in grid_rows(false) {
         app.paint_display_row(ui, scheme, settings_style, &row);
     }
+    // ScheduleDisplayScreen.kt:220: after grid display, before conflict/holiday settings.
+    let open_header = egui::Frame::new()
+        .fill(scheme.surface_container)
+        .corner_radius(sleepy_app::render::expandable_card::card_corner_dp(
+            sleepy_app::render::expandable_card::CardStyle::resolve(settings_style),
+        ) as u8)
+        .show(ui, |ui| {
+            sleepy_app::render::settings::show_settings_row(
+                ui,
+                scheme,
+                settings_style,
+                "appearance_period_header",
+                None,
+                true,
+                false,
+                false,
+                false,
+            )
+        })
+        .inner;
+    if open_header {
+        super::header_settings::open(app);
+    }
 }

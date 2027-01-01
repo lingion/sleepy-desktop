@@ -22,6 +22,7 @@
 //!   上游单点: 色相公式/规划/锚点全部消费 theme::course_color (已有移植);
 //!   常量消费 core-2 prefs::keys; 主题键前缀消费 theme::palette。
 
+use crate::render::strings::resolve_string;
 use crate::theme::course_color::{plan_hues_for_groups, stable_hue};
 use crate::theme::palette::{CUSTOM_KEY_PREFIX, KEY_DEFAULT};
 use sleepy_core::prefs::keys::{
@@ -61,11 +62,11 @@ pub fn appearance_sections() -> Vec<AppearanceSection> {
 }
 
 /// 深浅三段 (:183-187)。
-pub fn theme_mode_options() -> [(&'static str, &'static str); 3] {
+pub fn theme_mode_options() -> [(&'static str, String); 3] {
     [
-        ("system", "深浅色跟随系统"),
-        ("light", "浅色"),
-        ("dark", "深色"),
+        ("system", resolve_string("theme_mode_system")),
+        ("light", resolve_string("theme_mode_light")),
+        ("dark", resolve_string("theme_mode_dark")),
     ]
 }
 
@@ -165,6 +166,7 @@ pub const DOCK_THEME_LIQUID_GLASS: &str = "liquid_glass";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DockThemeOption {
     pub key: &'static str,
+    /// 资源键，绘制时解析，保留的模型不会缓存旧语言。
     pub label: &'static str,
     /// 实验标签仅 liquid_glass。
     pub badge: Option<&'static str>,
@@ -174,13 +176,13 @@ pub fn dock_theme_options() -> [DockThemeOption; 2] {
     [
         DockThemeOption {
             key: DOCK_THEME_CLASSIC,
-            label: "Material Design",
+            label: "dock_theme_classic",
             badge: None,
         },
         DockThemeOption {
             key: DOCK_THEME_LIQUID_GLASS,
-            label: "液态玻璃",
-            badge: Some("实验"),
+            label: "dock_theme_liquid_glass",
+            badge: Some("dock_theme_experimental"),
         },
     ]
 }
@@ -223,10 +225,10 @@ pub fn dock_theme_row(key: &str) -> Option<DockThemeOption> {
 /// 课程配色档位 (:656-668)。
 pub fn course_color_options() -> [(Option<i32>, &'static str); 4] {
     [
-        (None, "统一底色"),
-        (Some(0), "不跟随主题"),
-        (Some(1), "跟随主题"),
-        (Some(2), "自定义"),
+        (None, "course_color_uniform"),
+        (Some(0), "course_color_classic"),
+        (Some(1), "course_color_follow_theme"),
+        (Some(2), "course_color_custom_seed"),
     ]
 }
 

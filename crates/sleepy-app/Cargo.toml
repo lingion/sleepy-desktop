@@ -15,6 +15,9 @@ egui = "0.38.0"
 # feat/about-actions: 关于页外链/更新页用系统默认程序打开 URL
 # (ctx.open_url 因 eframe 关默认特性、egui-winit links 特性未开只打警告行, 不可用)。
 open = "5"
+# 系统剪贴板须返回写入结果；egui 的命令接口不提供失败回执。
+# 仅启用文本后端，保留 X11 与 Wayland 的支持。
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 egui-wgpu = "0.38.0"
 wgpu = "30"
 serde.workspace = true
@@ -54,6 +57,10 @@ rfd.workspace = true
 # 版本对位 Cargo.lock 已锁 0.2.191。
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
+
+# Reuse notify-rust's existing Windows backend for nonblocking activation callbacks.
+[target.'cfg(windows)'.dependencies]
+winrt-notification = { package = "tauri-winrt-notification", version = "=0.8.1" }
 
 # desktop-2: GTK 共存冒烟(wry 0.58 build_gtk 实物核验用 gtk 0.19, 不 re-export)。
 # fix/jw-login-linux: 登录网页 wry webkitgtk 后端在 Linux 正式启动路径上

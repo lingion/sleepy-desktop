@@ -88,6 +88,53 @@ pub fn resolve_string(key: &str) -> String {
     resolve_string_locale(key, &locale)
 }
 
+/// 当前界面语言的安卓位置参数模板。参数按安卓索引传入，不依赖各语言的出现顺序。
+pub fn format_string(key: &str, args: &[&str]) -> String {
+    format_string_locale(key, &current_ui_locale(), args)
+}
+
+/// 单遍扫描替换模板里的 `%N$s`/`%N$d` 位置占位符(安卓 `context.getString(res, *args)`
+/// 的桌面落点)。只扫描 `resolve_string_locale(key, locale)` 取回的模板原文一遍、
+/// 按占位符在模板中出现的顺序原样插入参数, 不对已经插入的参数内容再次扫描——
+/// 课程名、教室名本身可能含 "%1$s" 这样的字样, 连续 `replace` 会把它当占位符
+/// 二次替换, 这里改成单遍线性扫描规避(与 `screens::edit::validation::fmt` 同类
+/// 用途, 但那个是连续 `replace`, 不满足这里"参数内容可能含占位符字样"的要求,
+/// 故不复用)。
+pub fn format_string_locale(key: &str, locale: &str, args: &[&str]) -> String {
+    let template = resolve_string_locale(key, locale);
+    let bytes = template.as_bytes();
+    let mut out = String::with_capacity(template.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            let has_index = j > i + 1;
+            if has_index
+                && j < bytes.len()
+                && bytes[j] == b'$'
+                && j + 1 < bytes.len()
+                && (bytes[j + 1] == b's' || bytes[j + 1] == b'd')
+            {
+                if let Ok(n) = template[i + 1..j].parse::<usize>() {
+                    if n >= 1 && n <= args.len() {
+                        out.push_str(args[n - 1]);
+                        i = j + 2;
+                        continue;
+                    }
+                }
+            }
+        }
+        // 普通字符按 UTF-8 字符边界前进(模板含中文), 不能按字节切。
+        let ch_len = template[i..].chars().next().map_or(1, char::len_utf8);
+        out.push_str(&template[i..i + ch_len]);
+        i += ch_len;
+    }
+    out
+}
+
 /// 五张语言表由 tools/gen_strings.py 从安卓基线 res 全量生成, 见 strings_locales.rs。
 /// 解析顺序: 别名层 canonical → 对应 locale 表 → 表缺席回落中文单点(禁裸键上屏)。
 /// 未知键在任意 locale 原样返回(数据面课程名/表名不误伤)。
@@ -183,6 +230,22 @@ fn is_traditional_chinese(locale: &str) -> bool {
 #[cfg(test)]
 mod ui_locale_tests {
     use super::*;
+
+    #[test]
+    fn positional_formatting_keeps_android_order_and_never_reformats_arguments() {
+        assert_eq!(
+            format_string_locale("%2$s / %1$d / %2$s", "en", &["7", "%1$d"]),
+            "%1$d / 7 / %1$d"
+        );
+        assert_eq!(
+            format_string_locale("course_week_range", "en", &["%2$d", "1", "16"]),
+            "%2$d (Week 1-16)"
+        );
+        assert_eq!(
+            format_string_locale("course_week_range", "zh-CN", &["1-2节", "1", "16"]),
+            "1-2节 (1-16周)"
+        );
+    }
 
     #[test]
     fn default_locale_is_zh_cn() {

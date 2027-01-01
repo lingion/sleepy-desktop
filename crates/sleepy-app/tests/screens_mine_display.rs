@@ -60,7 +60,10 @@ fn conflict_style_switches_the_fourth_slider_and_order() {
         let sliders = display_content_sliders(DisplaySection::Conflict, style);
         assert_eq!(sliders.len(), 1);
         assert_eq!(sliders[0].key, key);
-        assert_eq!(sliders[0].label, label);
+        assert_eq!(
+            sleepy_app::render::strings::resolve_string(sliders[0].label),
+            label
+        );
     }
     // 未知样式 indexOfFirst=-1 → coerceAtLeast(0) → stack (缺陷保留)。
     assert_eq!(selected_conflict_index("unknown"), 0);
@@ -91,10 +94,16 @@ fn slider_ranges_epsilions_and_labels_match_baseline() {
     let grid = &sliders[0];
     assert_eq!((grid.range_start, grid.range_end), (0.7, 1.3));
     assert_eq!(grid.epsilon, 0.025);
-    assert_eq!(grid.label, "网格视图缩放");
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(grid.label),
+        "网格视图缩放"
+    );
     let corner = &sliders[2];
     assert_eq!((corner.range_start, corner.range_end), (0.0, 2.0));
-    assert_eq!(corner.label, "卡片圆角");
+    assert_eq!(
+        sleepy_app::render::strings::resolve_string(corner.label),
+        "卡片圆角"
+    );
     let inset = &sliders[3];
     assert_eq!((inset.range_start, inset.range_end), (4.0, 20.0));
     assert_eq!(inset.epsilon, 0.5);

@@ -669,7 +669,12 @@ pub fn golden_targets() -> Vec<GoldenTarget> {
                     }
                 }
             }
-            "schedule_header_variant" => {
+            "schedule_header_variant" | "schedule_float_variant" => {
+                let family = if g["kind"] == "schedule_float_variant" {
+                    "float_card"
+                } else {
+                    "schedule_header"
+                };
                 for layout in g["layouts"].as_array().expect("layouts") {
                     let lname = layout.as_str().expect("layout id");
                     let (width, height) = layout_size(&doc, lname);
@@ -678,7 +683,7 @@ pub fn golden_targets() -> Vec<GoldenTarget> {
                         for theme in &themes {
                             out.push(GoldenTarget {
                                 id: leak_id(format!(
-                                    "shell/schedule_header/{variant}/{lname}/{}.png",
+                                    "shell/{family}/{variant}/{lname}/{}.png",
                                     theme.slug()
                                 )),
                                 family: GoldenFamily::Shell,
@@ -1223,7 +1228,7 @@ pub struct ComposedFrame {
 }
 
 /// 帧组装 (纯 CPU): 固定种子数据 → lib 绘制面 → egui tessellate。
-/// DPI 钉 1.0; screen_rect = 目标逻辑尺寸; 无指针输入 (静态首帧)。
+/// DPI 钉 1.0; screen_rect = 目标逻辑尺寸; 无指针输入，弹层先完成测量与淡入。
 pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     let (scheme, dark, ui_style) = theme_faces(target.theme);
     let ctx = egui::Context::default();
@@ -1335,13 +1340,16 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | Some(ComponentFamily::JwSgAlertDialog)
             | Some(ComponentFamily::JwSgPromptDialog)
             | Some(ComponentFamily::JwSgSelectionDialog)
+            | Some(ComponentFamily::AboutUpdateDialogAvailable)
+            | Some(ComponentFamily::AboutUpdateDialogFailed)
     ) || matches!(
         target.period_route,
         Some(PeriodPageRoute::SavePreview)
             | Some(PeriodPageRoute::DeleteConfirm)
             | Some(PeriodPageRoute::NameDialog)
             | Some(PeriodPageRoute::ShareSheet)
-    ) {
+    ) || target.header_variant == "float_lifted"
+    {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
         final_input.time = Some(1.0);
@@ -1352,13 +1360,18 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
     } else if target.family == GoldenFamily::ConflictSchedule
         && target.header_variant == "picker_three_open"
     {
-        // 选课弹窗先让 Area 记量出稳定尺寸, 再出正式帧(不能拍到量尺寸帧,
-        // 与上面教务提示条/弹窗同一闸, 多一帧让文字测量/行高收敛)。
-        // 纯内存录制: 字形纹理增量无需应用到任何 GPU 纹理, 首帧显式清空
-        // 防 Drop 哨兵(TexturesDelta 带 Drop 断言, 不可静默丢弃)。
-        let mut warm = ctx.run_ui(make_input(), paint).textures_delta;
-        warm.clear();
-        warmup_textures_delta = Some(ctx.run_ui(make_input(), paint).textures_delta);
+        // Area 先测量尺寸，再让列表布局与淡入收敛。首帧创建的字体图集
+        // 包含纯色几何也要用的白色像素，必须与后续增量一起交给新渲染器。
+        let mut warmup_input = make_input();
+        warmup_input.time = Some(0.0);
+        let warm = ctx.run_ui(warmup_input, paint).textures_delta;
+        let mut settled_input = make_input();
+        settled_input.time = Some(1.0);
+        warmup_textures_delta = Some(merge_frame_textures(
+            warm,
+            ctx.run_ui(settled_input, paint).textures_delta,
+        ));
+        final_input.time = Some(2.0);
     }
     let output = ctx.run_ui(final_input, paint);
     let primitives = ctx.tessellate(output.shapes, 1.0);
@@ -2036,7 +2049,7 @@ fn paint_settings_page_frame(
                     scheme,
                     style,
                     |ui, key| {
-                        ui.label(key);
+                        ui.label(sleepy_app::render::strings::resolve_string(key));
                     },
                 );
             }
@@ -2366,6 +2379,7 @@ fn paint_period_page_frame(
                             ui,
                             scheme,
                             ui_style,
+                            ui_style == UiStyle::LiquidGlass,
                             &pending,
                             &mut pending_path,
                             &status,
@@ -2703,7 +2717,9 @@ fn paint_schedule_pane(
             session: ScheduleOverrideSession::default(),
             default_top: std::collections::HashMap::new(),
         };
-        show_schedule_page_dated(
+        let float_capture = (header_variant == "float_lifted")
+            .then(|| sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui));
+        let grid = show_schedule_page_dated(
             ui,
             scheme,
             &courses,
@@ -2717,6 +2733,50 @@ fn paint_schedule_pane(
             Some(&conflict_cfg),
             |c| colors.get(&c.id).copied().unwrap_or(neutral),
         );
+        if let (Some(capture), Some(snapshot)) = (float_capture, grid) {
+            let Some((course, rect)) = snapshot.cards.first() else {
+                return;
+            };
+            use sleepy_app::screens::schedule::float_drag::{CourseFloatState, FloatLift};
+            let mut state = CourseFloatState::default();
+            state.lift(
+                course.clone(),
+                FloatLift {
+                    day: course.day,
+                    week,
+                    start_node: course.start_node,
+                    end_node: course.start_node + course.step.max(1) - 1,
+                    x: rect.min.x,
+                    y: rect.min.y,
+                    width: rect.width(),
+                    height: rect.height(),
+                    is_grey: false,
+                },
+            );
+            let mut effect = sleepy_app::glass_host::neutral_blur::FloatGridEffects::default();
+            effect.set_gpu_limit(Some(8192));
+            effect.frame(&state, Some(golden_table().id), week, 0.0);
+            let frame = effect.frame(&state, Some(golden_table().id), week, 1.0);
+            capture.paint(ui, frame, scheme);
+            let mut paint_state = state.clone();
+            paint_state.x += snapshot.origin.x;
+            paint_state.y += snapshot.origin.y;
+            sleepy_app::render::float_host::paint_float_card(
+                ui,
+                &paint_state,
+                &env,
+                scheme,
+                &style,
+                dark,
+                |c| colors.get(&c.id).copied().unwrap_or(neutral),
+            );
+            let _ = sleepy_app::render::float_host::show_float_actions(
+                ui,
+                &mut state,
+                snapshot.origin,
+                false,
+            );
+        }
     });
 }
 
@@ -3146,7 +3206,8 @@ pub fn capture_target_to_png(
     if matches!(
         target.theme,
         ThemeVariant::GlassLight | ThemeVariant::GlassDark
-    ) {
+    ) || target.header_variant == "float_lifted"
+    {
         renderer
             .callback_resources
             .insert(GlassHostState::new(&device));

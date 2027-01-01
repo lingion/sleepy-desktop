@@ -41,7 +41,7 @@ use crate::render::grid_card_paint::{
 };
 use crate::render::units::rounded_dp;
 use crate::render::wide_shell::{paint_wide_shell, WideCardPaint, WideShellEnv};
-use crate::screens::today::model::{localized_day, DAY_NAMES};
+use crate::screens::today::model::current_day_name;
 use crate::theme::course_color::text_color_on_color;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{font_size, text_format, TypeToken};
@@ -107,11 +107,11 @@ pub fn footer_label(result: &WindowResult) -> Option<String> {
 /// 两天列标题(WidgetBitmapRenderers.kt:1378-1382): 今天「今天」, 明天「明天」, 其余取星期名。
 pub fn two_day_column_title(date: NaiveDate, day_of_week: i32, today: NaiveDate) -> String {
     if date == today {
-        "今天".to_string()
+        crate::render::strings::resolve_string("today_today")
     } else if today.succ_opt() == Some(date) {
-        "明天".to_string()
+        crate::render::strings::resolve_string("tomorrow")
     } else {
-        localized_day(day_of_week, &DAY_NAMES)
+        current_day_name(day_of_week)
     }
 }
 
@@ -741,7 +741,7 @@ pub fn show_today_widget(
     measure: &dyn Fn(&str) -> f32,
     color_of: &dyn Fn(&Course) -> u32,
 ) -> Option<TodayPaintAction> {
-    let day_name = localized_day(data.date.weekday().number_from_monday() as i32, &DAY_NAMES);
+    let day_name = current_day_name(data.date.weekday().number_from_monday() as i32);
     let parts = today_header_parts(
         data,
         &day_name,
@@ -1791,7 +1791,7 @@ fn paint_week_grid_compact(
         let cx = col_x + day_w / 2.0;
         paint_widget_baseline_text(
             painter,
-            &localized_day(day.day_of_week, &DAY_NAMES),
+            &current_day_name(day.day_of_week),
             cx,
             head_y + head_h * 0.4,
             head_size,
@@ -2039,7 +2039,7 @@ pub fn show_week_grid_wide_widget(
         data,
         env,
         &paints,
-        |date: NaiveDate| localized_day(date.weekday().number_from_monday() as i32, &DAY_NAMES),
+        |date: NaiveDate| current_day_name(date.weekday().number_from_monday() as i32),
         |minute: Option<i32>| {
             minute
                 .map(|m| format!("{:02}:{:02}", m / 60, m % 60))

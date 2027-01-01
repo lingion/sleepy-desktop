@@ -13,16 +13,17 @@ use super::reminder::{
     AlarmExtras, CHANNEL_BEFORE_CLASS, CHANNEL_DAILY, CHANNEL_FLUID, NOTIFY_BEFORE_CLASS_BASE,
     NOTIFY_DAILY, NOTIFY_TOMORROW_DAILY,
 };
+use crate::render::strings::{current_ui_locale, format_string_locale, resolve_string_locale};
 use chrono::{NaiveDate, NaiveDateTime};
 use sleepy_core::model::TimeTable;
 use sleepy_core::prefs::store::{AppPrefs, PrefsStore};
 
 /// 未知教室兜底 (strings.xml:910 notif_room_unknown)。
-pub const UNKNOWN_ROOM: &str = "未知教室";
+pub const UNKNOWN_ROOM: &str = "notif_room_unknown";
 /// 时间待定兜底 (strings.xml:1225 agenda_time_unknown)。
-pub const UNKNOWN_TIME: &str = "时间待定";
+pub const UNKNOWN_TIME: &str = "agenda_time_unknown";
 /// 未命名课表兜底 (strings.xml:1229 agenda_table_unknown)。
-pub const UNKNOWN_TABLE: &str = "未命名课表";
+pub const UNKNOWN_TABLE: &str = "agenda_table_unknown";
 
 /// 桌面通知模型 (平台壳转 notify-rust)。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +34,8 @@ pub struct DesktopNotification {
     pub body: String,
     pub expanded: String,
     pub ongoing: bool,
+    /// Daily agenda's absolute date; before-class notifications have no agenda action.
+    pub agenda_date: Option<NaiveDate>,
 }
 
 /// 通知落地接缝。Err 携带可诊断消息; 测试 Fake, 真实平台归 CI。
@@ -109,8 +112,9 @@ pub fn before_class_notification<S: PrefsStore>(
     if !fluid && !prefs.is_before_class_banner_enabled() {
         return None;
     }
+    let locale = prefs.get_language();
     let room_str = if crate::theme::course_color::kotlin_is_blank(&extras.room) {
-        UNKNOWN_ROOM.to_string()
+        resolve_string_locale(UNKNOWN_ROOM, &locale)
     } else {
         extras.room.clone()
     };
@@ -143,18 +147,17 @@ pub fn before_class_notification<S: PrefsStore>(
             body: text.clone(),
             expanded: text,
             ongoing: false, // 桌面使用可关闭的普通通知。
+            agenda_date: None,
         });
     }
     // :792-794 横幅紧凑行: "HH:mm 开始 · 教室" + 〔来源〕。
     let start = if crate::theme::course_color::kotlin_is_blank(&extras.start_time) {
-        UNKNOWN_TIME
+        resolve_string_locale(UNKNOWN_TIME, &locale)
     } else {
-        &extras.start_time
+        extras.start_time.clone()
     };
-    let text = format!(
-        "{start} 开始 · {room_str}{}",
-        source_label.map(|s| format!("〔{s}〕")).unwrap_or_default()
-    );
+    let text = format_string_locale("notif_before_class_compact", &locale, &[&start, &room_str])
+        + &source_label.map(|s| format!("〔{s}〕")).unwrap_or_default();
     Some(DesktopNotification {
         id: NOTIFY_BEFORE_CLASS_BASE,
         channel: CHANNEL_BEFORE_CLASS,
@@ -162,6 +165,7 @@ pub fn before_class_notification<S: PrefsStore>(
         body: text.clone(),
         expanded: text,
         ongoing: false,
+        agenda_date: None,
     })
 }
 
@@ -172,6 +176,23 @@ pub fn daily_summary_notification(
     suppressed: bool,
     is_tomorrow_preview: bool,
     notification_date: NaiveDate,
+) -> Option<DesktopNotification> {
+    daily_summary_notification_locale(
+        agenda,
+        suppressed,
+        is_tomorrow_preview,
+        notification_date,
+        &current_ui_locale(),
+    )
+}
+
+/// 后台调度器显式传入偏好语言，不依赖工作线程默认的 UI_LOCALE。
+pub fn daily_summary_notification_locale(
+    agenda: &DailyAgenda,
+    suppressed: bool,
+    is_tomorrow_preview: bool,
+    notification_date: NaiveDate,
+    locale: &str,
 ) -> Option<DesktopNotification> {
     if suppressed {
         return None;
@@ -184,12 +205,23 @@ pub fn daily_summary_notification(
     let relative_day = (agenda.date - notification_date).num_days();
     if agenda.items.is_empty() {
         let title = match relative_day {
-            0 => "今天没有课".to_string(),
-            1 => "明天没有课".to_string(),
-            _ => format!("{} 没有课", agenda.date.format("%Y-%m-%d")),
+            0 => resolve_string_locale("notif_daily_title_no_course", locale),
+            1 => resolve_string_locale("notif_tomorrow_title_no_course", locale),
+            _ => format_string_locale(
+                "notif_date_no_course",
+                locale,
+                &[&agenda.date.format("%Y-%m-%d").to_string()],
+            ),
         };
         // 今日/明日无课文案同串 (strings.xml:903/:906)。
-        let text = "好好休息，享受一天！".to_string();
+        let text = resolve_string_locale(
+            if is_tomorrow_preview {
+                "notif_tomorrow_text_no_course"
+            } else {
+                "notif_daily_text_no_course"
+            },
+            locale,
+        );
         return Some(DesktopNotification {
             id,
             channel: CHANNEL_DAILY,
@@ -197,29 +229,48 @@ pub fn daily_summary_notification(
             body: text.clone(),
             expanded: text,
             ongoing: false,
+            agenda_date: Some(agenda.date),
         });
     }
     let count = agenda.items.len();
     let title = match relative_day {
-        0 => format!("今天有 {count} 次课"),
-        1 => format!("明天有 {count} 次课"),
-        _ => format!("{} · {count} 次课", agenda.date.format("%Y-%m-%d")),
+        0 => format_string_locale("notif_daily_title", locale, &[&count.to_string()]),
+        1 => format_string_locale("notif_tomorrow_title", locale, &[&count.to_string()]),
+        _ => format_string_locale(
+            "notif_date_title",
+            locale,
+            &[
+                &agenda.date.format("%Y-%m-%d").to_string(),
+                &count.to_string(),
+            ],
+        ),
     };
-    let sources = agenda.notification_sources(UNKNOWN_TABLE);
-    let first_line = agenda.items[0].notification_line(UNKNOWN_TIME, UNKNOWN_ROOM, &sources);
-    let text = format!("首课 {first_line}");
+    let unknown_table = resolve_string_locale(UNKNOWN_TABLE, locale);
+    let unknown_time = resolve_string_locale(UNKNOWN_TIME, locale);
+    let unknown_room = resolve_string_locale(UNKNOWN_ROOM, locale);
+    let sources = agenda.notification_sources(&unknown_table);
+    let first_line = agenda.items[0].notification_line(&unknown_time, &unknown_room, &sources);
+    let text = format_string_locale("agenda_first", locale, &[&first_line]);
     let (visible, remaining) = agenda.preview(6);
     let mut lines: Vec<String> = Vec::new();
     if !sources.is_empty() {
-        lines.push(format!("{} 张课表", agenda.table_count()));
+        lines.push(format_string_locale(
+            "agenda_source_count",
+            locale,
+            &[&agenda.table_count().to_string()],
+        ));
     }
     lines.extend(
         visible
             .iter()
-            .map(|item| item.notification_line(UNKNOWN_TIME, UNKNOWN_ROOM, &sources)),
+            .map(|item| item.notification_line(&unknown_time, &unknown_room, &sources)),
     );
     if remaining > 0 {
-        lines.push(format!("另有 {remaining} 次课"));
+        lines.push(format_string_locale(
+            "agenda_more",
+            locale,
+            &[&remaining.to_string()],
+        ));
     }
     Some(DesktopNotification {
         id,
@@ -228,6 +279,7 @@ pub fn daily_summary_notification(
         body: text,
         expanded: lines.join("\n"),
         ongoing: false,
+        agenda_date: Some(agenda.date),
     })
 }
 

@@ -10,7 +10,9 @@ use sleepy_core::format::{kotlin_is_blank, kotlin_trim};
 use sleepy_core::model::{course_color_mode, encode_selected_weeks, Course};
 use sleepy_core::time_table::time_to_node;
 
+use crate::render::strings::resolve_string;
 use crate::screens::edit::course_occurrence::import_name_key;
+use crate::screens::today::model::{localized_day, DAY_NAMES};
 use crate::theme::course_color::has_custom_color;
 
 /// MeetingBlockDraft(:151-230): 一张上课时段卡的编辑工作副本。
@@ -431,4 +433,82 @@ pub fn week_bounds_for_save(block: &MeetingBlockDraft) -> (i32, i32) {
         picked.iter().copied().min().unwrap_or(block.start_week),
         picked.iter().copied().max().unwrap_or(block.end_week),
     )
+}
+
+/// MeetingBlockSummary(:1679-1760): 卡头两行摘要, 收起/展开都显示。第一行日历
+/// 摘要(星期/周次范围/单双周, "·" 连接), 第二行详情摘要(节次或非常规节次/时间,
+/// 可选老师/地点, "·" 连接)。`effective_range` 对应安卓 `block.effectiveRange
+/// (timeJson)`, 由调用方(渲染层持有 candidates)算好传入, 保持本函数纯逻辑。
+pub fn meeting_block_summary(
+    block: &MeetingBlockDraft,
+    effective_range: Option<(&str, &str)>,
+) -> (String, String) {
+    let days_text = if block.days.is_empty() {
+        resolve_string("select_at_least_one_day")
+    } else {
+        let mut sorted = block.days.clone();
+        sorted.sort_unstable();
+        sorted
+            .iter()
+            .map(|d| localized_day(*d, &DAY_NAMES))
+            .collect::<Vec<_>>()
+            .join(" / ")
+    };
+    let week_range_text = if block.start_week == block.end_week {
+        resolve_string("slot_summary_week_single").replace("%1$d", &block.start_week.to_string())
+    } else {
+        resolve_string("slot_summary_week_range")
+            .replace("%1$d", &block.start_week.to_string())
+            .replace("%2$d", &block.end_week.to_string())
+    };
+    let week_type_text = match block.week_type {
+        1 => resolve_string("week_odd"),
+        2 => resolve_string("week_even"),
+        3 => resolve_string("week_custom"),
+        _ => resolve_string("week_every"),
+    };
+    let calendar_summary = [days_text, week_range_text, week_type_text].join(" · ");
+
+    let timing_summary = if block.is_irregular_time {
+        let start = if_blank(&block.start_time, "--:--");
+        let end = if_blank(&block.end_time, "--:--");
+        resolve_string("slot_summary_time_range")
+            .replace("%1$s", &start)
+            .replace("%2$s", &end)
+    } else if block.is_irregular_node {
+        let node_text = resolve_string("edge_node_label")
+            .replace("%1$d", &block.selected_edge_node.to_string());
+        match effective_range {
+            Some((start, end)) => format!(
+                "{node_text} · {}",
+                resolve_string("slot_summary_time_range")
+                    .replace("%1$s", start)
+                    .replace("%2$s", end)
+            ),
+            None => node_text,
+        }
+    } else if block.step <= 1 {
+        resolve_string("slot_summary_period_single").replace("%1$d", &block.start_node.to_string())
+    } else {
+        resolve_string("slot_summary_period_range")
+            .replace("%1$d", &block.start_node.to_string())
+            .replace("%2$d", &(block.start_node + block.step - 1).to_string())
+            .replace("%3$d", &block.step.to_string())
+    };
+    let teacher_summary = if kotlin_is_blank(&block.teacher) {
+        None
+    } else {
+        Some(resolve_string("slot_summary_teacher").replace("%1$s", kotlin_trim(&block.teacher)))
+    };
+    let room_summary = if kotlin_is_blank(&block.room) {
+        None
+    } else {
+        Some(resolve_string("slot_summary_room").replace("%1$s", kotlin_trim(&block.room)))
+    };
+    let detail_summary = [Some(timing_summary), teacher_summary, room_summary]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+    (calendar_summary, detail_summary)
 }

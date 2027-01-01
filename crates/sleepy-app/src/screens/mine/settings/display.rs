@@ -37,6 +37,7 @@ pub enum DisplaySection {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DisplaySliderConfig {
     pub key: &'static str,
+    /// 资源键；状态可跨语言切换保留，绘制时交给 resolve_string。
     pub label: &'static str,
     pub range_start: f32,
     pub range_end: f32,
@@ -78,9 +79,9 @@ fn inset_slider(
 
 /// 冲突三档序 (stack/fold/rail)。
 pub const CONFLICT_STYLE_OPTIONS: [(&str, &str); 3] = [
-    ("stack", "叠层偏移"),
-    ("fold", "折角揭示"),
-    ("rail", "侧边竖轨"),
+    ("stack", "settings_conflict_stack"),
+    ("fold", "settings_conflict_fold"),
+    ("rail", "settings_conflict_rail"),
 ];
 
 /// indexOfFirst{...}.coerceAtLeast(0): 未知样式回落 stack (缺陷保留)。
@@ -98,19 +99,29 @@ pub fn display_content_sliders(
 ) -> Vec<DisplaySliderConfig> {
     let mut sliders = Vec::new();
     if matches!(section, DisplaySection::All | DisplaySection::Grid) {
-        sliders.push(scale_slider("grid_scale", "网格视图缩放", 0.7, 1.3));
+        sliders.push(scale_slider("grid_scale", "settings_pill_scale", 0.7, 1.3));
     }
     if matches!(section, DisplaySection::All | DisplaySection::Week) {
-        sliders.push(scale_slider("week_scale", "周视图缩放", 0.7, 1.3));
+        sliders.push(scale_slider(
+            "week_scale",
+            "settings_pill_week_scale",
+            0.7,
+            1.3,
+        ));
     }
     if matches!(section, DisplaySection::All | DisplaySection::Grid) {
-        sliders.push(scale_slider("corner_ratio", "卡片圆角", 0.0, 2.0));
+        sliders.push(scale_slider(
+            "corner_ratio",
+            "settings_pill_corner",
+            0.0,
+            2.0,
+        ));
     }
     if matches!(section, DisplaySection::All | DisplaySection::Conflict) {
         let (key, label) = match CONFLICT_STYLE_OPTIONS[selected_conflict_index(conflict_style)].0 {
-            "stack" => ("conflict_stack_inset", "叠层偏移量"),
-            "fold" => ("conflict_fold_size", "折角幅度"),
-            _ => ("conflict_rail_inset", "右缘让宽"),
+            "stack" => ("conflict_stack_inset", "settings_conflict_stack_inset"),
+            "fold" => ("conflict_fold_size", "settings_conflict_fold_size"),
+            _ => ("conflict_rail_inset", "settings_conflict_rail_inset"),
         };
         let range = if key == "conflict_fold_size" {
             CONFLICT_FOLD_SIZE_RANGE
@@ -400,7 +411,11 @@ pub fn grid_rows(auto_hide_evening: bool) -> Vec<DisplayRow> {
         drow(
             "settings_grid_sub_info",
             DisplayRowKind::Segmented {
-                options: vec![("room", "教室"), ("teacher", "教师"), ("none", "无")],
+                options: vec![
+                    ("room", "settings_grid_sub_room"),
+                    ("teacher", "settings_grid_sub_teacher"),
+                    ("none", "settings_grid_sub_none"),
+                ],
             },
             false,
         ),
@@ -458,7 +473,10 @@ pub fn holiday_rows(weekend_grey: bool) -> Vec<DisplayRow> {
     rows.push(drow(
         "settings_holiday_style",
         DisplayRowKind::Segmented {
-            options: vec![("grey", "灰色"), ("strikethrough", "灰色加删除线")],
+            options: vec![
+                ("grey", "settings_holiday_style_grey"),
+                ("strikethrough", "settings_holiday_style_strikethrough"),
+            ],
         },
         false,
     ));

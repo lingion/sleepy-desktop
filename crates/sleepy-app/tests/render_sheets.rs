@@ -7,8 +7,8 @@
 
 use egui::Shape;
 use sleepy_app::render::sheets::{
-    header_background, share_divider_color, share_divider_count, sheet_top_corner,
-    show_course_detail_sheet, time_chip_corner,
+    header_background, share_divider_color, share_divider_count, sheet_bottom_corner,
+    sheet_top_corner, show_course_detail_sheet, time_chip_corner,
 };
 use sleepy_app::screens::today::detail::{CourseDetailSheet, DefaultTopRow, DefaultTopSection};
 use sleepy_app::theme::fonts::install_fonts;
@@ -17,10 +17,16 @@ use sleepy_core::prefs::store::UiStyle;
 
 #[test]
 fn classic_sheet_has_28dp_top_corners_and_liquid_glass_delegates_to_glass() {
-    // CourseDetailSheet.kt:102-103: LiquidGlass → shape=null(玻璃回调画),
-    // 否则 topStart/topEnd 28dp。
+    // CourseDetailSheet.kt:102-103: LiquidGlass → shape=null(玻璃回调画,
+    // sheet_shell 外壳折合上 36/下 20), 否则 topStart/topEnd 28dp。
     assert_eq!(sheet_top_corner(UiStyle::Classic), 28.0);
-    assert_eq!(sheet_top_corner(UiStyle::LiquidGlass), 0.0);
+    assert_eq!(sheet_top_corner(UiStyle::LiquidGlass), 36.0);
+}
+
+#[test]
+fn sheet_bottom_corner_classic_zero_glass_20() {
+    assert_eq!(sheet_bottom_corner(UiStyle::Classic), 0.0);
+    assert_eq!(sheet_bottom_corner(UiStyle::LiquidGlass), 20.0);
 }
 
 #[test]

@@ -25,7 +25,7 @@ use sleepy_core::wakeup::compat::grammar::{java_parse_int, kotlin_trim};
 use crate::desktop::reminder::{
     course_date_for_date, current_week, semester_status, Clock, SemesterStatus,
 };
-use crate::render::strings::resolve_string;
+use crate::render::strings::{format_string, resolve_string};
 use crate::screens::schedule::conflict::{week_lane_rows, WeekLaneRow};
 use crate::widgets::models::WeekDisplayStatus;
 use crate::widgets::week_display::{courses_for_date, NearestBusyDayTrigger, WeekDisplayContext};
@@ -76,6 +76,17 @@ impl TodayInput {
         base.today = clock.today();
         base
     }
+}
+
+/// A notification opens its absolute date, bypassing the automatic nearest busy day.
+/// The caller must also build time_json for this date before applying the pin.
+pub fn pin_notification_agenda(mut input: TodayInput, target: Option<NaiveDate>) -> TodayInput {
+    if let Some(date) = target {
+        input.today = date;
+        input.show_today_override = true;
+        input.week_display = None;
+    }
+    input
 }
 
 /// 今日视图模型(buildToday :81-95 + 头卡输入)。
@@ -362,27 +373,71 @@ pub fn localized_day(day_of_week: i32, day_names: &[&str]) -> String {
     }
 }
 
+/// 安卓 R.array.day_names；只在展示时读取，不写入课程或备份数据。
+pub fn current_day_names() -> Vec<String> {
+    let locale = crate::render::strings::current_ui_locale();
+    crate::render::strings_arrays::resolve_array(
+        "day_names",
+        crate::render::strings::ui_locale_tag(&locale),
+    )
+    .unwrap_or_default()
+}
+
+/// 安卓 DateUtils.localizedDay 的数组资源；每次绘制取当前语言。
+pub fn current_day_name(day: i32) -> String {
+    if !(1..=7).contains(&day) {
+        return String::new();
+    }
+    current_day_names()
+        .get((day - 1) as usize)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// CourseListScreen 的短星期资源，与 day_names 的 Mon/周一不同。
+/// 越界回退 day_short_1，与安卓 ArrangementRow 一致。
+pub fn current_short_day_name(day: i32) -> String {
+    let key = match day {
+        2 => "day_short_2",
+        3 => "day_short_3",
+        4 => "day_short_4",
+        5 => "day_short_5",
+        6 => "day_short_6",
+        7 => "day_short_7",
+        _ => "day_short_1",
+    };
+    resolve_string(key)
+}
+
 /// TodayHeader(:393-475) 文案组装, strings.xml 逐字。
 pub fn today_header(model: &TodayViewModel) -> TodayHeader {
     let d = model.display_date;
     let title = if model.showing_nearest_busy_day {
-        format!("{NEAREST_BUSY_DAY} · {}月{}日", d.month(), d.day())
+        format_string(
+            "today_nearest_busy_day_banner",
+            &[&d.month().to_string(), &d.day().to_string()],
+        )
     } else {
-        "今天".to_string() // strings.xml:611 today_today
+        resolve_string("today_today") // strings.xml:611 today_today
     };
     let week_chip = match model.semester_status {
-        SemesterStatus::InRange => format!("第 {} 周", model.actual_week), // :57 schedule_current_week
+        SemesterStatus::InRange => {
+            format_string("schedule_current_week", &[&model.actual_week.to_string()])
+        } // :57 schedule_current_week
         other => semester_status_label(other).to_string(),
     };
     let count_chip = if model.courses.is_empty() {
-        "无课".to_string() // strings.xml:631 no_course
+        resolve_string("no_course") // strings.xml:631 no_course
     } else {
-        format!("{} 节课程", model.courses.len()) // :659 n_course_periods
+        format_string("n_course_periods", &[&model.courses.len().to_string()]) // :659 n_course_periods
     };
     TodayHeader {
         title,
-        date_text: format!("{}月{}日", d.month(), d.day()), // :799 date_long_format
-        day_name: localized_day(d.weekday().number_from_monday() as i32, &DAY_NAMES),
+        date_text: format_string(
+            "date_long_format",
+            &[&d.month().to_string(), &d.day().to_string()],
+        ), // :799 date_long_format
+        day_name: current_day_name(d.weekday().number_from_monday() as i32),
         week_chip,
         count_chip,
         show_back_to_today: model.showing_nearest_busy_day,
@@ -405,12 +460,12 @@ pub fn section_title(model: &TodayViewModel) -> String {
 
 /// SectionHead action(:151): strings.xml:263 n_periods。
 pub fn section_action(count: usize) -> String {
-    format!("{count} 节课")
+    format_string("n_periods", &[&count.to_string()])
 }
 
 /// PeriodConflictBanner(:659): strings.xml:1244 period_conflict_detected_banner。
 pub fn period_conflict_banner(message: &str) -> String {
-    format!("作息表需要检查：{message}。请到作息表编辑页修正，原始时间未被自动更改。")
+    format_string("period_conflict_detected_banner", &[message])
 }
 
 // ==================== 卡片字段(TodayCourseCard :577-635) ====================
@@ -423,10 +478,12 @@ pub fn short_node_string(course: &Course) -> String {
     {
         format!("{}-{}", course.start_time, course.end_time)
     } else {
-        format!(
-            "{}-{}节",
-            course.start_node,
-            course.start_node + course.step - 1
+        format_string(
+            "course_period_range",
+            &[
+                &course.start_node.to_string(),
+                &(course.start_node + course.step - 1).to_string(),
+            ],
         ) // :661 course_period_range
     }
 }
@@ -439,10 +496,13 @@ pub fn node_string(course: &Course) -> String {
     {
         format!("{}-{}", course.start_time, course.end_time)
     } else {
-        format!(
-            "第{}-{}节",
-            course.start_node,
-            course.start_node + course.step - 1
+        format_string(
+            "course_node_format",
+            &[&format!(
+                "{}-{}",
+                course.start_node,
+                course.start_node + course.step - 1
+            )],
         )
     }
 }
@@ -567,25 +627,25 @@ pub fn begin_agenda_refresh(_failed: bool) -> bool {
 }
 
 /// strings.xml:1222 agenda_title。
-pub const AGENDA_TITLE: &str = "每日议程";
+pub const AGENDA_TITLE: &str = "agenda_title";
 /// :1228 agenda_load_error。
-pub const AGENDA_LOAD_ERROR: &str = "暂时无法加载议程，请重试";
+pub const AGENDA_LOAD_ERROR: &str = "agenda_load_error";
 /// :565 holiday_data_retry。
-pub const AGENDA_RETRY: &str = "重试";
+pub const AGENDA_RETRY: &str = "holiday_data_retry";
 /// :757 loading。
-pub const AGENDA_LOADING: &str = "加载中…";
+pub const AGENDA_LOADING: &str = "loading";
 /// :1227 agenda_empty。
-pub const AGENDA_EMPTY: &str = "当天没有需要提醒的课程";
+pub const AGENDA_EMPTY: &str = "agenda_empty";
 /// :1225 agenda_time_unknown。
-pub const AGENDA_TIME_UNKNOWN: &str = "时间待定";
+pub const AGENDA_TIME_UNKNOWN: &str = "agenda_time_unknown";
 /// :1229 agenda_table_unknown。
-pub const AGENDA_TABLE_UNKNOWN: &str = "未命名课表";
+pub const AGENDA_TABLE_UNKNOWN: &str = "agenda_table_unknown";
 /// :910 notif_room_unknown。
-pub const NOTIF_ROOM_UNKNOWN: &str = "未知教室";
+pub const NOTIF_ROOM_UNKNOWN: &str = "notif_room_unknown";
 
 /// strings.xml:1226 agenda_count "%1$d 次课程 · %2$d 张课表"。
 pub fn agenda_count_text(items: usize, tables: usize) -> String {
-    format!("{items} 次课程 · {tables} 张课表")
+    format_string("agenda_count", &[&items.to_string(), &tables.to_string()])
 }
 
 /// 议程条目行(:126-140) 四字段。
@@ -601,7 +661,7 @@ pub struct AgendaItemRow {
 pub fn agenda_item_row(item: &crate::desktop::agenda::DailyAgendaItem) -> AgendaItemRow {
     let first = item.first();
     let room_text = if kotlin_is_blank(&first.course.room) {
-        NOTIF_ROOM_UNKNOWN.to_string()
+        resolve_string(NOTIF_ROOM_UNKNOWN)
     } else {
         first.course.room.clone()
     };
@@ -610,7 +670,7 @@ pub fn agenda_item_row(item: &crate::desktop::agenda::DailyAgendaItem) -> Agenda
         .iter()
         .map(|s| {
             if kotlin_is_blank(&s.table.name) {
-                AGENDA_TABLE_UNKNOWN.to_string()
+                resolve_string(AGENDA_TABLE_UNKNOWN)
             } else {
                 s.table.name.clone()
             }
@@ -618,7 +678,7 @@ pub fn agenda_item_row(item: &crate::desktop::agenda::DailyAgendaItem) -> Agenda
         .collect::<Vec<_>>()
         .join(" · ");
     AgendaItemRow {
-        time_text: item.time_text(AGENDA_TIME_UNKNOWN),
+        time_text: item.time_text(&resolve_string(AGENDA_TIME_UNKNOWN)),
         course_name: first.course.course_name.clone(),
         room_text,
         source_text,

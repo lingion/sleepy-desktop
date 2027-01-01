@@ -20,7 +20,7 @@ use crate::screens::schedule::conflict::{
     fold_switch_hit_area, hidden_layer_count, layout_for_with_session, member_to_layer_rep,
     overlay_mark_order, CourseDrawItem, LaidOutCourse,
 };
-use crate::screens::schedule::grid::GridGeometry;
+use crate::screens::schedule::grid::{long_break_card_height_dp, GridGeometry};
 use crate::screens::schedule::ScheduleOverrideSession;
 use crate::theme::course_color::kotlin_is_blank;
 use crate::theme::course_color::luminance_color;
@@ -223,15 +223,15 @@ fn paint_single_card(
     course: &Course,
     color_of: &dyn Fn(&Course) -> u32,
 ) -> Rect {
-    let start_idx = (course.start_node - 1).max(0) as f32;
-    let end_idx = start_idx + course.step.max(1) as f32;
-    let y0 = ctx.body_y0
-        + ctx
-            .geometry
-            .y_of_rows(start_idx, ctx.row_h, ctx.meal_gap_extra);
-    let y1 = y0
-        + ctx.row_h * (ctx.geometry.natural_span(end_idx) - ctx.geometry.natural_span(start_idx))
-        - ctx.gap_h;
+    // 自定时间课按真实分钟定位(不再吸整格), 换算与簇内同一真源
+    // (course_row_geom), 普通整节课走同一条路径退化回旧公式
+    // (CourseTableView.kt:1244-1268)。
+    let (start, span, fractional) = course_row_geom(course, ctx.slots);
+    let y0 = ctx.body_y0 + ctx.geometry.y_of_rows(start, ctx.row_h, ctx.meal_gap_extra);
+    let natural_h =
+        ctx.row_h * (ctx.geometry.natural_span(start + span) - ctx.geometry.natural_span(start));
+    let min_h = if fractional { ctx.row_h * 0.3 } else { 0.0 };
+    let y1 = y0 + long_break_card_height_dp(natural_h, ctx.gap_h, min_h);
     let outer = 2.0 * ctx.env.scale;
     let card_rect = Rect::from_min_max(
         egui::pos2(ctx.col_x + outer, y0 + outer),
@@ -925,5 +925,154 @@ mod tests {
         assert!(!is_custom);
         assert_eq!(row, 2.0_f32);
         assert_eq!(rows, 2.0_f32, "节次表只剩 2 节, step 应被截断到 2");
+    }
+
+    use super::{paint_single_card, ConflictColumnCtx};
+    use crate::render::pages::{ScheduleCardStyle, SchedulePageEnv};
+    use crate::screens::schedule::grid::GridGeometry;
+    use crate::theme::palette::light_scheme;
+
+    /// 均匀权重(每行 1.0)+ 无带厚的网格几何, 令 `natural_span(r) == r`,
+    /// 方便直接按行号核算像素(单节课测试的公用夹具)。
+    fn uniform_geometry(rows: usize) -> GridGeometry {
+        GridGeometry::new(
+            &vec![1.0_f32; rows],
+            &std::collections::HashSet::<usize>::new(),
+        )
+    }
+
+    fn run_paint_single_card(
+        geometry: &GridGeometry,
+        slots: &[TimeSlot],
+        course: &Course,
+        row_h: f32,
+        gap_h: f32,
+    ) -> egui::Rect {
+        let ctx_egui = egui::Context::default();
+        crate::theme::fonts::install_fonts(&ctx_egui);
+        let scheme = light_scheme();
+        let env = SchedulePageEnv::default();
+        let card_style = ScheduleCardStyle::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut result = None;
+        let mut out = ctx_egui.run_ui(input, |ui| {
+            let ctx = ConflictColumnCtx {
+                painter: ui.painter(),
+                scheme: &scheme,
+                env: &env,
+                card_style: &card_style,
+                geometry,
+                body_y0: 0.0,
+                row_h,
+                gap_h,
+                meal_gap_extra: 0.0,
+                col_x: 0.0,
+                col_w: 100.0,
+                palette_dark: false,
+                is_grey: false,
+                slots,
+            };
+            result = Some(paint_single_card(&ctx, course, &|_| 0xFFE5_7373));
+        });
+        out.textures_delta.clear();
+        result.expect("应产出卡片矩形")
+    }
+
+    /// 自定时间从某节中间开始的课, 矩形顶边应落在该节中部, 而不是吸附到
+    /// 节首(安卓 CourseTableView.kt:1244-1268 按真实分钟定位)。
+    #[test]
+    fn custom_time_course_top_edge_lands_mid_slot_not_slot_start() {
+        let slots = four_slots();
+        let geometry = uniform_geometry(4);
+        let row_h = 60.0_f32;
+        let gap_h = 4.0_f32;
+        let mut c = course(1, 1_i32);
+        c.own_time = true;
+        // 08:00-08:45 的第 1 节, 从 08:15 开始(节中部), 到 08:40 结束。
+        c.start_time = "08:15".to_string();
+        c.end_time = "08:40".to_string();
+        let rect = run_paint_single_card(&geometry, &slots, &c, row_h, gap_h);
+        let outer = 2.0 * SchedulePageEnv::default().scale;
+        let expected_start_row = 15.0_f32 / 45.0_f32;
+        let expected_top = row_h * expected_start_row + outer;
+        assert!(
+            (rect.top() - expected_top).abs() < 0.5,
+            "顶边应落在节中部 {expected_top}, 实得 {}",
+            rect.top()
+        );
+        let slot_start_top = outer; // 节首(行 0)对应的顶边。
+        assert!(
+            (rect.top() - slot_start_top).abs() > 1.0,
+            "顶边不应吸附在节首 {slot_start_top}, 实得 {}",
+            rect.top()
+        );
+    }
+
+    /// 极短自定时间课(跨度远小于一行): 外缩前的自然高度应被钳到至少
+    /// 0.3 行(long_break_card_height_dp 的 min_span_dp 口径)。
+    #[test]
+    fn very_short_custom_course_height_floors_at_0_3_row_before_shrink() {
+        let slots = four_slots();
+        let geometry = uniform_geometry(4);
+        let row_h = 60.0_f32;
+        let gap_h = 4.0_f32;
+        let mut c = course(1, 1_i32);
+        c.own_time = true;
+        // 08:00-08:45 的第 1 节, 只占 3 分钟(远小于 0.3 行的自然高度)。
+        c.start_time = "08:15".to_string();
+        c.end_time = "08:18".to_string();
+        let rect = run_paint_single_card(&geometry, &slots, &c, row_h, gap_h);
+        let outer = 2.0 * SchedulePageEnv::default().scale;
+        // 外缩前高度 = 卡高(已减 gap_h) + 2*outer + gap_h = 自然高度钳到
+        // 0.3 行之后的值。
+        let natural_before_shrink = rect.height() + 2.0 * outer + gap_h;
+        assert!(
+            natural_before_shrink >= row_h * 0.3 - 0.01,
+            "外缩前自然高度应至少为 0.3 行({}), 实得 {natural_before_shrink}",
+            row_h * 0.3
+        );
+    }
+
+    /// 普通整节课(非自定时间)矩形应与旧公式逐位相同: 旧公式直接用
+    /// start_node/step 定位, 新公式经 course_row_geom 退化到同一数值。
+    #[test]
+    fn normal_course_rect_matches_old_formula_exactly() {
+        let slots = four_slots();
+        let geometry = uniform_geometry(4);
+        let row_h = 60.0_f32;
+        let gap_h = 4.0_f32;
+        let c = course(2, 2_i32);
+        let rect = run_paint_single_card(&geometry, &slots, &c, row_h, gap_h);
+
+        // 旧公式: start_idx=1, end_idx=3, 无外缩前高度 = row_h*(3-1) - gap_h。
+        let outer = 2.0 * SchedulePageEnv::default().scale;
+        let old_y0 = 0.0_f32 + row_h * 1.0_f32;
+        let old_y1 = old_y0 + row_h * (3.0_f32 - 1.0_f32) - gap_h;
+        let old_rect = egui::Rect::from_min_max(
+            egui::pos2(0.0 + outer, old_y0 + outer),
+            egui::pos2(0.0 + 100.0 - outer, old_y1 - outer),
+        );
+        assert!(
+            (rect.top() - old_rect.top()).abs() < 0.01,
+            "顶边应与旧公式一致"
+        );
+        assert!(
+            (rect.bottom() - old_rect.bottom()).abs() < 0.01,
+            "底边应与旧公式一致"
+        );
+        assert!(
+            (rect.left() - old_rect.left()).abs() < 0.01,
+            "左边应与旧公式一致"
+        );
+        assert!(
+            (rect.right() - old_rect.right()).abs() < 0.01,
+            "右边应与旧公式一致"
+        );
     }
 }

@@ -81,6 +81,38 @@ fn fallback_uniform_struct_span_is_128_and_16_aligned() {
 }
 
 #[test]
+fn fallback_gradient_keeps_all_eight_vec4_offsets() {
+    let m = validate(FALLBACK, "fallback");
+    let (_, ty) = m
+        .types
+        .iter()
+        .find(|(_, t)| t.name.as_deref() == Some("FallbackUniforms"))
+        .unwrap();
+    let naga::TypeInner::Struct { members, span } = &ty.inner else {
+        panic!("FallbackUniforms must be a struct");
+    };
+    assert_eq!(*span, 128);
+    assert_eq!(members.len(), 8);
+    for (member, (name, offset)) in members.iter().zip([
+        ("frame", 0),
+        ("sample", 16),
+        ("clamp_", 32),
+        ("size_shape", 48),
+        ("tint", 64),
+        ("corners", 80),
+        ("border", 96),
+        ("params", 112),
+    ]) {
+        assert_eq!(member.name.as_deref(), Some(name));
+        assert_eq!(member.offset, offset);
+    }
+    assert!(m
+        .functions
+        .iter()
+        .any(|(_, f)| f.name.as_deref() == Some("hairline_border")));
+}
+
+#[test]
 fn glass_vertex_plus_glass_fragment_link_into_pipeline() {
     // 接线层用 fullscreen.vs_main + liquid_glass.fs_main 组 pipeline;
     // 两模块 interface 必须兼容(vertex 只输出 position,fragment 只吃 builtin)。

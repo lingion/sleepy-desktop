@@ -2,7 +2,7 @@
 //! 决策唯一真源 = screens/today/detail.rs 与 share.rs(已锁), 本文件只做
 //! 像素折算与绘制, 零第二份决策。基线视觉证据(冻结 b356e2349):
 //! - CourseDetailSheet.kt:102-103 sheet shape: LiquidGlass → null(玻璃回调画,
-//!   本层折 0), 否则 topStart/topEnd 28dp;
+//!   本层外壳折合上 36/下 20, 见 sheet_shell), 否则 topStart/topEnd 28dp;
 //! - :113-117 body pad horizontal 20 / vertical 12, spacedBy 12, 底部 pad 24;
 //! - :142-152 编辑按钮 fillMaxWidth heightIn(min=Buttons.regularHeight=48dp,
 //!   Theme.kt:420), shape = nativeGlass ? null : Buttons.shape(large 16dp);
@@ -34,22 +34,32 @@
 use egui::Color32;
 use sleepy_core::prefs::store::UiStyle;
 
+use crate::render::strings::resolve_string;
 use crate::screens::mine::settings::layout::{
     preference_row_height, preference_row_vertical_padding, SettingsStyle,
 };
 use crate::screens::today::detail::{select_default_top, CourseDetailSheet, DefaultTopChange};
-use crate::screens::today::share::{share_entries, ShareFormat, SHARE_SHEET_TITLE};
+use crate::screens::today::share::{share_entries, ShareFormat};
 use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{text_format, TypeToken};
 
-/// CourseDetailSheet.kt:102-103: LiquidGlass 交给玻璃回调(shape=null → 0),
-/// 经典 topStart/topEnd 28dp。
+/// CourseDetailSheet.kt:102-103: LiquidGlass 弹层外壳交给 sheet_shell 的玻璃
+/// 外形(折合上 36dp), 经典 topStart/topEnd 28dp。
 pub fn sheet_top_corner(style: UiStyle) -> f32 {
     match style {
         UiStyle::Classic => 28.0,
-        UiStyle::LiquidGlass => 0.0,
+        UiStyle::LiquidGlass => 36.0,
+    }
+}
+
+/// 弹层外壳底角: 经典贴底 0, 玻璃外形下 20dp(GlassOverlays.kt:346-404
+/// 悬浮外形, 本层折合, 非「折 0」)。
+pub fn sheet_bottom_corner(style: UiStyle) -> f32 {
+    match style {
+        UiStyle::Classic => 0.0,
+        UiStyle::LiquidGlass => 20.0,
     }
 }
 
@@ -117,6 +127,20 @@ pub fn share_entry_icon(format: ShareFormat) -> &'static crate::render::icons::I
 
 fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) -> egui::Response {
     let mut format = text_format(token);
+    format.color = color;
+    let job = egui::text::LayoutJob::single_section(text.to_string(), format);
+    ui.add(egui::Label::new(job))
+}
+
+/// styled_label 的 Bold 版(main.rs 同型先例), 分享面板标题用。
+fn styled_bold_label(
+    ui: &mut egui::Ui,
+    text: &str,
+    token: TypeToken,
+    color: Color32,
+) -> egui::Response {
+    let mut format = text_format(token);
+    format.font_id.family = crate::theme::fonts::bold_family();
     format.color = color;
     let job = egui::text::LayoutJob::single_section(text.to_string(), format);
     ui.add(egui::Label::new(job))
@@ -265,6 +289,9 @@ pub fn show_course_detail_sheet(
             bottom: 12,
         })
         .show(ui, |ui| {
+            // SheetHeader.kt fillMaxWidth(安卓同款), 标题底色需铺满整宽,
+            // 而非被内容自然宽度收窄。
+            ui.set_min_width(ui.available_width());
             // titleLarge maxLines = 3 + Ellipsis(:266-269): 超出第 3 行以 … 收尾。
             let mut format = text_format(TypeToken::TitleLarge);
             format.color = scheme.on_surface;
@@ -297,7 +324,10 @@ pub fn show_course_detail_sheet(
                 let button = egui::Button::new({
                     let mut format = text_format(TypeToken::LabelLarge);
                     format.color = scheme.on_primary;
-                    egui::text::LayoutJob::single_section("编辑课程".to_string(), format)
+                    egui::text::LayoutJob::single_section(
+                        crate::render::strings::resolve_string("course_detail_edit_course"),
+                        format,
+                    )
                 })
                 .fill(scheme.primary)
                 .corner_radius(rounding)
@@ -322,13 +352,14 @@ pub fn show_share_sheet(
 ) -> Option<ShareFormat> {
     let settings_style = SettingsStyle::resolve(style == UiStyle::LiquidGlass, glass_host_present);
     let mut picked = None;
+    ui.spacing_mut().item_spacing.y = 0.0;
     // 标题(:63-68): titleMedium SemiBold, pad 16/12。
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
-            styled_label(
+            styled_bold_label(
                 ui,
-                SHARE_SHEET_TITLE,
+                &resolve_string("share_sheet_title"),
                 TypeToken::TitleMedium,
                 scheme.on_surface,
             );
@@ -346,10 +377,27 @@ pub fn show_share_sheet(
             ui.painter()
                 .rect_filled(line, 0.0, share_divider_color(scheme));
         }
+        let title = resolve_string(entry.title_key);
+        let subtitle = resolve_string(entry.subtitle_key);
         let clicked = if settings_style.is_glasmio() {
-            paint_share_entry_glasmio(ui, scheme, entry.format, entry.title, entry.subtitle)
+            paint_share_entry_glasmio(
+                ui,
+                scheme,
+                share_entry_icon(entry.format),
+                index,
+                &title,
+                &subtitle,
+            )
         } else {
-            paint_share_entry_classic(ui, scheme, style, entry.format, entry.title, entry.subtitle)
+            paint_share_entry_classic(
+                ui,
+                scheme,
+                style,
+                share_entry_icon(entry.format),
+                index,
+                &title,
+                &subtitle,
+            )
         };
         if clicked {
             picked = Some(entry.format);
@@ -362,15 +410,19 @@ pub fn show_share_sheet(
 /// ExportItem classic(ExportScreen.kt:603-629): pad 16/14, 44dp 图标盒
 /// primaryContainer 内 24dp 图标 tint onPrimaryContainer(资源批已接真源),
 /// controlGap 12, title titleSmall / subtitle bodySmall, 行距 descriptionGap 4。
-fn paint_share_entry_classic(
+/// `pub(crate)`: 作息表分享面板(`render::period_edit::draw_period_share_sheet`)
+/// 复用同一份绘制, 图标由调用方传入(不再从 `ShareFormat` 派生)。
+pub(crate) fn paint_share_entry_classic(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: UiStyle,
-    format: ShareFormat,
+    icon: &'static crate::render::icons::Icon,
+    index: usize,
     title: &str,
     subtitle: &str,
 ) -> bool {
-    let response = ui
+    let full = ui.max_rect();
+    let inner = ui
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             egui::Frame::new()
@@ -395,7 +447,7 @@ fn paint_share_entry_classic(
                     );
                     crate::render::icons::paint_icon(
                         ui.painter(),
-                        share_entry_icon(format),
+                        icon,
                         icon_rect,
                         scheme.on_primary_container,
                     );
@@ -412,9 +464,15 @@ fn paint_share_entry_classic(
                 });
         })
         .response;
+    // 可点区域铺满整行(面板内容左边缘到右边缘, 高含上下内边距),
+    // 不再只覆盖图标+文字的内容宽度。
+    let row_rect = egui::Rect::from_min_max(
+        egui::pos2(full.min.x, inner.rect.min.y),
+        egui::pos2(full.max.x, inner.rect.max.y),
+    );
     ui.interact(
-        response.rect,
-        ui.scope_id().with(("share", title)),
+        row_rect,
+        egui::Id::unique(("share_entry_classic", index)),
         egui::Sense::click(),
     )
     .clicked()
@@ -425,15 +483,18 @@ fn paint_share_entry_classic(
 /// (ExportScreen.kt:595); glasmio accent 未移植, primary 兜底(与
 /// render/settings.rs:139 同记档口径)。leading 盒水平 pad 4 + Spacer 12
 /// (SettingsLayout.kt:484-487)。
-fn paint_share_entry_glasmio(
+/// `pub(crate)`: 同 classic, 供作息表分享面板复用, 图标由调用方传入。
+pub(crate) fn paint_share_entry_glasmio(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
-    format: ShareFormat,
+    icon: &'static crate::render::icons::Icon,
+    index: usize,
     title: &str,
     subtitle: &str,
 ) -> bool {
     let min_h = preference_row_height(true, false, true);
     let pad = preference_row_vertical_padding(true, false);
+    let full = ui.max_rect();
     let response = ui
         .horizontal(|ui| {
             ui.set_min_height(min_h);
@@ -446,7 +507,7 @@ fn paint_share_entry_glasmio(
             );
             crate::render::icons::paint_icon(
                 ui.painter(),
-                share_entry_icon(format),
+                icon,
                 icon_rect,
                 scheme.primary, // glasmio accent 未移植, primary 兜底记档
             );
@@ -465,9 +526,14 @@ fn paint_share_entry_glasmio(
             ui.add_space(pad);
         })
         .response;
+    // 同 classic: 可点区域铺满整行左右边缘。
+    let row_rect = egui::Rect::from_min_max(
+        egui::pos2(full.min.x, response.rect.min.y),
+        egui::pos2(full.max.x, response.rect.max.y),
+    );
     ui.interact(
-        response.rect,
-        ui.scope_id().with(("share_glasmio", title)),
+        row_rect,
+        egui::Id::unique(("share_entry_glasmio", index)),
         egui::Sense::click(),
     )
     .clicked()

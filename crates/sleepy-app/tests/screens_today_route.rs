@@ -58,6 +58,40 @@ fn agenda_route_identity_is_absolute_date_uri() {
 }
 
 #[test]
+fn notification_landing_pins_the_carried_date_without_nearest_day_redirect() {
+    use sleepy_app::desktop::platform::notify::AgendaNotificationAction;
+    use sleepy_app::widgets::{models::WeekDisplayStatus, week_display::WeekDisplayContext};
+    let target = date(2027, 1, 1);
+    let action = AgendaNotificationAction {
+        date: target,
+        expires_at_epoch_ms: 1000,
+    };
+    let selected = action.date_for_action(Some(&action.key()), 999).unwrap();
+    let input = TodayInput {
+        today: date(2026, 12, 31),
+        current_table: Some(table(1, "main")),
+        week_display: Some(WeekDisplayContext {
+            actual_week: 9,
+            target_date: date(2027, 1, 4),
+            target_week: 10,
+            today_has_remaining: false,
+            status: WeekDisplayStatus::NearestBusyDay,
+            semester_status: sleepy_app::desktop::reminder::SemesterStatus::InRange,
+            today: date(2026, 12, 31),
+            enabled: true,
+        }),
+        ..Default::default()
+    };
+    let ordinary = build_today_view_model(&pin_notification_agenda(input.clone(), None));
+    assert_eq!(ordinary.display_date, date(2027, 1, 4));
+    let pinned = build_today_view_model(&pin_notification_agenda(input, Some(selected)));
+    assert_eq!(pinned.display_date, target);
+    assert!(!pinned.showing_nearest_busy_day);
+    assert!(!pinned.can_jump_to_nearest_busy_day);
+    assert_eq!(pinned.nearest_target, None);
+}
+
+#[test]
 fn agenda_route_parse_roundtrips_across_month_and_year_boundaries() {
     for d in [
         date(2026, 12, 31),
@@ -168,11 +202,26 @@ fn retry_clears_failure_and_keeps_previous_items_visible() {
 fn count_and_error_texts_match_strings_xml() {
     assert_eq!("1 次课程 · 1 张课表", agenda_count_text(1, 1));
     assert_eq!("3 次课程 · 2 张课表", agenda_count_text(3, 2));
-    assert_eq!("每日议程", AGENDA_TITLE);
-    assert_eq!("暂时无法加载议程，请重试", AGENDA_LOAD_ERROR);
-    assert_eq!("重试", AGENDA_RETRY);
-    assert_eq!("加载中…", AGENDA_LOADING);
-    assert_eq!("当天没有需要提醒的课程", AGENDA_EMPTY);
+    assert_eq!(
+        "每日议程",
+        sleepy_app::render::strings::resolve_string(AGENDA_TITLE)
+    );
+    assert_eq!(
+        "暂时无法加载议程，请重试",
+        sleepy_app::render::strings::resolve_string(AGENDA_LOAD_ERROR)
+    );
+    assert_eq!(
+        "重试",
+        sleepy_app::render::strings::resolve_string(AGENDA_RETRY)
+    );
+    assert_eq!(
+        "加载中…",
+        sleepy_app::render::strings::resolve_string(AGENDA_LOADING)
+    );
+    assert_eq!(
+        "当天没有需要提醒的课程",
+        sleepy_app::render::strings::resolve_string(AGENDA_EMPTY)
+    );
 }
 
 #[test]

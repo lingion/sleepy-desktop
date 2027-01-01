@@ -22,12 +22,7 @@
 //! 入口文案保留但点击只提示改走 ICS)、G10-054(小爱课程表深链, 入口保留,
 //! 点击提示待实现)。
 //!
-//! main.rs/jw_login/school_select.rs/sleepy-jw 本批禁止触碰: `Subpage::Export`
-//! 分发点与 `paint_mine_route`→ 本页的入口已由既有代码接好(main.rs:3610),
-//! 但 `MineRoute` 尚无 `Export` 变体、我的页菜单也没有对应入口项
-//! (model.rs/main.rs 菜单渲染均不在本批范围), 因此本页当前只能被测试或
-//! 其它已持有 `Subpage` 入栈能力的调用方直接 push 到达, 还缺“我的页菜单
-//! 入口”这一处接线。
+//! 入口与安卓一致：管理页“备份与导出”卡片打开 Subpage::Export，返回管理页。
 
 use crate::{styled_label, ShellApp};
 use sleepy_app::render::icons::{
@@ -39,43 +34,46 @@ use sleepy_app::render::icons::{
 // 才能从 tests/golden 外部调用), 本文件(ScheduleExportEntry 自己的七项仍留
 // 这里)改成引用那边的单点, 不留重复定义。
 use sleepy_app::render::period_edit::{paint_item_row, EntryText, PeriodTableExportEntry};
-use sleepy_app::render::strings::resolve_string;
+use sleepy_app::render::strings::{format_string, resolve_string};
 use sleepy_app::screens::today::share::{
-    share_file_name, share_payload, share_stamp, ShareError, ShareFormat, ShareLinkEncoder,
-    SharePayload,
+    share_file_name, share_payload, share_stamp, ShareError, ShareFormat, SharePayload,
 };
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_app::theme::type_scale::TypeToken;
 use sleepy_core::model::{Course, PeriodTable, TimeTable};
 use sleepy_core::prefs::store::UiStyle;
 
+#[cfg(test)]
+#[path = "export_entry_tests.rs"]
+mod entry_tests;
+
 /// strings.xml:348。
-const EXPORT_TITLE: &str = "导出课表/作息表";
+const EXPORT_TITLE: &str = "export_title";
 /// strings.xml:349。
-const EXPORT_NO_TABLE: &str = "暂无可导出的课表";
+const EXPORT_NO_TABLE: &str = "export_no_table";
 /// strings.xml:350。
-const EXPORT_PICK_TABLE: &str = "选择要导出的课表";
+const EXPORT_PICK_TABLE: &str = "export_pick_table";
 /// strings.xml:351。
-const EXPORT_CURRENT_TABLE_BADGE: &str = "当前课表";
+const EXPORT_CURRENT_TABLE_BADGE: &str = "export_current_table_badge";
 /// strings.xml:1004。
-const PERIOD_TABLES_TITLE: &str = "作息表";
+const PERIOD_TABLES_TITLE: &str = "period_tables_title";
 /// strings.xml:1027 `%1$d 节/天`。
 fn period_table_nodes_count(n: i32) -> String {
-    format!("{n} 节/天")
+    format_string("period_table_nodes_count", &[&n.to_string()])
 }
 /// strings.xml:352 `%1$d 门课程`。
 fn export_course_count(n: usize) -> String {
-    format!("{n} 门课程")
+    format_string("export_course_count", &[&n.to_string()])
 }
 /// strings.xml:353 `开学 %1$s`。
 fn export_start_date(date: &str) -> String {
-    format!("开学 {date}")
+    format_string("export_start_date", &[date])
 }
 
 /// settings_widget_misc.xml:8。
-const SETTINGS_EXPORT_SHARING: &str = "分享";
+const SETTINGS_EXPORT_SHARING: &str = "settings_export_sharing";
 /// settings_widget_misc.xml:9。
-const SETTINGS_EXPORT_CALENDAR_ASSISTANTS: &str = "日历与助手";
+const SETTINGS_EXPORT_CALENDAR_ASSISTANTS: &str = "settings_export_calendar_assistants";
 
 /// 课表七项(G10-051): 分享组四项 + 日历与助手组三项, 顺序为安卓源序。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,7 +206,8 @@ pub fn is_empty_state(target: &ExportTarget, period_tables: &[PeriodTable]) -> b
 pub fn top_card_subtitle(target: &ExportTarget, courses_len: usize) -> String {
     match target {
         ExportTarget::PeriodTable(pt) => format!(
-            "{PERIOD_TABLES_TITLE} · {}",
+            "{} · {}",
+            resolve_string(PERIOD_TABLES_TITLE),
             period_table_nodes_count(pt.nodes_per_day)
         ),
         ExportTarget::Schedule(t) => format!(
@@ -267,16 +266,6 @@ fn store_state(ctx: &egui::Context, state: ExportPageState) {
     ctx.data_mut(|d| d.insert_temp(state_id(), state));
 }
 
-/// core::share::encode_link 注入接缝实现(main.rs::run_share 同款单点,
-/// 本页独立持有一份避免跨文件依赖 main.rs 私有项)。
-struct CoreLinkEncoder;
-impl ShareLinkEncoder for CoreLinkEncoder {
-    fn encode_link(&self, raw_body: &str) -> Result<String, String> {
-        sleepy_core::share::encode_link(raw_body, sleepy_core::share::SHARE_LINK_BASE_URL)
-            .map_err(|e| e.to_string())
-    }
-}
-
 pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
     let mut state = load_state(ui.ctx());
 
@@ -310,7 +299,12 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
         _ => Vec::new(),
     };
 
-    styled_label(ui, EXPORT_TITLE, TypeToken::TitleMedium, scheme.on_surface);
+    styled_label(
+        ui,
+        &resolve_string(EXPORT_TITLE),
+        TypeToken::TitleMedium,
+        scheme.on_surface,
+    );
     ui.add_space(8.0);
 
     if is_empty_state(&target, &period_tables) {
@@ -318,7 +312,7 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
             ui.add_space(48.0);
             styled_label(
                 ui,
-                EXPORT_NO_TABLE,
+                &resolve_string(EXPORT_NO_TABLE),
                 TypeToken::BodyMedium,
                 scheme.on_surface_variant,
             );
@@ -344,7 +338,7 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(egui::Label::new("⌄").sense(egui::Sense::click()))
-                        .on_hover_text(EXPORT_PICK_TABLE)
+                        .on_hover_text(resolve_string(EXPORT_PICK_TABLE))
                         .clicked()
                     {
                         state.show_picker = true;
@@ -443,7 +437,7 @@ fn paint_period_table_group(
 fn paint_schedule_groups(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
-    app: &ShellApp,
+    app: &mut ShellApp,
     state: &mut ExportPageState,
     table: &TimeTable,
     courses: &[Course],
@@ -451,7 +445,6 @@ fn paint_schedule_groups(
 ) {
     let now_local = app.data_now();
     let now_utc = chrono::Utc::now();
-    let transfers = app.pipeline.transfers().to_vec();
     let bound_period = table
         .period_table_id
         .and_then(|id| period_tables.iter().find(|p| p.id == id));
@@ -460,7 +453,12 @@ fn paint_schedule_groups(
     for entry in ScheduleExportEntry::ORDER {
         if let Some(title) = entry.group_title() {
             ui.add_space(4.0);
-            styled_label(ui, title, TypeToken::LabelSmall, scheme.on_surface_variant);
+            styled_label(
+                ui,
+                &resolve_string(title),
+                TypeToken::LabelSmall,
+                scheme.on_surface_variant,
+            );
             ui.add_space(4.0);
         }
         let text = entry.text();
@@ -470,21 +468,32 @@ fn paint_schedule_groups(
         }
         match entry {
             ScheduleExportEntry::WebLink => {
-                match share_payload(
-                    ShareFormat::WebLink,
-                    table,
+                // ExportScreen.kt:295-314：整页带目标绑定作息，快捷面板不传。
+                let target = table.hydrated_with(bound_period, now_local.date());
+                let period =
+                    bound_period.map(
+                        |p| sleepy_core::format::native_exporter::PeriodTableExport {
+                            id: p.id,
+                            name: p.name.clone(),
+                            nodes_per_day: p.nodes_per_day,
+                            time_json: p.time_json.clone(),
+                        },
+                    );
+                match sleepy_core::share::encode_schedule_link(
+                    &target.name,
+                    &target.start_date,
+                    target.max_week,
+                    target.nodes_per_day,
+                    &target.time_json,
                     courses,
-                    &[],
-                    now_local,
-                    now_utc,
-                    Some(&CoreLinkEncoder),
+                    period.as_ref(),
+                    sleepy_core::share::SHARE_LINK_BASE_URL,
                 ) {
-                    Ok(SharePayload::Text { content, .. }) => {
+                    Ok(content) => {
                         state.pending = Some(PendingExport::Text { content });
                         state.status = None;
                     }
-                    Ok(SharePayload::File { .. }) => {}
-                    Err(err) => state.status = Some(format_share_error(&err)),
+                    Err(err) => state.status = Some(err.to_string()),
                 }
             }
             ScheduleExportEntry::NativeFile => {
@@ -560,6 +569,8 @@ fn paint_schedule_groups(
                     Some("系统日历导入未迁移，请改用下方「ICS 日历」导出后手动导入。".to_string());
             }
             ScheduleExportEntry::Ics => {
+                // ExportScreen.kt:430：导出目标独立于主页当前课表。
+                let transfers = app.repo.prefs_mut().get_holiday_transfers(table.id);
                 match share_payload(
                     ShareFormat::Ics,
                     table,
@@ -580,7 +591,8 @@ fn paint_schedule_groups(
                 }
             }
             ScheduleExportEntry::Xiaoai => {
-                // G10-054: 小爱课程表深链待实现(不在本批范围)。
+                // Android 的 voiceassist 接收宿主在桌面尚无等价接入；
+                // 协议、现有外链接口的边界及未核实部分见 docs/export-entry.md。
                 state.status = Some("小爱课程表导入尚未实现(G10-054, 待后续批次)。".to_string());
             }
         }
@@ -806,7 +818,7 @@ fn paint_table_picker(
     effective_id: Option<i64>,
 ) {
     let mut open = true;
-    egui::Window::new(EXPORT_PICK_TABLE)
+    egui::Window::new(resolve_string(EXPORT_PICK_TABLE))
         .open(&mut open)
         .collapsible(false)
         .resizable(true)
@@ -884,7 +896,7 @@ fn paint_picker_row(
                     if let Some(subtitle) = subtitle {
                         styled_label(
                             ui,
-                            subtitle,
+                            &resolve_string(subtitle),
                             TypeToken::LabelSmall,
                             if is_selected {
                                 scheme.on_primary_container
@@ -915,6 +927,148 @@ fn paint_picker_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct RestoreLocale(String);
+
+    impl Drop for RestoreLocale {
+        fn drop(&mut self) {
+            sleepy_app::render::strings::set_ui_locale(&self.0);
+        }
+    }
+
+    fn export_fixture(targets: bool) -> ShellApp {
+        use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+        let mut repo = sleepy_app::host::repo::Repo::new(
+            sleepy_core::db::open_memory().unwrap(),
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            (|| 1_700_000_000_000) as fn() -> i64,
+        );
+        if targets {
+            repo.insert_table(table(1, "用户课表")).unwrap();
+            repo.insert_period_table_stamped(period(9, "用户作息"));
+        }
+        let mut app = ShellApp::with_repo(repo, None);
+        app.test_now = Some(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 7)
+                .unwrap()
+                .and_hms_opt(8, 0, 0)
+                .unwrap(),
+        );
+        app.reload_data();
+        app
+    }
+
+    fn export_painted_text(app: &mut ShellApp, scene: usize) -> Vec<String> {
+        fn collect(shape: &egui::Shape, texts: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => texts.push(text.galley.job.text.clone()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, texts)),
+                _ => {}
+            }
+        }
+        let ctx = egui::Context::default();
+        sleepy_app::theme::fonts::install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        store_state(
+            &ctx,
+            ExportPageState {
+                show_picker: scene != 0,
+                export_period_table_id: (scene == 2)
+                    .then(|| app.repo.get_all_period_tables()[0].id),
+                ..Default::default()
+            },
+        );
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 2400.0),
+            )),
+            ..Default::default()
+        };
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let mut warm = ctx.run_ui(input.clone(), |ui| paint(app, ui, &scheme));
+        warm.textures_delta.clear();
+        let mut output = ctx.run_ui(input, |ui| paint(app, ui, &scheme));
+        output.textures_delta.clear();
+        let mut texts = Vec::new();
+        for clipped in &output.shapes {
+            collect(&clipped.shape, &mut texts);
+        }
+        texts
+    }
+
+    #[test]
+    fn export_page_and_target_picker_paint_selected_language() {
+        use sleepy_app::render::strings::{current_ui_locale, set_ui_locale};
+        let _restore = RestoreLocale(current_ui_locale());
+        let mut empty = export_fixture(false);
+        let mut app = export_fixture(true);
+        let mut original = None;
+        for locale in ["zh-CN", "en", "zh-CN"] {
+            set_ui_locale(locale);
+            let mut texts = export_painted_text(&mut empty, 0);
+            texts.extend(export_painted_text(&mut app, 1));
+            texts.extend(export_painted_text(&mut app, 2));
+            for key in [
+                EXPORT_TITLE,
+                EXPORT_NO_TABLE,
+                EXPORT_PICK_TABLE,
+                EXPORT_CURRENT_TABLE_BADGE,
+                PERIOD_TABLES_TITLE,
+                SETTINGS_EXPORT_SHARING,
+                SETTINGS_EXPORT_CALENDAR_ASSISTANTS,
+            ] {
+                assert!(!texts.iter().any(|text| text == key), "unresolved {key}");
+            }
+            if locale == "en" {
+                for expected in [
+                    "Export Timetable/Bell Schedule",
+                    "No schedule available to export",
+                    "Choose a timetable to export",
+                    "Current timetable",
+                    "0 courses · Term starts 2026-09-07",
+                    "Bell schedule · 8 periods/day",
+                    "Sharing",
+                    "Calendar and assistants",
+                ] {
+                    assert!(
+                        texts.iter().any(|text| text == expected),
+                        "missing {expected}: {texts:?}"
+                    );
+                }
+                for text in &texts {
+                    let fixed = text.replace("用户课表", "").replace("用户作息", "");
+                    assert!(
+                        !fixed.chars().any(
+                            |ch| matches!(ch, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+                        ),
+                        "{text:?}"
+                    );
+                }
+            } else {
+                for expected in [
+                    "导出课表/作息表",
+                    "暂无可导出的课表",
+                    "选择要导出的课表",
+                    "当前课表",
+                    "0 门课程 · 开学 2026-09-07",
+                    "作息表 · 8 节/天",
+                    "分享",
+                    "日历与助手",
+                ] {
+                    assert!(
+                        texts.iter().any(|text| text == expected),
+                        "missing {expected}: {texts:?}"
+                    );
+                }
+                if let Some(first) = &original {
+                    assert_eq!(&texts, first);
+                } else {
+                    original = Some(texts);
+                }
+            }
+        }
+    }
 
     fn table(id: i64, name: &str) -> TimeTable {
         TimeTable {
@@ -970,10 +1124,10 @@ mod tests {
 
     #[test]
     fn resolve_target_falls_back_to_current_table() {
-        let tables = vec![table(1, "G5")];
         let current = table(1, "G5");
+        let tables = vec![current.clone()];
         let target = resolve_target(&tables, &[], None, None, Some(&current));
-        assert_eq!(ExportTarget::Schedule(table(1, "G5")), target);
+        assert_eq!(ExportTarget::Schedule(current), target);
     }
 
     #[test]

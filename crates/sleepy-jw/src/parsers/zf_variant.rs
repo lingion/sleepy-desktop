@@ -187,15 +187,13 @@ pub fn parse(source: &str) -> Option<Vec<Course>> {
     parse_result(source).unwrap_or_default()
 }
 
-/// Table6/table6 重写通路保留基线异常上抛(fix2 F6 甲案, 控制器授权):
-/// parseClassTable 直调 JwOldZfParser.generateCourseList, 异常经 Result
-/// 传播到 registry exception 字段, 禁止静默空表冒充成功。table_tb 与
-/// table1 前两路维持 Option 语义; None 表示无 Table6/table6。
-/// Ok(None) = 无变体表; Err = Table6/table6 通路老正方异常。
+/// table_tb 坐标转换和 Table6/table6 重写通路保留基线异常上抛。
+/// 异常经 Result 传播到 registry exception 字段, 不返回部分课程或继续回退。
+/// Ok(None) 表示没有变体产物; Err 表示当前候选解析失败。
 pub fn parse_result(source: &str) -> Result<Option<Vec<Course>>, String> {
     let mut dom = Dom::parse(source);
     if let Some(table_tb) = dom.by_id("table_tb") {
-        let courses = parse_nested(dom.el(table_tb));
+        let courses = parse_nested(dom.el(table_tb))?;
         if !courses.is_empty() {
             return Ok(Some(courses));
         }
@@ -341,20 +339,20 @@ fn normalize_class_time(value: &str) -> String {
     format!("{{第{}-{end}周}}{parity}{after}", weeks[1])
 }
 
-fn parse_nested(table: ElementRef<'_>) -> Vec<Course> {
+fn parse_nested(table: ElementRef<'_>) -> Result<Vec<Course>, String> {
     let mut out = Vec::new();
     for cell in c::element_select(table, "td[id^=td_][rowspan]") {
         let id = cell.value().attr("id").unwrap_or("");
         let Some(coords) = c::match_entire("td_([1-7])-([0-9]+)", id) else {
             continue;
         };
-        // Kotlin toInt(): 溢出抛异常未捕获 — Rust total 化丢弃该 cell(记档偏差)。
-        let Some(day) = c::to_int(&coords[1]) else {
-            continue;
+        // JwZfVariantHtml.kt:74-75 的 toInt 溢出终止当前候选, 不跳格或回退。
+        let parse_coordinate = |value: &str| {
+            c::to_int(value)
+                .ok_or_else(|| format!("NumberFormatException: For input string: \"{value}\""))
         };
-        let Some(start) = c::to_int(&coords[2]) else {
-            continue;
-        };
+        let day = parse_coordinate(&coords[1])?;
+        let start = parse_coordinate(&coords[2])?;
         let Some(span) = c::to_int(cell.value().attr("rowspan").unwrap_or("")) else {
             continue;
         };
@@ -370,16 +368,18 @@ fn parse_nested(table: ElementRef<'_>) -> Vec<Course> {
             let room = c::trim(&c::text(paragraphs[2])).to_string();
             let teacher = c::trim(&c::text(paragraphs[3])).to_string();
             let weeks = c::trim(&c::text(paragraphs[4])).to_string();
+            // Kotlin Int 运算按 32 位回绕, 极值节次不能在 Rust debug 下 panic。
+            let end = start.wrapping_add(span).wrapping_sub(1);
             // Jsoup Element("div") 合成: name<br>教师 font<br>教室 font<br>周次(节次) font
             let field_html = format!(
                 "{}<br><font title=\"教师\">{}</font><br><font title=\"教室\">{}</font><br><font title=\"周次(节次)\">{}[{}-{}节]</font>",
                 escape_text(&name), escape_text(&teacher), escape_text(&room), escape_text(&weeks),
-                start, start + span - 1,
+                start, end,
             );
             out.extend(super::qz_convert(day, 1, &field_html));
         }
     }
-    out
+    Ok(out)
 }
 
 /// Jsoup .text(v) 的实体化输出(& < > 转义; Entities.EscapeMode.base)。

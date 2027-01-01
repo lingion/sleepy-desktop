@@ -199,6 +199,7 @@ pub(crate) fn paint_schedule(
     );
     // ScheduleScreen.kt:218–266 按整表课程分流，选中周为空仍保留正常视图。
     if app.pipeline.tables().is_empty() || app.pipeline.courses().is_empty() {
+        app.float_grid_effects.reset();
         app.schedule_snapshot = None;
         app.schedule_grid_rect = None;
         app.quick_add_state.dismiss();
@@ -207,7 +208,7 @@ pub(crate) fn paint_schedule(
         paint_populated_schedule(app, ui, scheme, dark, neutral);
     }
     let ui_style = app.repo.prefs().get_ui_style();
-    app.paint_share_sheet(ui, scheme, ui_style);
+    app.paint_share_sheet(ui, scheme, ui_style, dark);
 }
 
 // ScheduleScreen.kt:1031–1156。无表卡片居中，有表无课卡片靠上。
@@ -347,6 +348,7 @@ fn paint_populated_schedule(
         }
     }
     if app.schedule_view_mode == sleepy_app::screens::schedule::topbar::ViewMode::Full {
+        app.float_grid_effects.reset();
         // Full 周视图(FullWeekView/DetailPanel): week.rs 决策层消费。
         app.paint_full_week_page(ui, scheme, dark, neutral);
         return;
@@ -430,6 +432,13 @@ fn paint_populated_schedule(
         }
     };
     // 义务 13: 网格手势快照逐帧登记(空态早退 → None 清快照)。
+    let grid_effects = app.float_grid_effects.frame(
+        &app.float_state,
+        app.pipeline.selected_table_id(),
+        week,
+        ui.input(|input| input.time),
+    );
+    let grid_capture = sleepy_app::glass_host::neutral_blur::GridBlurCapture::begin(ui);
     app.schedule_snapshot = show_schedule_page_dated(
         ui,
         scheme,
@@ -461,6 +470,11 @@ fn paint_populated_schedule(
     }
     app.register_quick_add_cell_semantics(ui);
     app.paint_quick_add_capsule(ui, scheme);
+    if app.schedule_snapshot.is_some() {
+        grid_capture.paint(ui, grid_effects, scheme);
+    } else {
+        app.float_grid_effects.reset();
+    }
 }
 
 //  B00 路由接缝预埋: `paint_full_week_page` 原样搬迁到本文件, 行为零变化。
@@ -1343,6 +1357,7 @@ pub(crate) fn register_quick_add_cell_semantics(app: &mut ShellApp, ui: &mut egu
 /// 不经过此边沿, 会话态存活。切表不清(键域裁定 :551-555)。
 pub(crate) fn sync_schedule_session_lifecycle(app: &mut ShellApp, active: bool) {
     if app.schedule_session_active && !active {
+        app.float_grid_effects.reset();
         app.schedule_override_session.reset();
         // app-closeout 义务 8b: 离开课表页 remember 作用域销毁,
         // 选区态一并重置(ScheduleScreen.kt:168 remember 生命周期)。
@@ -1633,15 +1648,28 @@ mod schedule_session_state_tests {
             (ViewMode::Cards, ViewMode::Full),
             (ViewMode::Full, ViewMode::Cards),
         ] {
-            let mut app = minimal_app();
+            let (mut app, table_id, other_id) = two_table_app();
+            app.repo.undo_mut().clear();
+            let rows_before = app.repo.get_courses(table_id);
+            let other_before = app.repo.get_courses(other_id);
+            let table_before = app.repo.get_table(table_id);
+            let notifications = app.repo.refresh_widgets_requests();
             app.schedule_view_mode = from;
             app.quick_add_state.select(QuickAddRange {
                 day: 1,
                 start_node: 0,
                 end_node: 0,
             });
-            app.float_state.course = Some(sample_course());
+            app.float_state.course = Some(rows_before[0].clone());
+            app.float_state.dragging = true;
+            app.float_state.week = 3;
+            app.float_state.origin_week = 3;
+            app.float_state.origin_start_node = 1;
+            app.float_state.origin_end_node = 2;
+            app.float_state.start_node = 1;
+            app.float_state.end_node = 4;
             apply_view_mode_change(&mut app, to);
+            paint_once(&mut app, to);
             assert_eq!(app.schedule_view_mode, to, "{from:?}->{to:?}");
             assert!(
                 app.quick_add_state.selection.is_none(),
@@ -1651,6 +1679,14 @@ mod schedule_session_state_tests {
                 app.float_state.course.is_none(),
                 "{from:?}->{to:?} 应收掉浮卡"
             );
+            assert!(!app.float_state.dragging);
+            assert!(app.float_handler.is_none(), "切模式不得提交 pending 拉伸");
+            assert_eq!(app.repo.get_courses(table_id), rows_before);
+            assert_eq!(app.repo.get_courses(other_id), other_before);
+            assert_eq!(app.repo.get_table(table_id), table_before);
+            assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+            assert!(!app.repo.undo().has_snapshot());
+            assert!(!app.repo.undo().has_redo_snapshot());
         }
     }
 

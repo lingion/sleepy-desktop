@@ -25,6 +25,10 @@
 
 use egui::Color32;
 
+pub mod custom_theme;
+pub mod header;
+pub mod table_reminder;
+
 use crate::render::icons::{material_icons, paint_icon, Icon, KEYBOARD_ARROW_RIGHT_ROUNDED};
 use crate::screens::mine::model::{MineIcon, MineRoute, MineStat, MineViewModel};
 use crate::screens::mine::settings::layout::{
@@ -240,7 +244,9 @@ fn bold_text_format(token: TypeToken) -> egui::TextFormat {
 }
 
 /// styled_label 的 Bold 版, 字阶见 bold_text_format。
-fn styled_bold_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
+/// main.rs 属于另一个二进制 crate, 用不到 pub(crate) 的函数(线上编译/打包
+/// 会因此报 E0603), 改为 pub。
+pub fn styled_bold_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
     formatted_label(ui, text, bold_text_format(token), color);
 }
 
@@ -501,6 +507,7 @@ pub fn show_settings_icon_row(
         highlighted,
         show_top_separator,
         leading,
+        None,
     )
 }
 
@@ -520,8 +527,25 @@ pub fn show_settings_list_row(
     highlighted: bool,
     show_top_separator: bool,
     leading: Option<&Icon>,
+    // school-select-look-row 批新增: 覆盖 `mine_leading_box(style)` 给出的
+    // 前导图标边长(裸图标分支 icon_size / 盒装分支 box_size 内的
+    // icon_size), None 时沿用原尺寸不变。现有调用点(本文件内)均传
+    // None, 行为不变; 选校页玻璃行需要 24dp(安卓 SchoolRow 的
+    // `Icon(..., modifier = Modifier.size(24.dp))`), 与「我的页」行
+    // 通用的 22dp 裸图标不同, 故不复用 `mine_leading_box` 的固定值。
+    leading_icon_size: Option<f32>,
 ) -> bool {
     let has_desc = crate::screens::mine::settings::layout::shows_description(description);
+    let leading_box_of = |base: LeadingBox| -> LeadingBox {
+        match (base, leading_icon_size) {
+            (LeadingBox::BareIcon { .. }, Some(size)) => LeadingBox::BareIcon { icon_size: size },
+            (LeadingBox::Boxed { box_size, .. }, Some(size)) => LeadingBox::Boxed {
+                box_size,
+                icon_size: size,
+            },
+            (other, None) => other,
+        }
+    };
     if show_top_separator {
         let (rect, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
@@ -563,7 +587,7 @@ pub fn show_settings_list_row(
             // 行高居中, ui.vertical 子区又从行顶往下排(egui-0.38.0 src/ui.rs:2667-2672), 所以先量出
             // 前导、文字列与箭头, 定下整行高再逐个放入: 前导与箭头在定高的行里居中, 文字列用
             // allocate_ui_with_layout 给定宽高, 在行内居中(layout.rs:604-614、:639-653)。
-            let leading_side = leading.map(|_| match mine_leading_box(style) {
+            let leading_side = leading.map(|_| match leading_box_of(mine_leading_box(style)) {
                 LeadingBox::Boxed { box_size, .. } => box_size,
                 LeadingBox::BareIcon { icon_size } => icon_size,
             });
@@ -653,7 +677,7 @@ pub fn show_settings_list_row(
                 if style.is_glasmio() {
                     ui.add_space(GLASMIO_LEADING_PADDING_DP);
                 }
-                match mine_leading_box(style) {
+                match leading_box_of(mine_leading_box(style)) {
                     LeadingBox::Boxed {
                         box_size,
                         icon_size,
@@ -808,6 +832,7 @@ pub fn show_mine_page(
                                     entry.highlighted,
                                     entry.show_top_separator,
                                     entry.has_icon.then(|| mine_entry_icon(entry.icon, style)),
+                                    None,
                                 ) {
                                     action = Some(entry.route);
                                 }
@@ -833,6 +858,7 @@ pub fn show_mine_page(
                         view.about
                             .has_icon
                             .then(|| mine_entry_icon(view.about.icon, style)),
+                        None,
                     ) {
                         action = Some(view.about.route);
                     }
@@ -1960,6 +1986,55 @@ pub fn show_reminder_page(
     tomorrow_preview: &str,
     reliability: &ReliabilitySnapshot,
 ) -> Option<&'static str> {
+    use crate::render::expandable_card::ExpandableCardState;
+    use crate::screens::mine::settings::table_reminder::{table_reminder_view, TableReminderState};
+    let id = ui.scope_id().with("table_reminder_card");
+    let mut expanded = ui
+        .ctx()
+        .data(|data| data.get_temp::<ExpandableCardState>(id))
+        .unwrap_or_default();
+    let clicked = show_reminder_page_with_table_card(
+        ui,
+        scheme,
+        style,
+        gates,
+        attention,
+        choices,
+        before,
+        daily_choices,
+        today_preview,
+        tomorrow_preview,
+        reliability,
+        |ui, master| {
+            let view = table_reminder_view(
+                master,
+                None,
+                &TableReminderState::default(),
+                true,
+                style.is_glasmio(),
+            );
+            let _ = table_reminder::show_card(ui, scheme, style, &mut expanded, &view, false);
+        },
+    );
+    ui.ctx().data_mut(|data| data.insert_temp(id, expanded));
+    clicked
+}
+
+/// 真实宿主在原有卡片槽位注入数据库内容，其他提醒控件继续共用同一绘制入口。
+pub fn show_reminder_page_with_table_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    gates: &mut ReminderGatesSnapshot,
+    attention: bool,
+    choices: &mut DateRuleChoices,
+    before: &mut BeforeClassState,
+    daily_choices: &mut DailyReminderChoices,
+    today_preview: &str,
+    tomorrow_preview: &str,
+    reliability: &ReliabilitySnapshot,
+    mut table_card: impl FnMut(&mut egui::Ui, bool),
+) -> Option<&'static str> {
     use crate::screens::mine::settings::reminder::{reminder_page_rows, ReminderPageRowKind};
     let mut clicked_key = None;
     for row in reminder_page_rows(gates, attention) {
@@ -1974,19 +2049,8 @@ pub fn show_reminder_page(
                 ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::TableReminderCard { master_enabled } => {
-                if show_settings_row(
-                    ui,
-                    scheme,
-                    style,
-                    row.key,
-                    None,
-                    master_enabled,
-                    false,
-                    false,
-                    false,
-                ) {
-                    clicked_key = Some(row.key);
-                }
+                table_card(ui, master_enabled);
+                ui.add_space(REMINDER_CARD_GAP_DP);
             }
             ReminderPageRowKind::BeforeClassCard => {
                 if before_class::show(ui, scheme, style, gates, before) {

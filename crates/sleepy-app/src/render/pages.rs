@@ -15,7 +15,7 @@ use sleepy_core::time_table::time_slots_for;
 use crate::screens::schedule::grid::{
     col_gap_scaled_dp, column_width_dp, day_head_corner_dp, day_head_height_dp,
     detect_display_row_indexes, fit_row_height_dp, grid_padding_dp, meal_gap_extra_dp,
-    min_time_width_dp, row_gap_scaled_dp, select_visible_slots, GridGeometry,
+    row_gap_scaled_dp, select_visible_slots, GridGeometry,
 };
 use crate::screens::today::model::{
     course_card, empty_state, ongoing_course_ids, section_action, section_title,
@@ -612,78 +612,12 @@ pub struct ScheduleGridSnapshot {
     pub conflict_hits: Vec<crate::render::conflict_paint::ConflictHit>,
 }
 
-/// 时间列宽(基线 CourseTableView.kt:343-374 timeW): three_line 走 threeLineWidthDp(全部行,
-/// 悬挂量), 其余走 legacyTimeWidthDp(不传 centerTime, 对齐方式不改列宽; 隐藏时间时取全部行的
-/// 最长标签, 否则取非占位行的 dash 轴列宽), 都不小于 46 x scale。行取网格实际画出的行(安卓
-/// renderSlots)。墨迹宽按基准字号实测(PeriodHeaderCellContent.kt:31-40: 时间 11 x scale, 标签
-/// 12 x scale SemiBold, 桌面对应 medium_family); 安卓 measure().size 是整数 px, 这里同样换成
-/// 设备像素后向上取整。字号与课程块文字一样按点取, 不另乘 font_scale。
 fn period_header_time_width_dp(
     painter: &egui::Painter,
     slots: &[sleepy_core::time_table::TimeSlot],
     env: &SchedulePageEnv,
 ) -> f32 {
-    use crate::render::measure::{PainterMeasurer, TextMeasurer};
-    use crate::screens::schedule::header::{
-        header_label_text, legacy_time_width_dp, three_line_width_dp, LegacyDashRowInk,
-        PeriodHeaderMetrics, BASE_LABEL_SP, BASE_TIME_SP, MAX_LABEL_SP,
-    };
-    let time_m = PainterMeasurer::new(painter, egui::FontFamily::Proportional);
-    let label_m = PainterMeasurer::new(painter, crate::theme::fonts::medium_family());
-    let time_size = BASE_TIME_SP * env.scale;
-    let label_size = BASE_LABEL_SP * env.scale;
-    let time_px = |text: &str| (time_m.text_width(text, time_size) * env.density).ceil();
-    let label_px = |slot: &sleepy_core::time_table::TimeSlot| {
-        let text = header_label_text(
-            slot.node_start,
-            slot.node_end,
-            env.header_style,
-            env.header_show_x,
-        );
-        (label_m.text_width(&text, label_size) * env.density).ceil()
-    };
-    let width = if env.header_layout == "three_line" {
-        let rows: Vec<PeriodHeaderMetrics> = slots
-            .iter()
-            .map(|slot| PeriodHeaderMetrics {
-                start_width: time_px(&slot.display_start),
-                end_width: time_px(&slot.display_end),
-                label_width: label_px(slot),
-                show_x: env.header_show_x && slot.node_start == slot.node_end,
-            })
-            .collect();
-        // threeLineWidthDp 的 targetLabelSp 默认 16, 即自适应标签字号上限。
-        three_line_width_dp(
-            &rows,
-            env.header_hanging,
-            MAX_LABEL_SP,
-            env.scale,
-            env.density,
-        )
-    } else {
-        let rows: Vec<LegacyDashRowInk> = slots
-            .iter()
-            .filter(|slot| !slot.is_placeholder())
-            .map(|slot| LegacyDashRowInk {
-                label_px: label_px(slot),
-                time_left_px: time_px(&slot.display_start),
-                dash_px: time_px("-"),
-                time_right_px: time_px(&slot.display_end),
-                label_height_px: 0.0,
-                time_height_px: 0.0,
-            })
-            .collect();
-        let label_widths: Vec<f32> = slots.iter().map(label_px).collect();
-        legacy_time_width_dp(
-            &label_widths,
-            &rows,
-            env.scale,
-            env.density,
-            env.header_hide_time,
-            false,
-        )
-    };
-    width.max(min_time_width_dp(env.scale))
+    crate::render::period_header_paint::column_width_dp(painter, slots, env, false)
 }
 
 /// 周网格页(基线 CourseTableView 几何消费): 表头日名 + 时间列 + 课程卡。
@@ -931,210 +865,22 @@ pub fn show_schedule_page_dated(
     // 时间列 + 分隔线 + 课程卡。
     let cols_left = body_left + time_w + gap_w;
     let body_y0 = body_top + head_h + gap_h;
-    // 节次卡(基线 SingleTimeHeadCell CourseTableView.kt:1643-1697: 8×scale×min(cornerRatio,1)
-    // 圆角、surfaceContainerLow 底、3×scale 内边距; PeriodHeaderCellContent.kt 三类内容:
-    // three_line 三行(:255-386 列级字号 + 列级排布 + 行内守卫 + ink union 居中),
-    // legacy hideTime 单行缩字(:408-427), legacy 两行(:432-500 dash 轴 + 列级 union 垂直)。
-    use crate::render::measure::{PainterMeasurer, TextMeasurer};
-    use crate::screens::schedule::header::{
-        adaptive_font_for_column, header_label_text, hide_time_font_scale, ink_union_placement,
-        legacy_column_vertical_fit, legacy_dash_column_px, legacy_row_offsets,
-        solve_column_placement, three_line_guard_scale, LegacyDashRowInk, PeriodHeaderMetrics,
-        RowConstraint, BASE_LABEL_SP, BASE_TIME_SP, MAX_LABEL_SP, PERIOD_HEADER_CARD_PAD_DP,
-    };
-    let time_measurer = PainterMeasurer::new(painter, egui::FontFamily::Proportional);
-    let label_measurer = PainterMeasurer::new(painter, crate::theme::fonts::medium_family());
-    let time_size = BASE_TIME_SP * env.scale;
-    let label_size = BASE_LABEL_SP * env.scale;
-    let px = |w: f32| (w * env.density).ceil();
-    let card_pad = PERIOD_HEADER_CARD_PAD_DP * env.scale;
-    let card_corner = 8.0 * env.scale * env.corner_ratio.min(1.0);
-    // 卡内容高(基线 CourseTableView.kt:512-521): 最矮非占位行 rowHeightAt − gapH − 2×pad。
-    let content_h_dp = (row_h - gap_h - 2.0 * card_pad).max(1.0);
-    let content_h_px = content_h_dp * env.density;
-    let rows: Vec<(&sleepy_core::time_table::TimeSlot, String)> = visible
+    let header_cards: Vec<_> = visible
         .slots
         .iter()
-        .filter(|slot| !slot.is_placeholder())
-        .map(|slot| {
-            let label = header_label_text(
-                slot.node_start,
-                slot.node_end,
-                env.header_style,
-                env.header_show_x,
-            );
-            (slot, label)
-        })
-        .collect();
-    let is_three_line = env.header_layout == "three_line";
-    // 三行列级字号(:523-564, 卡宽 240 固定)与列级排布(:600-621, 基准字号宽 × 16/12)。
-    let (column_font, placements) = if is_three_line {
-        let projection = MAX_LABEL_SP / BASE_LABEL_SP;
-        let mut constraints: Vec<RowConstraint> = Vec::with_capacity(rows.len());
-        let mut metrics: Vec<PeriodHeaderMetrics> = Vec::with_capacity(rows.len());
-        for (slot, label) in &rows {
-            let start_px = px(time_measurer.text_width(&slot.display_start, time_size));
-            let end_px = px(time_measurer.text_width(&slot.display_end, time_size));
-            let label_px = px(label_measurer.text_width(label, label_size));
-            let time_max_px = start_px.max(end_px);
-            constraints.push(RowConstraint {
-                ink_width_sp: (time_max_px + label_px) / env.density,
-                time_max_width_sp: time_max_px / env.density,
-                label_width_sp: label_px / env.density,
-            });
-            metrics.push(PeriodHeaderMetrics {
-                start_width: start_px * projection,
-                end_width: end_px * projection,
-                label_width: label_px * projection,
-                show_x: env.header_show_x && slot.node_start == slot.node_end,
-            });
-        }
-        let font = adaptive_font_for_column(240.0, content_h_dp, &constraints);
-        (
-            Some(font),
-            solve_column_placement(&metrics, env.header_hanging),
-        )
-    } else {
-        (None, Vec::new())
-    };
-    // legacy 两行列级几何(:565-590 dash 轴、:396-449 行墨迹与列级 union 垂直)。
-    // 行高取样式 lineHeight(headerLabelStyle 14×scale、headerTimeStyle 13×scale)。
-    let legacy_rows: Vec<LegacyDashRowInk> = rows
-        .iter()
-        .map(|(slot, label)| LegacyDashRowInk {
-            label_px: px(label_measurer.text_width(label, label_size)),
-            time_left_px: px(time_measurer.text_width(&slot.display_start, time_size)),
-            dash_px: px(time_measurer.text_width("-", time_size)),
-            time_right_px: px(time_measurer.text_width(&slot.display_end, time_size)),
-            label_height_px: 14.0 * env.scale * env.density,
-            time_height_px: 13.0 * env.scale * env.density,
-        })
-        .collect();
-    let legacy_column = legacy_dash_column_px(&legacy_rows, 0.0);
-    let legacy_vertical = legacy_column_vertical_fit(
-        &legacy_rows,
-        content_h_px,
-        0.6,
-        2.0 * env.scale * env.density,
-    );
-    let label_font = crate::theme::fonts::medium_family();
-    let center_time = env.header_time_alignment == "center";
-    let mut row_cursor = 0usize;
-    for (row_index, slot) in visible.slots.iter().enumerate() {
-        // 标签行顶取课程卡同一套行坐标(基线 CourseTableView.kt:1099 offset(y = yOfRows(i))):
-        // 不另设游标逐行累加, 否则每行比卡片网格多走 gapH, 越往下偏得越多。
-        let row_top = body_y0 + geometry.y_of_rows(row_index as f32, row_h, band);
-        if slot.is_placeholder() {
-            // 占位行(TimeTableUtils.kt:241-248): 不画节次号与时间, 只占几何位。
-            continue;
-        }
-        let row_i = row_cursor;
-        row_cursor += 1;
-        let label_text = &rows[row_i].1;
-        // 卡体(:1661-1670): 行高 rowHeightAt − gapH, 圆角裁剪, surfaceContainerLow 底, 内边距。
-        let card_rect = Rect::from_min_size(
-            egui::pos2(body_left, row_top),
-            Vec2::new(time_w, (row_h - gap_h).max(0.0)),
-        );
-        painter.rect_filled(card_rect, card_corner, scheme.surface_container_low);
-        let content = card_rect.shrink(card_pad);
-        let card_painter = &painter.with_clip_rect(card_rect);
-        if let Some(font0) = column_font {
-            // 三行(:275-386): 自适应字号 → 行内不重叠守卫 → 实测宽 → 列级排布 + ink union 居中。
-            let placement = placements[row_i];
-            let mut font = font0;
-            let mut start_size = font.time_size * env.scale;
-            let mut label_size_scaled = font.label_size * env.scale;
-            let mut start_w = px(time_measurer.text_width(&slot.display_start, start_size));
-            let mut end_w = px(time_measurer.text_width(&slot.display_end, start_size));
-            let mut label_w = px(label_measurer.text_width(label_text, label_size_scaled));
-            let mut start_h = font.time_size * 1.25 * env.scale * env.density;
-            let mut label_h = font.label_size * 1.25 * env.scale * env.density;
-            let guard = three_line_guard_scale(content_h_px, start_h + label_h + start_h);
-            if guard < 1.0 {
-                font.time_size = (font.time_size * guard).max(0.1);
-                font.label_size = (font.label_size * guard).max(0.1);
-                start_size = font.time_size * env.scale;
-                label_size_scaled = font.label_size * env.scale;
-                start_w = px(time_measurer.text_width(&slot.display_start, start_size));
-                end_w = px(time_measurer.text_width(&slot.display_end, start_size));
-                label_w = px(label_measurer.text_width(label_text, label_size_scaled));
-                start_h = font.time_size * 1.25 * env.scale * env.density;
-                label_h = font.label_size * 1.25 * env.scale * env.density;
+        .enumerate()
+        .map(|(row_index, slot)| {
+            let row_top = body_y0 + geometry.y_of_rows(row_index as f32, row_h, band);
+            crate::render::period_header_paint::HeaderCard {
+                slot,
+                rect: Rect::from_min_size(
+                    egui::pos2(body_left, row_top),
+                    Vec2::new(time_w, (row_h - gap_h).max(0.0)),
+                ),
             }
-            let ink = ink_union_placement(&placement, start_w.max(end_w), label_w);
-            let total_h = start_h + label_h + start_h;
-            let center = content.center();
-            let content_top = center.y - total_h / env.density / 2.0;
-            let content_left = center.x - ink.width / env.density / 2.0;
-            let time_left = content_left + ink.time_left / env.density;
-            card_painter.text(
-                egui::pos2(time_left, content_top),
-                Align2::LEFT_TOP,
-                &slot.display_start,
-                FontId::proportional(start_size),
-                scheme.on_surface_variant,
-            );
-            card_painter.text(
-                egui::pos2(content_left + ink.label_left / env.density, center.y),
-                Align2::LEFT_CENTER,
-                label_text,
-                FontId::new(label_size_scaled, label_font.clone()),
-                scheme.on_surface,
-            );
-            card_painter.text(
-                egui::pos2(time_left, content_top + total_h / env.density),
-                Align2::LEFT_BOTTOM,
-                &slot.display_end,
-                FontId::proportional(start_size),
-                scheme.on_surface_variant,
-            );
-            continue;
-        }
-        if env.header_hide_time {
-            // hideTime(:408-427): 单行只画节次号, 卡高装不下标签行高时按卡高/标签行高缩字,
-            // 下限 0.6; 在卡内容框内水平垂直居中。
-            let font_scale = hide_time_font_scale(content_h_px, 14.0 * env.scale * env.density);
-            card_painter.text(
-                content.center(),
-                Align2::CENTER_CENTER,
-                label_text,
-                FontId::new(BASE_LABEL_SP * env.scale * font_scale, label_font.clone()),
-                scheme.on_surface,
-            );
-            continue;
-        }
-        // legacy 两行(:432-500): 列级 dash 轴 + 列级 union 垂直(字号 × fontScale), 标签
-        // 以轴居中、时间串 dash 坐轴, 两行按 union 解绝对定位。
-        let row_ink = &legacy_rows[row_i];
-        let (label_left_px, time_left_px) =
-            legacy_row_offsets(row_ink, legacy_column.dash_center_x, center_time);
-        let effective = env.scale * legacy_vertical.font_scale;
-        let top = content.top();
-        card_painter.text(
-            egui::pos2(
-                content.left() + label_left_px / env.density,
-                top + legacy_vertical.label_top_px / env.density,
-            ),
-            Align2::LEFT_TOP,
-            label_text,
-            FontId::new(BASE_LABEL_SP * effective, label_font.clone()),
-            scheme.on_surface,
-        );
-        let time_text = format!("{}-{}", slot.display_start, slot.display_end);
-        card_painter.text(
-            egui::pos2(
-                content.left() + time_left_px / env.density,
-                top + legacy_vertical.time_top_px / env.density,
-            ),
-            Align2::LEFT_TOP,
-            &time_text,
-            FontId::proportional(BASE_TIME_SP * effective),
-            scheme.on_surface_variant,
-        );
-        // 长课间带不画任何东西(基线 CourseTableView.kt:1057 起只在 showSeparators 打开时给竖线
-        // 断段、画带上缘横线, 没有对带区的填充; 桌面没有分隔线), 带里露出网格底色。
-    }
+        })
+        .collect();
+    crate::render::period_header_paint::paint_column(painter, scheme, env, &header_cards, None);
 
     // 义务 13 接缝: 逐卡命中矩形(本地域, 供宿主长按浮起入口)。
     let mut card_hits: Vec<(Course, Rect)> = Vec::new();
@@ -1371,10 +1117,68 @@ pub(crate) fn quad_bezier_polyline(p0: Pos2, ctrl: Pos2, p1: Pos2) -> Vec<Pos2> 
         .collect()
 }
 
+/// 去掉相邻重复点(圆角半径为 0 时 `arc_polyline` 会在同一点上重复落子,
+/// 或裁剪恰落在原有顶点上时产生贴脸重合点), 容差 1e-3。
+fn dedup_adjacent_points(points: Vec<Pos2>) -> Vec<Pos2> {
+    let mut out: Vec<Pos2> = Vec::with_capacity(points.len());
+    for p in points {
+        let too_close = out
+            .last()
+            .map(|last| (*last - p).length() <= 1e-3)
+            .unwrap_or(false);
+        if !too_close {
+            out.push(p);
+        }
+    }
+    // 首尾重合时也去重(闭合多边形不需要重复的首尾点)。
+    if out.len() > 1 && (out[0] - out[out.len() - 1]).length() <= 1e-3 {
+        out.pop();
+    }
+    out
+}
+
+/// 半平面有向距离: `score <= 0` 一侧保留。用于 Sutherland-Hodgman 凸裁剪
+/// 单条边: 折痕所在直线 (right-f,top)-(right,top+f) 的隐式方程
+/// `(x-(right-f)) - (y-top) = 0`, 保留该值 <=0 的一侧(主体), 裁掉右上角。
+fn fold_line_score(p: Pos2, right: f32, top: f32, f: f32) -> f32 {
+    (p.x - (right - f)) - (p.y - top)
+}
+
+/// Sutherland-Hodgman 单半平面裁剪: 保留 `score(p) <= 0` 的顶点, 跨越边界的
+/// 边按线性插值求交点补上, 多边形须已闭合(首尾隐式相连, 不要求重复首尾点)。
+fn clip_polygon_halfplane(points: &[Pos2], score: impl Fn(Pos2) -> f32) -> Vec<Pos2> {
+    if points.is_empty() {
+        return Vec::new();
+    }
+    let n = points.len();
+    let mut out = Vec::with_capacity(n + 1);
+    for i in 0..n {
+        let curr = points[i];
+        let prev = points[(i + n - 1) % n];
+        let s_curr = score(curr);
+        let s_prev = score(prev);
+        let curr_in = s_curr <= 0.0;
+        let prev_in = s_prev <= 0.0;
+        if curr_in != prev_in {
+            // 边跨越边界, 按两端有向距离线性插值求交点。
+            let t = s_prev / (s_prev - s_curr);
+            out.push(prev + (curr - prev) * t);
+        }
+        if curr_in {
+            out.push(curr);
+        }
+    }
+    out
+}
+
 /// 右上角真裁角的圆角矩形多边形(折角样式顶卡/拼条成员底色与描边单一
-/// 几何真源): 左上/左下/右下仍走圆角弧(各 >=6 段折线近似), 右上角沿
-/// 折痕 (w-f,0)-(w,f) 直切, 缺角处不再被此多边形覆盖(由调用方露出下层
-/// 内容)。corner 已限制到不超过矩形短边一半与 cut 本身, 避免反折。
+/// 几何真源, 对位安卓 FoldCutShape——ConflictCard.kt:154-178, 圆角矩形减去
+/// 右上三角): 先按 `arc_polyline` 画出四角都带圆弧的完整圆角矩形(顺序
+/// 左上→右上→右下→左下), 再用半平面(折痕直线 (right-f,top)-(right,top+f),
+/// 保留主体一侧)做一次 Sutherland-Hodgman 凸裁剪, 跨界边补插值交点;
+/// 不再是"圆角矩形 + 直切折线"的拼接近似——圆角大于裁角、或两者之和超过
+/// 矩形宽度时也不会反折。corner 已限制到不超过矩形短边一半, cut 已限制到
+/// 不超过矩形宽高, f 为 0 时裁剪是恒等变换, 直接返回完整圆角矩形。
 pub(crate) fn fold_cut_polygon(rect: Rect, corner: f32, cut: f32) -> Vec<Pos2> {
     let r = corner
         .max(0.0)
@@ -1389,10 +1193,13 @@ pub(crate) fn fold_cut_polygon(rect: Rect, corner: f32, cut: f32) -> Vec<Pos2> {
         180.0,
         270.0,
     ));
-    // 顶边 → 折痕起点。
-    points.push(Pos2::new(rect.right() - f, rect.top()));
-    // 折痕直切到右边。
-    points.push(Pos2::new(rect.right(), rect.top() + f));
+    // 右上角弧: 从顶边切点(270°)转到右边切点(360°)。
+    points.extend(arc_polyline(
+        Pos2::new(rect.right() - r, rect.top() + r),
+        r,
+        270.0,
+        360.0,
+    ));
     // 右下角弧: 从右边切点(0°)转到底边切点(90°)。
     points.extend(arc_polyline(
         Pos2::new(rect.right() - r, rect.bottom() - r),
@@ -1400,14 +1207,21 @@ pub(crate) fn fold_cut_polygon(rect: Rect, corner: f32, cut: f32) -> Vec<Pos2> {
         0.0,
         90.0,
     ));
-    // 左下角弧: 从右边切点(90°)转到底边切点(180°)。
+    // 左下角弧: 从底边切点(90°)转到左边切点(180°)。
     points.extend(arc_polyline(
         Pos2::new(rect.left() + r, rect.bottom() - r),
         r,
         90.0,
         180.0,
     ));
-    points
+    let points = dedup_adjacent_points(points);
+    if f <= 0.0 {
+        return points;
+    }
+    let right = rect.right();
+    let top = rect.top();
+    let clipped = clip_polygon_halfplane(&points, |p| fold_line_score(p, right, top, f));
+    dedup_adjacent_points(clipped)
 }
 
 /// 卡内文字管线(CourseOverlayCard 文字段): 浮卡(FloatingOccurrenceCard
@@ -3722,5 +3536,118 @@ mod multiply_alpha_tests {
             crate::render::theme::multiply_alpha(translucent, factor),
             translucent.gamma_multiply(factor)
         );
+    }
+}
+
+#[cfg(test)]
+mod fold_cut_polygon_tests {
+    use super::fold_cut_polygon;
+    use egui::{Pos2, Rect};
+
+    fn rect() -> Rect {
+        Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(120.0, 80.0))
+    }
+
+    fn has_point_near(points: &[Pos2], target: Pos2, eps: f32) -> bool {
+        points.iter().any(|p| (*p - target).length() <= eps)
+    }
+
+    /// 凸性断言: 相邻边叉积应同号(容许 1e-3 判零), 供多条测试复用。
+    fn assert_convex(points: &[Pos2]) {
+        let n = points.len();
+        assert!(n >= 3, "多边形应至少有三个顶点, 实际点集: {points:?}");
+        let mut sign = 0.0_f32;
+        for i in 0..n {
+            let a = points[i];
+            let b = points[(i + 1) % n];
+            let c = points[(i + 2) % n];
+            let ab = b - a;
+            let bc = c - b;
+            let cross = ab.x * bc.y - ab.y * bc.x;
+            if cross.abs() <= 1e-3 {
+                continue;
+            }
+            if sign == 0.0 {
+                sign = cross.signum();
+            } else {
+                assert!(
+                    cross.signum() == sign,
+                    "顶点 {i} 处叉积符号应与其余顶点一致, 多边形应保持凸, 实际点集: {points:?}"
+                );
+            }
+        }
+    }
+
+    /// 圆角小于裁角时, 折痕两端点 (right-f,top) 与 (right,top+f) 都应是
+    /// 多边形上的真实顶点(来自跨界边的插值交点), 误差 0.01。
+    #[test]
+    fn fold_endpoints_are_on_polygon_when_corner_less_than_cut() {
+        let rect = rect();
+        let corner = 6.0;
+        let cut = 20.0;
+        let poly = fold_cut_polygon(rect, corner, cut);
+        let p1 = Pos2::new(rect.right() - cut, rect.top());
+        let p2 = Pos2::new(rect.right(), rect.top() + cut);
+        assert!(
+            has_point_near(&poly, p1, 0.01),
+            "折痕起点 {p1:?} 应在多边形上, 实际点集: {poly:?}"
+        );
+        assert!(
+            has_point_near(&poly, p2, 0.01),
+            "折痕终点 {p2:?} 应在多边形上, 实际点集: {poly:?}"
+        );
+        assert_convex(&poly);
+    }
+
+    /// corner < cut 但数值更大的一组参数(修复前在此组参数下会反折, 不是
+    /// 凸多边形; 修复后保持凸): 补这一条是因为 corner=6/cut=20 与
+    /// corner=24/cut=6 这两组在修复前的旧算法下本就是凸的, 测不出提交
+    /// 4357f49 修的问题。
+    #[test]
+    fn polygon_stays_convex_for_corner40_cut44() {
+        let rect = rect();
+        let corner = 40.0;
+        let cut = 44.0;
+        assert!(corner + cut <= rect.width());
+        let poly = fold_cut_polygon(rect, corner, cut);
+        assert_convex(&poly);
+    }
+
+    /// 圆角大于裁角时, 所有顶点都应满足折痕半平面(不反折), 且都落在原矩形内
+    /// (裁剪只会削去角, 不会越出矩形边界)。
+    #[test]
+    fn all_points_satisfy_halfplane_and_stay_inside_rect_when_corner_exceeds_cut() {
+        let rect = rect();
+        let corner = 24.0;
+        let cut = 6.0;
+        let poly = fold_cut_polygon(rect, corner, cut);
+        assert!(poly.len() > 4, "裁角多边形顶点数应远超矩形四角");
+        let right = rect.right();
+        let top = rect.top();
+        for p in &poly {
+            let score = (p.x - (right - cut)) - (p.y - top);
+            assert!(
+                score <= 1e-3,
+                "顶点 {p:?} 应满足折痕半平面(score={score}), 不应反折"
+            );
+            assert!(
+                rect.expand(0.01).contains(*p),
+                "顶点 {p:?} 应落在原矩形内(容差 0.01)"
+            );
+        }
+        assert_convex(&poly);
+    }
+
+    /// 圆角与裁角之和超过矩形宽度时, 多边形仍应保持凸(相邻边叉积同号,
+    /// 容许 1e-3)。
+    #[test]
+    fn polygon_stays_convex_when_corner_plus_cut_exceeds_width() {
+        let rect = rect();
+        let corner = 70.0;
+        let cut = 70.0;
+        assert!(corner + cut > rect.width());
+        let poly = fold_cut_polygon(rect, corner, cut);
+        assert!(poly.len() >= 3, "退化输入也应产出至少三点的多边形");
+        assert_convex(&poly);
     }
 }

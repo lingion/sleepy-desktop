@@ -29,7 +29,7 @@ use egui::{Color32, FontId, Pos2, Rect, Response, Sense, Ui, Vec2};
 use crate::render::icons::Icon;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
-use crate::theme::type_scale::{text_format, TypeToken};
+use crate::theme::type_scale::{line_height, text_format, TypeToken};
 
 /// 最小高度(dp),对照安卓 `TextField` 默认最小高度。
 pub const MIN_HEIGHT: f32 = 56.0;
@@ -71,6 +71,11 @@ pub struct FilledTextFieldOptions<'a> {
     pub trailing_icon: Option<TrailingIcon<'a>>,
     /// 框体宽度;None 时随 `Ui` 可用宽度铺满。
     pub width: Option<f32>,
+    /// 多行模式(最少行数, 最多行数); `None` 时按单行, 尺寸与原行为完全
+    /// 一致。为 `Some` 时按当前文字实际排版行数(夹在最少/最多行之间)算
+    /// 框高, 超出最多行时在输入区内竖向滚动, 不画到框外(对照安卓
+    /// `AddCourseScreen.kt:1636-1645` `minLines`/`maxLines`)。
+    pub lines: Option<(usize, usize)>,
     /// 稳定 id 来源,多实例同屏复用时用于区分持久状态。
     pub id_salt: Option<&'a str>,
 }
@@ -87,6 +92,7 @@ impl<'a> Default for FilledTextFieldOptions<'a> {
             suffix: None,
             trailing_icon: None,
             width: None,
+            lines: None,
             id_salt: None,
         }
     }
@@ -139,7 +145,41 @@ pub fn filled_text_field(
         .unwrap_or(0.0);
 
     let response = ui.vertical(|ui| {
-        let desired_size = Vec2::new(width, MIN_HEIGHT);
+        let input_horizontal_span =
+            (width - 2.0 * HORIZONTAL_PADDING - trailing_width - suffix_width).max(1.0);
+        let has_label_for_sizing = options.label.map(|l| !l.is_empty()).unwrap_or(false);
+
+        // 多行模式先按当前文字实际排版行数算框高(夹在最少/最多行之间);
+        // 行高与下方 TextEdit 排版同用 BodyLarge 行高,不自己另编一套。
+        let multiline_rows = options.lines.map(|(min_lines, max_lines)| {
+            let font_id: FontId = text_format(TypeToken::BodyLarge).font_id;
+            let galley = ui.fonts_mut(|f| {
+                f.layout(
+                    value.clone(),
+                    font_id,
+                    scheme.on_surface,
+                    input_horizontal_span,
+                )
+            });
+            galley.rows.len().max(1).clamp(min_lines, max_lines)
+        });
+
+        let desired_height = if let Some(rows) = multiline_rows {
+            let row_height = line_height(TypeToken::BodyLarge);
+            let rows_height = rows as f32 * row_height;
+            (if has_label_for_sizing {
+                LABEL_FLOAT_TOP_PADDING
+                    + LABEL_SMALL_LINE_HEIGHT
+                    + rows_height
+                    + CONTENT_VERTICAL_PADDING_WITH_LABEL
+            } else {
+                2.0 * CONTENT_VERTICAL_PADDING_NO_LABEL + rows_height
+            })
+            .max(MIN_HEIGHT)
+        } else {
+            MIN_HEIGHT
+        };
+        let desired_size = Vec2::new(width, desired_height);
         let (rect, outer_response) = ui.allocate_exact_size(desired_size, Sense::click());
 
         let painter = ui.painter();
@@ -202,12 +242,22 @@ pub fn filled_text_field(
             )
         };
 
-        let mut text_edit = egui::TextEdit::singleline(value)
-            .id(field_id)
-            .frame(egui::Frame::NONE)
-            .font(text_format(TypeToken::BodyLarge).font_id)
-            .text_color(scheme.on_surface)
-            .interactive(options.enabled);
+        let mut text_edit = if options.lines.is_some() {
+            egui::TextEdit::multiline(value)
+                .id(field_id)
+                .frame(egui::Frame::NONE)
+                .font(text_format(TypeToken::BodyLarge).font_id)
+                .text_color(scheme.on_surface)
+                .interactive(options.enabled)
+                .desired_rows(1)
+        } else {
+            egui::TextEdit::singleline(value)
+                .id(field_id)
+                .frame(egui::Frame::NONE)
+                .font(text_format(TypeToken::BodyLarge).font_id)
+                .text_color(scheme.on_surface)
+                .interactive(options.enabled)
+        };
         if let Some(hint) = options.hint.filter(|_| !has_label || is_floating) {
             text_edit = text_edit.hint_text(hint);
         }
@@ -222,12 +272,24 @@ pub fn filled_text_field(
         } else {
             scheme.primary
         };
-        let text_response = ui
-            .scope(|ui| {
+        let text_response = if options.lines.is_some() {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(input_rect), |ui| {
+                ui.visuals_mut().text_cursor.stroke.color = cursor_color;
+                egui::ScrollArea::vertical()
+                    .id_salt(field_id.with("multiline_scroll"))
+                    .max_height(input_rect.height())
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| ui.add(text_edit))
+                    .inner
+            })
+            .inner
+        } else {
+            ui.scope(|ui| {
                 ui.visuals_mut().text_cursor.stroke.color = cursor_color;
                 ui.put(input_rect, text_edit)
             })
-            .inner;
+            .inner
+        };
 
         // 点击框内任何空白处(含上下内边距区)都应获得焦点。
         if options.enabled && outer_response.clicked() && !text_response.has_focus() {
@@ -252,7 +314,13 @@ pub fn filled_text_field(
                 // 占位态:标签与输入内容同基线居中显示在框内。
                 let font_id: FontId = text_format(TypeToken::BodyLarge).font_id;
                 let galley = painter.layout_no_wrap(label.to_string(), font_id, label_color);
-                let label_pos = Pos2::new(input_left, rect.center().y - galley.size().y / 2.0);
+                let label_pos = if options.lines.is_some() {
+                    // 多行占位态:标签画在输入区第一行的位置(框顶加
+                    // CONTENT_VERTICAL_PADDING_NO_LABEL),不垂直居中。
+                    Pos2::new(input_left, rect.top() + CONTENT_VERTICAL_PADDING_NO_LABEL)
+                } else {
+                    Pos2::new(input_left, rect.center().y - galley.size().y / 2.0)
+                };
                 painter.galley(label_pos, galley, label_color);
             }
         }
@@ -726,5 +794,235 @@ mod tests {
             assert!(!response_b.text.has_focus(), "B 不应连带获得焦点");
         });
         output.textures_delta.clear();
+    }
+
+    /// `lines` 为 `None` 时框高仍为 56(与原行为完全一致)。
+    #[test]
+    fn lines_none_keeps_min_height() {
+        let s = scheme();
+        let mut value = String::new();
+        let mut height = 0.0_f32;
+        run_once(300.0, |ui| {
+            let response = filled_text_field(
+                ui,
+                &s,
+                &mut value,
+                FilledTextFieldOptions {
+                    label: Some("备注"),
+                    width: Some(300.0),
+                    ..Default::default()
+                },
+            );
+            height = response.text.rect.height();
+        });
+        assert!((height - MIN_HEIGHT).abs() < 1e-3, "height={height}");
+    }
+
+    /// `Some((2, 4))` 且内容为空时, 框高应等于两行高度(夹到最少行)。
+    #[test]
+    fn lines_some_empty_content_uses_min_lines_height() {
+        let s = scheme();
+        let mut value = String::new();
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                Vec2::new(480.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut outer_rect = Rect::NOTHING;
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let before = ui.next_widget_position();
+            filled_text_field(
+                ui,
+                &s,
+                &mut value,
+                FilledTextFieldOptions {
+                    label: Some("备注"),
+                    width: Some(300.0),
+                    lines: Some((2, 4)),
+                    ..Default::default()
+                },
+            );
+            let after = ui.next_widget_position();
+            outer_rect = Rect::from_min_max(before, after);
+        });
+        output.textures_delta.clear();
+        let field_height = outer_rect.height();
+        let expected = (LABEL_FLOAT_TOP_PADDING
+            + LABEL_SMALL_LINE_HEIGHT
+            + 2.0 * crate::theme::type_scale::line_height(TypeToken::BodyLarge)
+            + CONTENT_VERTICAL_PADDING_WITH_LABEL)
+            .max(MIN_HEIGHT);
+        assert!(
+            (field_height - expected).abs() < 1.0,
+            "field_height={field_height}, expected={expected}"
+        );
+    }
+
+    /// 五行内容时, 框高应等于四行高度(夹到最多行), 不随内容继续撑高。
+    #[test]
+    fn lines_some_overflowing_content_clamps_to_max_lines_height() {
+        let s = scheme();
+        let mut value = "一\n二\n三\n四\n五".to_string();
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                Vec2::new(480.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut outer_rect = Rect::NOTHING;
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let before = ui.next_widget_position();
+            filled_text_field(
+                ui,
+                &s,
+                &mut value,
+                FilledTextFieldOptions {
+                    label: Some("备注"),
+                    width: Some(300.0),
+                    lines: Some((2, 4)),
+                    ..Default::default()
+                },
+            );
+            let after = ui.next_widget_position();
+            outer_rect = Rect::from_min_max(before, after);
+        });
+        output.textures_delta.clear();
+        let field_height = outer_rect.height();
+        let expected = (LABEL_FLOAT_TOP_PADDING
+            + LABEL_SMALL_LINE_HEIGHT
+            + 4.0 * crate::theme::type_scale::line_height(TypeToken::BodyLarge)
+            + CONTENT_VERTICAL_PADDING_WITH_LABEL)
+            .max(MIN_HEIGHT);
+        assert!(
+            (field_height - expected).abs() < 1.0,
+            "field_height={field_height}, expected={expected}"
+        );
+    }
+
+    /// 聚焦多行字段后发回车事件, 应能写入换行符。
+    #[test]
+    fn multiline_field_accepts_newline_on_enter() {
+        let s = scheme();
+        let mut value = String::from("备注");
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(480.0, 600.0));
+
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let response = filled_text_field(
+                    ui,
+                    &s,
+                    &mut value,
+                    FilledTextFieldOptions {
+                        label: Some("备注"),
+                        id_salt: Some("multiline_enter_test"),
+                        lines: Some((2, 4)),
+                        ..Default::default()
+                    },
+                );
+                response.text.request_focus();
+            },
+        );
+        output.textures_delta.clear();
+
+        let mut output2 = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ui| {
+                filled_text_field(
+                    ui,
+                    &s,
+                    &mut value,
+                    FilledTextFieldOptions {
+                        label: Some("备注"),
+                        id_salt: Some("multiline_enter_test"),
+                        lines: Some((2, 4)),
+                        ..Default::default()
+                    },
+                );
+            },
+        );
+        output2.textures_delta.clear();
+
+        assert_eq!(value, "备注\n", "多行字段回车应写入换行符");
+    }
+
+    /// 教师/地点等未传 `lines` 的单行字段, 聚焦后发回车不应写入换行符。
+    #[test]
+    fn singleline_field_rejects_newline_on_enter() {
+        let s = scheme();
+        let mut value = String::from("张老师");
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(egui::pos2(0.0, 0.0), Vec2::new(480.0, 600.0));
+
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let response = filled_text_field(
+                    ui,
+                    &s,
+                    &mut value,
+                    FilledTextFieldOptions {
+                        label: Some("教师"),
+                        id_salt: Some("singleline_enter_test"),
+                        ..Default::default()
+                    },
+                );
+                response.text.request_focus();
+            },
+        );
+        output.textures_delta.clear();
+
+        let mut output2 = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ui| {
+                filled_text_field(
+                    ui,
+                    &s,
+                    &mut value,
+                    FilledTextFieldOptions {
+                        label: Some("教师"),
+                        id_salt: Some("singleline_enter_test"),
+                        ..Default::default()
+                    },
+                );
+            },
+        );
+        output2.textures_delta.clear();
+
+        assert_eq!(value, "张老师", "单行字段回车不应写入换行符");
     }
 }

@@ -311,6 +311,138 @@ fn edge_dwell_at_semester_boundary_shows_blocked_and_never_bumps() {
     assert_eq!(state.peek_progress, 1.0);
 }
 
+const FRAME_ORIGIN: egui::Pos2 = pos2(37.0, 23.0);
+
+fn input_frame(
+    host: &mut FloatGestureHost,
+    state: &mut CourseFloatState,
+    grid: &FloatGridContext<'_>,
+    ctx: &egui::Context,
+    time: f64,
+    events: Vec<egui::Event>,
+) -> (Vec<GestureEffect>, std::time::Duration) {
+    let mut effects = Vec::new();
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            time: Some(time),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            if let Some(sample) = ui.input(|input| host.frame_sample(input, FRAME_ORIGIN)) {
+                effects = host.on_pointer(state, grid, 16, sample);
+            }
+            if let Some(delay) = host.repaint_after(state, ui.input(|input| input.time * 1000.0)) {
+                ui.ctx().request_repaint_after(delay);
+            }
+        },
+    );
+    let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    output.textures_delta.clear();
+    (effects, delay)
+}
+
+#[test]
+fn stationary_frames_lift_then_keep_paging_from_egui_time_without_pointer_events() {
+    let f = Fixture::new();
+    let grid = f.ctx();
+    let ctx = egui::Context::default();
+    let mut state = CourseFloatState::default();
+    let mut host = FloatGestureHost::new();
+    assert_eq!(host.repaint_after(&state, 0.0), None);
+    host.on_pointer(&mut state, &grid, 16, down(60.0, 50.0, 0.0));
+    let pos = FRAME_ORIGIN + egui::vec2(60.0, 50.0);
+    let (_, delay) = input_frame(
+        &mut host,
+        &mut state,
+        &grid,
+        &ctx,
+        0.0,
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    assert!(delay <= std::time::Duration::from_millis(400));
+    let (effects, _) = input_frame(&mut host, &mut state, &grid, &ctx, 0.4, vec![]);
+    assert_eq!(effects, vec![GestureEffect::Lifted]);
+    host.on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 500.0));
+    input_frame(
+        &mut host,
+        &mut state,
+        &grid,
+        &ctx,
+        0.5,
+        vec![egui::Event::PointerMoved(
+            FRAME_ORIGIN + egui::vec2(300.0, 50.0),
+        )],
+    );
+    let (effects, delay) = input_frame(&mut host, &mut state, &grid, &ctx, 0.96, vec![]);
+    assert!(effects.is_empty());
+    assert_eq!(state.week, 1);
+    assert!((state.peek_progress - 0.9).abs() < f32::EPSILON);
+    assert!(delay <= std::time::Duration::from_millis(50));
+    let (effects, _) = input_frame(&mut host, &mut state, &grid, &ctx, 1.0, vec![]);
+    assert_eq!(effects, vec![GestureEffect::WeekBumped(1)]);
+    assert_eq!(state.week, 2);
+    let (effects, _) = input_frame(&mut host, &mut state, &grid, &ctx, 1.5, vec![]);
+    assert_eq!(effects, vec![GestureEffect::WeekBumped(1)]);
+    assert_eq!(state.week, 3);
+}
+
+#[test]
+fn leaving_edge_resets_dwell_before_next_tick_and_reentry_needs_full_500ms() {
+    let f = Fixture::new();
+    let grid = f.ctx();
+    let mut state = CourseFloatState::default();
+    let mut host = FloatGestureHost::new();
+    host.on_pointer(&mut state, &grid, 16, down(60.0, 50.0, 0.0));
+    host.on_pointer(&mut state, &grid, 16, mv(60.0, 50.0, 400.0));
+    host.on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 500.0));
+    host.on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 900.0));
+    assert!(state.peek_progress > 0.0);
+    host.on_pointer(&mut state, &grid, 16, mv(160.0, 50.0, 925.0));
+    assert_eq!(
+        (state.edge_dir, state.edge_blocked, state.peek_progress),
+        (0, 0, 0.0)
+    );
+    host.on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 950.0));
+    assert!(host
+        .on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 1449.0))
+        .is_empty());
+    assert_eq!(state.week, 1);
+    let effects = host.on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 1450.0));
+    assert_eq!(effects, vec![GestureEffect::WeekBumped(1)]);
+    host.on_pointer(&mut state, &grid, 16, up(300.0, 50.0, 1451.0));
+    assert_eq!(host.repaint_after(&state, 1451.0), None);
+}
+
+#[test]
+fn delayed_frame_bumps_once_and_restarts_full_dwell_for_new_week() {
+    let f = Fixture::new();
+    let grid = f.ctx();
+    let mut state = CourseFloatState::default();
+    let mut host = FloatGestureHost::new();
+    host.on_pointer(&mut state, &grid, 16, down(60.0, 50.0, 0.0));
+    host.on_pointer(&mut state, &grid, 16, mv(60.0, 50.0, 400.0));
+    host.on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 500.0));
+    let effects = host.on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 2500.0));
+    assert_eq!(effects, vec![GestureEffect::WeekBumped(1)]);
+    assert_eq!(state.week, 2);
+    assert!(host
+        .on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 2999.0))
+        .is_empty());
+    assert_eq!(state.week, 2);
+    let effects = host.on_pointer(&mut state, &grid, 16, mv(300.0, 50.0, 3000.0));
+    assert_eq!(effects, vec![GestureEffect::WeekBumped(1)]);
+    assert_eq!(state.week, 3);
+}
+
 #[test]
 fn drop_on_other_cell_submits_and_pins_to_snap() {
     let f = Fixture::new();
@@ -361,4 +493,6 @@ fn main_wires_gesture_host_into_frame_loop() {
         "输入源必须走 host::float_gestures"
     );
     assert!(src.contains("on_pointer("), "egui 指针样本必须喂给手势宿主");
+    assert!(src.contains("float_gestures.frame_sample(input, origin)"));
+    assert!(src.contains("request_repaint_after(delay)"));
 }

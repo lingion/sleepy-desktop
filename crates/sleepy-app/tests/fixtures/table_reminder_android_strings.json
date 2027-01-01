@@ -1,0 +1,184 @@
+{
+  "android_ref": "b356e2349f2faa35fb760a9d76a66e573ba207dc",
+  "resource_files": [
+    "strings.xml",
+    "settings_reminders.xml"
+  ],
+  "strings": [
+    {
+      "locale": "zh-CN",
+      "key": "settings_table_reminder_scope",
+      "value": "需要提醒的课表"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "table_reminder_subtitle",
+      "value": "选择需要接收提醒的课表"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "table_reminder_master_off",
+      "value": "总开关已关闭。可以先设置各课表，开启总开关后生效。"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "table_reminder_empty",
+      "value": "还没有课表，请先添加或导入课表。"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "table_reminder_save_failed",
+      "value": "保存失败，请重试"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "back",
+      "value": "返回"
+    },
+    {
+      "locale": "zh-CN",
+      "key": "reminder_title",
+      "value": "提醒"
+    },
+    {
+      "locale": "en",
+      "key": "settings_table_reminder_scope",
+      "value": "Timetables to remind"
+    },
+    {
+      "locale": "en",
+      "key": "table_reminder_subtitle",
+      "value": "Choose which timetables receive reminders"
+    },
+    {
+      "locale": "en",
+      "key": "table_reminder_master_off",
+      "value": "Reminders are off. Your timetable choices will take effect when you turn on the master switch."
+    },
+    {
+      "locale": "en",
+      "key": "table_reminder_empty",
+      "value": "No timetables yet. Add or import a timetable first."
+    },
+    {
+      "locale": "en",
+      "key": "table_reminder_save_failed",
+      "value": "Could not save. Please try again."
+    },
+    {
+      "locale": "en",
+      "key": "back",
+      "value": "Back"
+    },
+    {
+      "locale": "en",
+      "key": "reminder_title",
+      "value": "Reminders"
+    },
+    {
+      "locale": "es",
+      "key": "settings_table_reminder_scope",
+      "value": "Horarios con recordatorios"
+    },
+    {
+      "locale": "es",
+      "key": "table_reminder_subtitle",
+      "value": "Elige qué horarios reciben avisos"
+    },
+    {
+      "locale": "es",
+      "key": "table_reminder_master_off",
+      "value": "Los avisos están desactivados. Tu selección se aplicará al activar el interruptor principal."
+    },
+    {
+      "locale": "es",
+      "key": "table_reminder_empty",
+      "value": "No hay horarios. Añade o importa uno primero."
+    },
+    {
+      "locale": "es",
+      "key": "table_reminder_save_failed",
+      "value": "No se pudo guardar. Inténtalo de nuevo."
+    },
+    {
+      "locale": "es",
+      "key": "back",
+      "value": "Atrás"
+    },
+    {
+      "locale": "es",
+      "key": "reminder_title",
+      "value": "Recordatorios"
+    },
+    {
+      "locale": "ja",
+      "key": "settings_table_reminder_scope",
+      "value": "通知する時間割"
+    },
+    {
+      "locale": "ja",
+      "key": "table_reminder_subtitle",
+      "value": "通知を受け取る時間割を選択"
+    },
+    {
+      "locale": "ja",
+      "key": "table_reminder_master_off",
+      "value": "通知はオフです。時間割ごとの設定は、通知のメインスイッチをオンにすると有効になります。"
+    },
+    {
+      "locale": "ja",
+      "key": "table_reminder_empty",
+      "value": "時間割がありません。先に追加またはインポートしてください。"
+    },
+    {
+      "locale": "ja",
+      "key": "table_reminder_save_failed",
+      "value": "保存できませんでした。もう一度お試しください。"
+    },
+    {
+      "locale": "ja",
+      "key": "back",
+      "value": "戻る"
+    },
+    {
+      "locale": "ja",
+      "key": "reminder_title",
+      "value": "リマインダー"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "settings_table_reminder_scope",
+      "value": "需要提醒的課表"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "table_reminder_subtitle",
+      "value": "選擇需要接收提醒的課表"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "table_reminder_master_off",
+      "value": "總開關已關閉。可以先設定各課表，開啟總開關後生效。"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "table_reminder_empty",
+      "value": "還沒有課表，請先新增或匯入課表。"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "table_reminder_save_failed",
+      "value": "儲存失敗，請重試"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "back",
+      "value": "返回"
+    },
+    {
+      "locale": "zh-TW",
+      "key": "reminder_title",
+      "value": "提醒"
+    }
+  ]
+}

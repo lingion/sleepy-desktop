@@ -99,7 +99,7 @@ pub(crate) fn paint_split(
         true,
     );
     refresh_schedule_detail_if_stale(app);
-    app.paint_detail_sheet(ui, scheme, ui_style);
+    app.paint_detail_sheet(ui, scheme, ui_style, dark);
 }
 
 //  B00 路由接缝预埋: `paint_single` 原样搬迁到本文件, 行为零变化。
@@ -155,7 +155,7 @@ pub(crate) fn paint_single(
     }
     report_dock_measurement(&mut app.dock_seam, nav_form, bar_rect);
     refresh_schedule_detail_if_stale(app);
-    app.paint_detail_sheet(ui, scheme, ui_style);
+    app.paint_detail_sheet(ui, scheme, ui_style, dark);
 }
 
 //  B00 路由接缝预埋: `paint_pane` 原样搬迁到本文件, 行为零变化。

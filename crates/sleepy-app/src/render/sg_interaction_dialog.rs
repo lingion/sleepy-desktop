@@ -33,7 +33,7 @@
 //! 的合成请求, 不对应任何真实抓包存档——只核验布局分支与动作编码,
 //! 不含业务数据, 记档为合成。
 
-use egui::{Align2, Area, Color32, Frame, Margin};
+use egui::{Color32, Frame, Margin, Modal};
 
 use crate::render::import::DialogButton;
 use crate::render::strings::resolve_string_locale;
@@ -93,8 +93,9 @@ pub enum SgDialogAction {
     /// 正键点击且通过 :147-154 可用性闸(`submit` 内 `return` 的分支本层
     /// 直接不产出 `Confirmed`, 与安卓点了也不会真正提交一致)。
     Confirmed(RespondValue),
-    /// 负键 / 对位宿主 `onCancel`/`onDismiss`(本层只给按钮, 背景点击
-    /// 与返回键收尾留给接线批次)。
+    /// 负键 / 对位宿主 `onCancel`/`onDismiss`(按钮、背景点击(`Modal`
+    /// 挡板)与 Esc 键三条落点都已产出 `Cancelled`, 调用方按 `Cancelled`
+    /// 统一处理, 不必再自行处理背景点击或返回键)。
     Cancelled,
 }
 
@@ -250,240 +251,236 @@ pub fn show_sg_interaction_dialog(
         .clamp(DIALOG_MIN_WIDTH_DP, DIALOG_MAX_WIDTH_DP)
         .min(window_width);
     let content_width = dialog_width - 2.0 * DIALOG_PADDING_DP;
-    Area::new(egui::Id::unique("sg_interaction_dialog"))
-        .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+    let frame = Frame::new()
+        .fill(scheme.surface_container_high)
+        .corner_radius(corner_radius(ShapeToken::ExtraLarge))
+        .inner_margin(Margin::same(DIALOG_PADDING_DP as i8));
+    let modal_response = Modal::new(egui::Id::unique("sg_interaction_dialog"))
+        .frame(frame)
         .show(ctx, |ui| {
-            Frame::new()
-                .fill(scheme.surface_container_high)
-                .corner_radius(corner_radius(ShapeToken::ExtraLarge))
-                .inner_margin(Margin::same(DIALOG_PADDING_DP as i8))
-                .show(ui, |ui| {
-                    ui.set_width(content_width);
-                    ui.spacing_mut().item_spacing.y = 0.0;
+            ui.set_width(content_width);
+            ui.spacing_mut().item_spacing.y = 0.0;
 
-                    if request.kind == Kind::Selection {
-                        // :125-145 setCustomTitle: 标题文字 + 错误文案
-                        // 一并挪进自定义标题区, 不再画标准标题/正文。
+            if request.kind == Kind::Selection {
+                // :125-145 setCustomTitle: 标题文字 + 错误文案
+                // 一并挪进自定义标题区, 不再画标准标题/正文。
+                styled_label(
+                    ui,
+                    &request.title,
+                    TypeToken::HeadlineSmall,
+                    scheme.on_surface,
+                );
+                if state.error_visible {
+                    ui.add_space(8.0);
+                    styled_label(
+                        ui,
+                        &state.error_text,
+                        TypeToken::BodyMedium,
+                        scheme.on_surface_variant,
+                    );
+                }
+            } else {
+                styled_label(
+                    ui,
+                    &request.title,
+                    TypeToken::HeadlineSmall,
+                    scheme.on_surface,
+                );
+                ui.add_space(DIALOG_TITLE_BOTTOM_DP);
+                let message = if request.kind == Kind::Prompt {
+                    &request.tip
+                } else {
+                    &request.content
+                };
+                styled_label(
+                    ui,
+                    message,
+                    TypeToken::BodyMedium,
+                    scheme.on_surface_variant,
+                );
+            }
+            ui.add_space(20.0);
+
+            match request.kind {
+                Kind::Alert => {
+                    if state.error_visible {
                         styled_label(
                             ui,
-                            &request.title,
-                            TypeToken::HeadlineSmall,
-                            scheme.on_surface,
+                            &state.error_text,
+                            TypeToken::BodyMedium,
+                            scheme.on_surface_variant,
                         );
-                        if state.error_visible {
-                            ui.add_space(8.0);
-                            styled_label(
-                                ui,
-                                &state.error_text,
-                                TypeToken::BodyMedium,
-                                scheme.on_surface_variant,
-                            );
-                        }
-                    } else {
-                        styled_label(
-                            ui,
-                            &request.title,
-                            TypeToken::HeadlineSmall,
-                            scheme.on_surface,
-                        );
-                        ui.add_space(DIALOG_TITLE_BOTTOM_DP);
-                        let message = if request.kind == Kind::Prompt {
-                            &request.tip
+                        ui.add_space(20.0);
+                    }
+                }
+                Kind::Prompt => {
+                    ui.add_enabled_ui(!state.submitting, |ui| {
+                        // :117 `setText` + `setSelection` 置尾: 安卓此处是
+                        // 系统原生 EditText(无底色, 只有一条底线, 未聚焦细线
+                        // `on_surface_variant`、聚焦粗线 `primary`), 不是
+                        // egui 默认的小号实心输入框。首帧请求焦点, 让 egui
+                        // `cursor_at_end`(TextEdit 默认行为)把光标置于默认
+                        // 文本末尾, 对位 `setSelection(text.length())`。
+                        let input_id = ui.scope_id().with("sg_prompt_input");
+                        let had_state = egui::TextEdit::load_state(ui.ctx(), input_id).is_some();
+                        let focused = ui.memory(|mem| mem.has_focus(input_id));
+                        let (line_width, line_color) = if focused {
+                            (2.0, scheme.primary)
                         } else {
-                            &request.content
+                            (1.0, scheme.on_surface_variant)
                         };
+                        // 光标颜色跟随主题 primary(egui 默认是蓝色), 只改这一处
+                        // 输入框局部的 visuals, 不影响弹窗其它控件。
+                        ui.visuals_mut().text_cursor.stroke.color = scheme.primary;
+                        let output = egui::TextEdit::singleline(&mut state.input_text)
+                            .id(input_id)
+                            .desired_width(content_width)
+                            .min_size(egui::vec2(0.0, 48.0))
+                            .font(text_format(TypeToken::BodyLarge).font_id)
+                            .text_color(scheme.on_surface)
+                            .background_color(Color32::TRANSPARENT)
+                            .frame(Frame::NONE)
+                            .margin(Margin::ZERO)
+                            .show(ui);
+                        if !had_state {
+                            output.response.request_focus();
+                        }
+                        let rect = output.response.rect;
+                        ui.painter().line_segment(
+                            [rect.left_bottom(), rect.right_bottom()],
+                            egui::Stroke::new(line_width, line_color),
+                        );
+                    });
+                    if state.error_visible {
+                        ui.add_space(8.0);
                         styled_label(
                             ui,
-                            message,
+                            &state.error_text,
                             TypeToken::BodyMedium,
                             scheme.on_surface_variant,
                         );
                     }
                     ui.add_space(20.0);
-
-                    match request.kind {
-                        Kind::Alert => {
-                            if state.error_visible {
+                }
+                Kind::Selection => {
+                    ui.vertical(|ui| {
+                        // 对齐安卓系统单选列表(AlertDialog 原生
+                        // `setSingleChoiceItems`): 行间距 0, 每行最小
+                        // 高度 48dp, 整行(含单选圈右侧到内容区边缘的
+                        // 空白)都可点击, 不只是文字宽度。
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        const SELECTION_ROW_MIN_HEIGHT_DP: f32 = 48.0;
+                        for (index, item) in request.items.iter().enumerate() {
+                            let index = index as i32;
+                            let is_selected = state.selected_index == Some(index);
+                            // 适配器选择框等多行条目(名称\n网址):
+                            // 行高按行数增高, 单行条目仍是固定 48dp
+                            // (对位安卓系统单选列表默认行高, 多行时
+                            // 该行自然撑高, 此处用字号行高折算)。
+                            let line_count = item.matches('\n').count() + 1;
+                            let row_height = if line_count <= 1 {
+                                SELECTION_ROW_MIN_HEIGHT_DP
+                            } else {
+                                (crate::theme::type_scale::line_height(TypeToken::BodyMedium)
+                                    * line_count as f32)
+                                    .max(SELECTION_ROW_MIN_HEIGHT_DP)
+                            };
+                            let (row_rect, _) = ui.allocate_exact_size(
+                                egui::vec2(content_width, row_height),
+                                egui::Sense::hover(),
+                            );
+                            let mut row_ui = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(row_rect)
+                                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            );
+                            row_ui.spacing_mut().item_spacing.x = 8.0;
+                            let radio_color = if is_selected {
+                                scheme.primary
+                            } else {
+                                scheme.on_surface_variant
+                            };
+                            paint_radio(&mut row_ui, is_selected, radio_color);
+                            if line_count <= 1 {
                                 styled_label(
-                                    ui,
-                                    &state.error_text,
+                                    &mut row_ui,
+                                    item,
                                     TypeToken::BodyMedium,
-                                    scheme.on_surface_variant,
+                                    scheme.on_surface,
                                 );
-                                ui.add_space(20.0);
-                            }
-                        }
-                        Kind::Prompt => {
-                            ui.add_enabled_ui(!state.submitting, |ui| {
-                                // :117 `setText` + `setSelection` 置尾: 安卓此处是
-                                // 系统原生 EditText(无底色, 只有一条底线, 未聚焦细线
-                                // `on_surface_variant`、聚焦粗线 `primary`), 不是
-                                // egui 默认的小号实心输入框。首帧请求焦点, 让 egui
-                                // `cursor_at_end`(TextEdit 默认行为)把光标置于默认
-                                // 文本末尾, 对位 `setSelection(text.length())`。
-                                let input_id = ui.scope_id().with("sg_prompt_input");
-                                let had_state =
-                                    egui::TextEdit::load_state(ui.ctx(), input_id).is_some();
-                                let focused = ui.memory(|mem| mem.has_focus(input_id));
-                                let (line_width, line_color) = if focused {
-                                    (2.0, scheme.primary)
-                                } else {
-                                    (1.0, scheme.on_surface_variant)
-                                };
-                                // 光标颜色跟随主题 primary(egui 默认是蓝色), 只改这一处
-                                // 输入框局部的 visuals, 不影响弹窗其它控件。
-                                ui.visuals_mut().text_cursor.stroke.color = scheme.primary;
-                                let output = egui::TextEdit::singleline(&mut state.input_text)
-                                    .id(input_id)
-                                    .desired_width(content_width)
-                                    .min_size(egui::vec2(0.0, 48.0))
-                                    .font(text_format(TypeToken::BodyLarge).font_id)
-                                    .text_color(scheme.on_surface)
-                                    .background_color(Color32::TRANSPARENT)
-                                    .frame(Frame::NONE)
-                                    .margin(Margin::ZERO)
-                                    .show(ui);
-                                if !had_state {
-                                    output.response.request_focus();
-                                }
-                                let rect = output.response.rect;
-                                ui.painter().line_segment(
-                                    [rect.left_bottom(), rect.right_bottom()],
-                                    egui::Stroke::new(line_width, line_color),
-                                );
-                            });
-                            if state.error_visible {
-                                ui.add_space(8.0);
-                                styled_label(
-                                    ui,
-                                    &state.error_text,
-                                    TypeToken::BodyMedium,
-                                    scheme.on_surface_variant,
-                                );
-                            }
-                            ui.add_space(20.0);
-                        }
-                        Kind::Selection => {
-                            ui.vertical(|ui| {
-                                // 对齐安卓系统单选列表(AlertDialog 原生
-                                // `setSingleChoiceItems`): 行间距 0, 每行最小
-                                // 高度 48dp, 整行(含单选圈右侧到内容区边缘的
-                                // 空白)都可点击, 不只是文字宽度。
-                                ui.spacing_mut().item_spacing.y = 0.0;
-                                const SELECTION_ROW_MIN_HEIGHT_DP: f32 = 48.0;
-                                for (index, item) in request.items.iter().enumerate() {
-                                    let index = index as i32;
-                                    let is_selected = state.selected_index == Some(index);
-                                    // 适配器选择框等多行条目(名称\n网址):
-                                    // 行高按行数增高, 单行条目仍是固定 48dp
-                                    // (对位安卓系统单选列表默认行高, 多行时
-                                    // 该行自然撑高, 此处用字号行高折算)。
-                                    let line_count = item.matches('\n').count() + 1;
-                                    let row_height = if line_count <= 1 {
-                                        SELECTION_ROW_MIN_HEIGHT_DP
-                                    } else {
-                                        (crate::theme::type_scale::line_height(
-                                            TypeToken::BodyMedium,
-                                        ) * line_count as f32)
-                                            .max(SELECTION_ROW_MIN_HEIGHT_DP)
-                                    };
-                                    let (row_rect, _) = ui.allocate_exact_size(
-                                        egui::vec2(content_width, row_height),
-                                        egui::Sense::hover(),
-                                    );
-                                    let mut row_ui = ui.new_child(
-                                        egui::UiBuilder::new().max_rect(row_rect).layout(
-                                            egui::Layout::left_to_right(egui::Align::Center),
-                                        ),
-                                    );
-                                    row_ui.spacing_mut().item_spacing.x = 8.0;
-                                    let radio_color = if is_selected {
-                                        scheme.primary
-                                    } else {
-                                        scheme.on_surface_variant
-                                    };
-                                    paint_radio(&mut row_ui, is_selected, radio_color);
-                                    if line_count <= 1 {
+                            } else {
+                                row_ui.vertical(|ui| {
+                                    for line in item.split('\n') {
                                         styled_label(
-                                            &mut row_ui,
-                                            item,
+                                            ui,
+                                            line,
                                             TypeToken::BodyMedium,
                                             scheme.on_surface,
                                         );
-                                    } else {
-                                        row_ui.vertical(|ui| {
-                                            for line in item.split('\n') {
-                                                styled_label(
-                                                    ui,
-                                                    line,
-                                                    TypeToken::BodyMedium,
-                                                    scheme.on_surface,
-                                                );
-                                            }
-                                        });
                                     }
-                                    if !state.submitting {
-                                        let interact = ui.interact(
-                                            row_rect,
-                                            ui.scope_id().with(("sg_interaction_item", index)),
-                                            egui::Sense::click(),
-                                        );
-                                        if interact.clicked() {
-                                            // :130-136 click_item: 改选即清错误。
-                                            state.selected_index = Some(index);
-                                            state.error_visible = false;
-                                        }
-                                    }
+                                });
+                            }
+                            if !state.submitting {
+                                let interact = ui.interact(
+                                    row_rect,
+                                    ui.scope_id().with(("sg_interaction_item", index)),
+                                    egui::Sense::click(),
+                                );
+                                if interact.clicked() {
+                                    // :130-136 click_item: 改选即清错误。
+                                    state.selected_index = Some(index);
+                                    state.error_visible = false;
                                 }
-                            });
-                            ui.add_space(20.0);
-                        }
-                    }
-
-                    let confirm_text = if request.confirm_text.trim().is_empty() {
-                        resolve_string_locale("ok", locale)
-                    } else {
-                        request.confirm_text.clone()
-                    };
-                    let cancel_text = resolve_string_locale("cancel", locale);
-                    let can_confirm = positive_enabled(request, state);
-                    {
-                        if let Some(clicked) = dialog_action_buttons_with_confirm_enabled(
-                            ui,
-                            scheme,
-                            &cancel_text,
-                            &confirm_text,
-                            content_width,
-                            can_confirm,
-                        ) {
-                            match clicked {
-                                DialogButton::Third => action = SgDialogAction::Cancelled,
-                                DialogButton::Confirm if can_confirm => {
-                                    let answer = match request.kind {
-                                        Kind::Alert => RespondValue::Bool(true),
-                                        Kind::Prompt => {
-                                            RespondValue::Text(state.input_text.clone())
-                                        }
-                                        Kind::Selection => RespondValue::Int(
-                                            state.selected_index.expect("can_confirm 已核验已选中")
-                                                as i64,
-                                        ),
-                                    };
-                                    action = SgDialogAction::Confirmed(answer);
-                                }
-                                DialogButton::Confirm => {}
                             }
                         }
+                    });
+                    ui.add_space(20.0);
+                }
+            }
+
+            let confirm_text = if request.confirm_text.trim().is_empty() {
+                resolve_string_locale("ok", locale)
+            } else {
+                request.confirm_text.clone()
+            };
+            let cancel_text = resolve_string_locale("cancel", locale);
+            let can_confirm = positive_enabled(request, state);
+            {
+                if let Some(clicked) = dialog_action_buttons_with_confirm_enabled(
+                    ui,
+                    scheme,
+                    &cancel_text,
+                    &confirm_text,
+                    content_width,
+                    can_confirm,
+                ) {
+                    match clicked {
+                        DialogButton::Third => action = SgDialogAction::Cancelled,
+                        DialogButton::Confirm if can_confirm => {
+                            let answer = match request.kind {
+                                Kind::Alert => RespondValue::Bool(true),
+                                Kind::Prompt => RespondValue::Text(state.input_text.clone()),
+                                Kind::Selection => RespondValue::Int(
+                                    state.selected_index.expect("can_confirm 已核验已选中") as i64,
+                                ),
+                            };
+                            action = SgDialogAction::Confirmed(answer);
+                        }
+                        DialogButton::Confirm => {}
                     }
-                });
+                }
+            }
         });
+    if modal_response.should_close() && action == SgDialogAction::None {
+        action = SgDialogAction::Cancelled;
+    }
     action
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
+    use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Shape};
 
     fn scheme() -> WakeUpColorScheme {
         crate::theme::palette::light_scheme()
@@ -1045,5 +1042,110 @@ mod tests {
             Some(1),
             "点击整行最右侧空白处也应选中该行, 不止文字宽度可点"
         );
+    }
+
+    fn esc_key_input() -> RawInput {
+        RawInput {
+            events: vec![Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::default(),
+            }],
+            ..base_input()
+        }
+    }
+
+    /// 对位安卓 `setOnCancelListener`/`setOnDismissListener`: 点弹窗外
+    /// (`Modal` 挡板)应取消, 和点「取消」同一落点。先空画两帧等 `Area`
+    /// 首帧量尺寸、淡入到位, 第三帧才落点击。
+    #[test]
+    fn clicking_outside_dialog_cancels() {
+        let ctx = app_ctx();
+        let scheme = scheme();
+        let request = alert_request();
+        let mut state = SgDialogEditState::initial(&request);
+
+        let mut primed = ctx.run_ui(base_input(), |ui| {
+            let _ = show_sg_interaction_dialog(ui.ctx(), &scheme, &request, &mut state, "zh-CN");
+        });
+        primed.textures_delta.clear();
+        let mut frame1 = ctx.run_ui(base_input(), |ui| {
+            let _ = show_sg_interaction_dialog(ui.ctx(), &scheme, &request, &mut state, "zh-CN");
+        });
+        frame1.textures_delta.clear();
+
+        let mut action = SgDialogAction::None;
+        // 窗口左上角(5,5), 必然落在挡板矩形内、弹窗矩形外。
+        let mut frame2 = ctx.run_ui(click_at(egui::pos2(5.0, 5.0)), |ui| {
+            action = show_sg_interaction_dialog(ui.ctx(), &scheme, &request, &mut state, "zh-CN");
+        });
+        frame2.textures_delta.clear();
+        assert_eq!(action, SgDialogAction::Cancelled, "点弹窗外(挡板)应取消");
+    }
+
+    /// 对位安卓返回键收尾: `Modal::should_close` 在最上层弹窗且无弹出层
+    /// 打开时消费 Esc, 产出 `Cancelled`。
+    #[test]
+    fn pressing_escape_cancels() {
+        let ctx = app_ctx();
+        let scheme = scheme();
+        let request = alert_request();
+        let mut state = SgDialogEditState::initial(&request);
+
+        let mut primed = ctx.run_ui(base_input(), |ui| {
+            let _ = show_sg_interaction_dialog(ui.ctx(), &scheme, &request, &mut state, "zh-CN");
+        });
+        primed.textures_delta.clear();
+        let mut frame1 = ctx.run_ui(base_input(), |ui| {
+            let _ = show_sg_interaction_dialog(ui.ctx(), &scheme, &request, &mut state, "zh-CN");
+        });
+        frame1.textures_delta.clear();
+
+        let mut action = SgDialogAction::None;
+        let mut frame2 = ctx.run_ui(esc_key_input(), |ui| {
+            action = show_sg_interaction_dialog(ui.ctx(), &scheme, &request, &mut state, "zh-CN");
+        });
+        frame2.textures_delta.clear();
+        assert_eq!(action, SgDialogAction::Cancelled, "按 Esc 应取消");
+    }
+
+    /// `Modal` 挡板是 `Order::Foreground` 且 `Sense::click_and_drag`,
+    /// 点弹窗外时挡板本身应吃掉这次点击, 背后(`Order::Middle`)同一个
+    /// 位置的按钮不应一并收到点击(不应穿透)。
+    #[test]
+    fn clicking_outside_dialog_does_not_click_through_to_background_button() {
+        let ctx = app_ctx();
+        let scheme = scheme();
+        let request = alert_request();
+        let mut state = SgDialogEditState::initial(&request);
+        let clicked = std::cell::Cell::new(false);
+
+        let mut run_frame = |input: RawInput| {
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::Area::new(egui::Id::unique("sg_interaction_dialog_bg_button"))
+                    .order(egui::Order::Middle)
+                    .fixed_pos(egui::pos2(0.0, 0.0))
+                    .show(ui.ctx(), |ui| {
+                        if ui
+                            .add_sized(egui::vec2(600.0, 400.0), egui::Button::new("背后按钮"))
+                            .clicked()
+                        {
+                            clicked.set(true);
+                        }
+                    });
+                let _ =
+                    show_sg_interaction_dialog(ui.ctx(), &scheme, &request, &mut state, "zh-CN");
+            });
+            out.textures_delta.clear();
+        };
+
+        run_frame(base_input());
+        run_frame(base_input());
+        // 窗口左上角(5,5), 落在挡板与背后按钮矩形内、弹窗矩形外。
+        run_frame(click_at(egui::pos2(5.0, 5.0)));
+
+        assert!(!clicked.get(), "弹窗打开时点外部不应让背后按钮一并响应点击");
     }
 }

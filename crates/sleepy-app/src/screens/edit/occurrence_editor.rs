@@ -17,7 +17,7 @@ use crate::screens::edit::course_occurrence::{
     at_date, conflict_details, without, CourseOccurrence,
 };
 use crate::screens::edit::save_dialogs::OccurrenceSaveDialogs;
-use crate::screens::today::model::{node_string, DAY_NAMES};
+use crate::screens::today::model::{current_day_names, node_string};
 
 /// 节次行滑杆显示口径(:163-166): raw 字符串态 → 夹进 1..maxStd。
 /// nodeStart 钳 [1,maxStd]; nodeEnd 钳 [nodeStart,maxStd]; count ≥ 1 恒成立。
@@ -399,12 +399,14 @@ impl OccurrenceEditor {
             .cloned()
             .collect();
         stored.extend(remaining);
+        let day_names = current_day_names();
+        let day_refs: Vec<&str> = day_names.iter().map(String::as_str).collect();
         let details = conflict_details(
             std::slice::from_ref(&replacement),
             &stored,
             &self.table,
             &transfers,
-            &DAY_NAMES,
+            &day_refs,
             &resolve_string("conflict_detail_line"),
         );
         self.dialogs.start_confirm_conflicts(&details);

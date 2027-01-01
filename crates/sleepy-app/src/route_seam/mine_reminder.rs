@@ -3,7 +3,7 @@ use crate::{ShellApp, Subpage};
 use sleepy_app::desktop::notify::{DesktopNotification, NotificationSink};
 use sleepy_app::desktop::platform::notify::NotifyRustSink;
 use sleepy_app::desktop::reminder::{ReminderGates, CHANNEL_BEFORE_CLASS};
-use sleepy_app::render::settings::{show_reminder_page, BeforeClassState};
+use sleepy_app::render::settings::{show_reminder_page_with_table_card, BeforeClassState};
 use sleepy_app::render::strings::resolve_string;
 use sleepy_app::screens::mine::model::MineRoute;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
@@ -68,6 +68,7 @@ fn schedule_preview(app: &mut ShellApp) -> Option<ReminderSchedulePreview> {
 fn test_notification() -> DesktopNotification {
     let body = resolve_string("reminder_fluid_test_room");
     DesktopNotification {
+        agenda_date: None,
         id: 0,
         channel: CHANNEL_BEFORE_CLASS,
         title: resolve_string("reminder_fluid_test_course"),
@@ -205,7 +206,7 @@ fn paint_with_sink(
     // 出的 (bool, bool) 快照(reliability 两项分别是 Unknown/NotApplicable, 不是
     // 已知的真或假), 按 :620 语义等价于安卓"探测未完成"传 None, 而不是写死 false。
     let attention = attention_visible(None);
-    let clicked = show_reminder_page(
+    let clicked = show_reminder_page_with_table_card(
         ui,
         scheme,
         settings_style,
@@ -217,6 +218,7 @@ fn paint_with_sink(
         &today_preview,
         &tomorrow_preview,
         &reliability,
+        |ui, master| super::table_reminder::paint_card(app, ui, scheme, settings_style, master),
     );
     let prefs = app.repo.prefs_mut();
     if gates.master_enabled != original.master_enabled {
