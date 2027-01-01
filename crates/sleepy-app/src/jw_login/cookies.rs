@@ -241,6 +241,10 @@ pub fn download_fetch_plan<J: CookieJar + ?Sized>(
 pub struct NativeDownloadCapture {
     pub url: String,
     pub body: Result<Vec<u8>, String>,
+    pub user_agent: String,
+    pub content_disposition: String,
+    pub mime: String,
+    pub content_length: i64,
 }
 
 impl std::fmt::Debug for NativeDownloadCapture {
@@ -252,50 +256,120 @@ impl std::fmt::Debug for NativeDownloadCapture {
     }
 }
 
-/// 单个登录宿主惰性创建一个工作线程，有界排队；不写建议下载路径。
-/// 保留最近一个结果，避免无人消费时按下载次数累积正文。
-#[derive(Default)]
+/// 全进程共享两个下载线程，对齐 Android DOWNLOAD_FETCH_EXECUTOR。
+/// 任务与结果都有界，结果逐条排队，避免并发完成时覆盖正文。
+pub const DOWNLOAD_WORKERS: usize = 2;
+struct DownloadTask {
+    plan: DownloadFetchPlan,
+    results: std::sync::mpsc::SyncSender<NativeDownloadCapture>,
+    active: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+fn download_executor() -> Result<std::sync::mpsc::SyncSender<DownloadTask>, String> {
+    static EXECUTOR: std::sync::OnceLock<
+        Result<std::sync::mpsc::SyncSender<DownloadTask>, &'static str>,
+    > = std::sync::OnceLock::new();
+    EXECUTOR
+        .get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<DownloadTask>(4);
+            let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+            for index in 0..DOWNLOAD_WORKERS {
+                let rx = rx.clone();
+                std::thread::Builder::new()
+                    .name(format!("jw-download-{index}"))
+                    .spawn(move || loop {
+                        let task = match rx.lock() {
+                            Ok(rx) => rx.recv(),
+                            Err(_) => return,
+                        };
+                        let Ok(task) = task else { return };
+                        if !task.active.load(std::sync::atomic::Ordering::Acquire) {
+                            continue;
+                        }
+                        let mut capture = NativeDownloadCapture {
+                            url: task.plan.url.clone(),
+                            user_agent: task.plan.user_agent.clone().unwrap_or_default(),
+                            content_disposition: String::new(),
+                            mime: String::new(),
+                            content_length: -1,
+                            body: Err("Download failed".into()),
+                        };
+                        capture.body = execute_download_response(
+                            &task.plan,
+                            &mut capture.content_disposition,
+                            &mut capture.mime,
+                            &mut capture.content_length,
+                        );
+                        if task.active.load(std::sync::atomic::Ordering::Acquire) {
+                            let _ = task.results.send(capture);
+                        }
+                    })
+                    .map_err(|_| "Download worker initialization failed")?;
+            }
+            Ok(tx)
+        })
+        .clone()
+        .map_err(str::to_owned)
+}
+
 pub struct NativeDownloadQueue {
-    sender: Option<std::sync::mpsc::SyncSender<DownloadFetchPlan>>,
-    latest: std::sync::Arc<std::sync::Mutex<Option<NativeDownloadCapture>>>,
+    results_tx: std::sync::mpsc::SyncSender<NativeDownloadCapture>,
+    results_rx: std::sync::mpsc::Receiver<NativeDownloadCapture>,
+    active: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Default for NativeDownloadQueue {
+    fn default() -> Self {
+        let (results_tx, results_rx) = std::sync::mpsc::sync_channel(8);
+        Self {
+            results_tx,
+            results_rx,
+            active: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        }
+    }
 }
 
 impl NativeDownloadQueue {
     pub fn enqueue(&mut self, plan: DownloadFetchPlan) -> Result<(), String> {
-        if self.sender.is_none() {
-            let (sender, receiver) = std::sync::mpsc::sync_channel::<DownloadFetchPlan>(4);
-            let latest = self.latest.clone();
-            let _worker = std::thread::Builder::new()
-                .name("jw-native-download".to_string())
-                .spawn(move || {
-                    for plan in receiver {
-                        let body = execute_download(&plan);
-                        if let Ok(mut slot) = latest.lock() {
-                            *slot = Some(NativeDownloadCapture {
-                                url: plan.url,
-                                body,
-                            });
-                        }
-                    }
-                })
-                .map_err(|_| "Download worker initialization failed".to_string())?;
-            self.sender = Some(sender);
+        if !self.active.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("Download session closed".into());
         }
-        self.sender
-            .as_ref()
-            .ok_or_else(|| "Download worker unavailable".to_string())?
-            .try_send(plan)
-            .map_err(|_| "Download queue unavailable".to_string())
+        download_executor()?
+            .try_send(DownloadTask {
+                plan,
+                results: self.results_tx.clone(),
+                active: self.active.clone(),
+            })
+            .map_err(|_| "Download queue unavailable".to_owned())
     }
 
     pub fn take_capture(&self) -> Option<NativeDownloadCapture> {
-        self.latest.lock().ok()?.take()
+        self.results_rx.try_recv().ok()
+    }
+    pub fn cancel(&mut self) {
+        self.active
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl Drop for NativeDownloadQueue {
+    fn drop(&mut self) {
+        self.cancel();
     }
 }
 
 /// 下载监听的真实 HTTP 执行体。Cookie 只取原始目标的一份快照；不启用
 /// cookie_store，也不依赖网络库自动转发凭据。跨 origin 后永久移除 Cookie。
 pub fn execute_download(plan: &DownloadFetchPlan) -> Result<Vec<u8>, String> {
+    execute_download_response(plan, &mut String::new(), &mut String::new(), &mut -1)
+}
+
+fn execute_download_response(
+    plan: &DownloadFetchPlan,
+    disposition: &mut String,
+    mime: &mut String,
+    length: &mut i64,
+) -> Result<Vec<u8>, String> {
     let initial = download_url(&plan.url)?;
     let client = reqwest::blocking::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -336,6 +410,22 @@ pub fn execute_download(plan: &DownloadFetchPlan) -> Result<Vec<u8>, String> {
             target = next;
             continue;
         }
+        *disposition = response
+            .headers()
+            .get(reqwest::header::CONTENT_DISPOSITION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+        *mime = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+        *length = response
+            .content_length()
+            .and_then(|v| i64::try_from(v).ok())
+            .unwrap_or(-1);
         let status = response.status().as_u16();
         if !(plan.body_status_range.0..=plan.body_status_range.1).contains(&status) {
             return Err(format!("Download HTTP {status}"));
@@ -670,6 +760,10 @@ mod native_download_tests {
         let capture = NativeDownloadCapture {
             url,
             body: Ok(b"private-body".to_vec()),
+            user_agent: String::new(),
+            content_disposition: String::new(),
+            mime: String::new(),
+            content_length: -1,
         };
         assert!(!format!("{capture:?}").contains("private"));
         assert!(execute_download(&download_fetch_plan(

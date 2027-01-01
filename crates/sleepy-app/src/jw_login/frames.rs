@@ -46,7 +46,7 @@ pub enum FrameCaptureStatus {
 }
 
 /// 基线 FrameCaptureResult (:37-59)。selected_frame_path=None 即 Kotlin null。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FrameCaptureResult {
     pub selected_frame_path: Option<Vec<String>>,
     pub html: String,
@@ -60,6 +60,16 @@ pub struct FrameCaptureResult {
     pub diagnostic_hint: String,
     /// (路径名 join "_", outerHTML) — 排查包 1-dom/ 全帧落盘。
     pub all_frames: Vec<(String, String)>,
+}
+
+impl std::fmt::Debug for FrameCaptureResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FrameCaptureResult")
+            .field("status", &self.status)
+            .field("course_count", &self.course_count)
+            .field("frame_count", &self.all_frames.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl FrameCaptureResult {
@@ -81,7 +91,7 @@ impl FrameCaptureResult {
 }
 
 /// 基线 FrameSnapshot (:61-73)。None = Kotlin null。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FrameSnapshot {
     pub frame_name: Option<String>,
     pub frame_src: Option<String>,
@@ -89,6 +99,15 @@ pub struct FrameSnapshot {
     pub parent_path: Vec<String>,
     pub outer_html: Option<String>,
     pub blocked_domain: Option<String>,
+}
+
+impl std::fmt::Debug for FrameSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FrameSnapshot")
+            .field("depth", &self.depth)
+            .field("reachable", &self.outer_html.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl FrameSnapshot {
@@ -112,11 +131,20 @@ impl FrameSnapshot {
 }
 
 /// 基线 FrameSnapshotList (:75-115)。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct FrameSnapshotList {
     pub url: String,
     pub declared_max_depth: usize,
     pub frames: Vec<FrameSnapshot>,
+}
+
+impl std::fmt::Debug for FrameSnapshotList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FrameSnapshotList")
+            .field("frame_count", &self.frames.len())
+            .field("max_depth", &self.declared_max_depth)
+            .finish_non_exhaustive()
+    }
 }
 
 /// org.json optString(key, "") 安卓 API35 生产面: 缺失 → "";
@@ -926,8 +954,8 @@ pub const CAPTURE_FRAMES_JS_TEMPLATE: &str = r#"
 })
 "#;
 
-/// THU 学期快照 JS (JwThuSemesterCapture.kt:13-30, 逐字; 替换模板中
-/// win.document.documentElement.outerHTML 表达式, win 是 snap 的参数名)。
+/// THU 学期快照 JS (JwThuSemesterCapture.kt:13-30)。额外把 select 的实时值
+/// 写到克隆节点的 value，供 Rust 学期读取器使用；不修改活体 DOM。
 pub const THU_LIVE_HTML_JS: &str = r#"
 (function() {
   var doc = win.document;
@@ -936,6 +964,7 @@ pub const THU_LIVE_HTML_JS: &str = r#"
   var saved = root.querySelectorAll('[name=p_xnxq]');
   for (var i = 0; i < live.length; i++) {
     if (!saved[i]) throw new Error('semester snapshot mismatch');
+    saved[i].setAttribute('value', String(live[i].value || ''));
     if (String(live[i].tagName).toLowerCase() === 'select') {
       for (var j = 0; j < live[i].options.length; j++) {
         if (live[i].options[j].selected) saved[i].options[j].setAttribute('selected', 'selected');

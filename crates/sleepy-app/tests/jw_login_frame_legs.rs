@@ -459,17 +459,15 @@ fn android_thu_script_page_is_frame_anchor() {
         .contains(&"thu-setInitValue-course-grid".to_string()));
 }
 
-/// NEEDS_CONTEXT (评审 P2-3): 基线 JwThuSemesterCapture.captureWith 是生产函数,
-/// 宿主生产侧对应函数缺位 (frames.rs 只读, calendar_url/wrap 在 sleepy-jw)。
-/// 本 helper 是测试内重组 (calendar_url + wrap + 基线逐字报错文案), 断言锁的是
-/// 组合契约而非生产行为; 生产 captureWith 落位归后续接线批, 届时改为直接消费。
+/// 通过生产加载器接缝注入合成日历，测试不访问公网或真实教务。
 fn thu_capture_with(
     html: &str,
     load: impl Fn(&str) -> Result<String, String>,
 ) -> Result<String, String> {
-    let target = sleepy_jw::calendar::thu::calendar_url(html)
-        .ok_or_else(|| "请打开清华所选学期课表后再导入".to_string())?;
-    sleepy_jw::calendar::thu::wrap(html, &load(&target)?)
+    sleepy_app::jw_login::thu_semester::capture_with(html, |url| {
+        load(url).map_err(|_| sleepy_app::jw_login::thu_semester::ThuCaptureError::CalendarFailed)
+    })
+    .map_err(|error| error.resource_key().to_string())
 }
 
 #[test]
