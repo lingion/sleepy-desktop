@@ -1209,6 +1209,9 @@ impl ShellApp {
         let schedule_view_mode =
             sleepy_app::render::pages::view_mode_from_start_view(&snapshot.start_view);
         let appearance_mode = snapshot.theme_mode.clone();
+        let widget_colorless = repo.prefs().is_widget_colorless();
+        let widget_separator = repo.prefs().is_widget_separator();
+        let widget_vert_punct = repo.prefs().is_vert_punct_replace();
         Self {
             repo,
             pipeline: sleepy_app::host::schedule_pipeline::SchedulePipeline::new(),
@@ -1244,9 +1247,9 @@ impl ShellApp {
             general_high_refresh: false,
             general_undo_depth: String::new(),
             general_language_menu: ChoiceSession::idle(),
-            widget_colorless: false,
-            widget_separator: false,
-            widget_vert_punct: false,
+            widget_colorless,
+            widget_separator,
+            widget_vert_punct,
             widget_global_card: GlobalCardState::default(),
             widget_toast: None,
             widget_toast_until: None,
@@ -4387,7 +4390,9 @@ impl ShellApp {
                 }
                 Subpage::PeriodEdit => route_seam::period_edit::paint(self, ui, scheme),
                 Subpage::HeaderSettings => route_seam::header_settings::paint(self, ui, scheme),
-                Subpage::WidgetSettings => route_seam::widget_settings::paint(self, ui, scheme),
+                Subpage::WidgetSettings => {
+                    route_seam::widget_settings::paint(self, ui, scheme, settings_style)
+                }
                 Subpage::TableHoliday(table_id) => {
                     route_seam::table_holiday::paint(self, ui, scheme, settings_style, table_id)
                 }
@@ -6553,9 +6558,8 @@ impl ShellApp {
                     (today_data, two_day, week, today)
                 }
             };
-            // 取色: AppPrefs.isCourseColorless + CourseHueStore 持久 hue(基线
-            // TodayWidget :78-83), groupRows 与 LessonRow 同族。
-            let colorless = self.repo.prefs().is_course_colorless();
+            // 小组件取色独立于课表底色开关(WidgetBitmapRenderers.kt:398)。
+            let colorless = self.repo.prefs().is_widget_colorless();
             let hue_map: HashMap<String, f32> = {
                 let mut dao =
                     sleepy_app::host::repo::SqlCourseColorDao::new(self.repo.connection());
@@ -6857,7 +6861,7 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::Mine(MineRoute::ScheduleDisplay) => "课表设置",
         Subpage::Mine(MineRoute::Reminder) => "提醒",
         Subpage::Mine(MineRoute::Holiday) => "节假日与调休",
-        Subpage::Mine(MineRoute::Widget) => "小组件",
+        Subpage::Mine(MineRoute::Widget) => "mine_widget",
         Subpage::Mine(MineRoute::General) => "通用",
         Subpage::Mine(MineRoute::Backup) => "备份与恢复",
         Subpage::Mine(MineRoute::About) => "关于",
@@ -6876,7 +6880,7 @@ fn subpage_title(page: Subpage) -> &'static str {
         Subpage::CustomThemeEditor => "自定义主题",
         Subpage::PeriodEdit => "作息表编辑",
         Subpage::HeaderSettings => "节次表头设置",
-        Subpage::WidgetSettings => "小组件设置",
+        Subpage::WidgetSettings => "mine_widget",
         Subpage::TableHoliday(_) => "节假日与调休",
         Subpage::CreatePeriodTable => "作息表",
         Subpage::JwWebViewLogin => "教务登录",

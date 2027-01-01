@@ -317,7 +317,7 @@ fn rebuild_edit_preview(app: &mut ShellApp, scheme: &WakeUpColorScheme, dark: bo
         .apply_to_forms(&instance, &source, &mut forms, today, app.repo.prefs());
 
     let neutral = crate::course_neutral_argb(scheme);
-    let colorless = app.repo.prefs().is_course_colorless();
+    let colorless = app.repo.prefs().is_widget_colorless();
     let hue_map: HashMap<String, f32> = {
         let mut dao = sleepy_app::host::repo::SqlCourseColorDao::new(app.repo.connection());
         sleepy_app::theme::course_color::CourseColorDao::get_hue_map(
