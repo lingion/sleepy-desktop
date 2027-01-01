@@ -572,6 +572,13 @@ fn glass_frames_differ_from_classic_frames() {
         if glass.id.contains("about_update_dialog") {
             continue;
         }
+        // 选校列表与搜索场景只取 classic_light/glass_dark/custom_light 三主题，
+        // 没有 classic_dark 对照，因此跳过同名经典帧比较。
+        if glass.id.contains("school_select_city_list")
+            || glass.id.contains("school_select_search_results")
+        {
+            continue;
+        }
         // feat/edit-table-look 批次: 编辑课表页四场景只接台账三主题
         // (classic_light/glass_dark/custom_light, 同 SettingsPage 口径),
         // 无 classic_dark 变体, 没有同 id 经典对位场景, 跳过本锁。
