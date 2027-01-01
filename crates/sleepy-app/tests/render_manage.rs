@@ -46,7 +46,7 @@ fn arrangement_label_joins_day_and_week_range_with_middle_dot() {
         ..Default::default()
     };
     let label = arrangement_label(&course);
-    assert!(label.starts_with("周三 · "), "label = {label}");
+    assert!(label.starts_with("三 · "), "label = {label}");
     assert!(label.ends_with("(1-16周)"), "label = {label}");
 }
 

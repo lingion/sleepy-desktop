@@ -362,15 +362,40 @@ pub fn localized_day(day_of_week: i32, day_names: &[&str]) -> String {
     }
 }
 
-/// 安卓 DateUtils.localizedDay 的数组资源；每次绘制取当前语言。
-pub fn current_day_name(day: i32) -> String {
+/// 安卓 R.array.day_names；只在展示时读取，不写入课程或备份数据。
+pub fn current_day_names() -> Vec<String> {
     let locale = crate::render::strings::current_ui_locale();
-    let names = crate::render::strings_arrays::resolve_array(
+    crate::render::strings_arrays::resolve_array(
         "day_names",
         crate::render::strings::ui_locale_tag(&locale),
     )
-    .unwrap_or_default();
-    names.get((day - 1) as usize).cloned().unwrap_or_default()
+    .unwrap_or_default()
+}
+
+/// 安卓 DateUtils.localizedDay 的数组资源；每次绘制取当前语言。
+pub fn current_day_name(day: i32) -> String {
+    if !(1..=7).contains(&day) {
+        return String::new();
+    }
+    current_day_names()
+        .get((day - 1) as usize)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// CourseListScreen 的短星期资源，与 day_names 的 Mon/周一不同。
+/// 越界回退 day_short_1，与安卓 ArrangementRow 一致。
+pub fn current_short_day_name(day: i32) -> String {
+    let key = match day {
+        2 => "day_short_2",
+        3 => "day_short_3",
+        4 => "day_short_4",
+        5 => "day_short_5",
+        6 => "day_short_6",
+        7 => "day_short_7",
+        _ => "day_short_1",
+    };
+    resolve_string(key)
 }
 
 /// TodayHeader(:393-475) 文案组装, strings.xml 逐字。

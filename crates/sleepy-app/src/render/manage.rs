@@ -42,6 +42,7 @@ use crate::render::icons::{
     KEYBOARD_ARROW_DOWN_ROUNDED, KEYBOARD_ARROW_RIGHT_ROUNDED, KEYBOARD_ARROW_UP_ROUNDED,
 };
 use crate::render::measure::TextMeasurer as _;
+use crate::render::strings::format_string;
 use crate::screens::manage::courses::CourseGroup;
 use crate::screens::manage::edit_table::{
     assignment_cards_per_row, auto_derive_sync, break_display_label, duration_display_label,
@@ -51,7 +52,7 @@ use crate::screens::manage::edit_table::{
 };
 use crate::screens::manage::periods::period_bound_subtitle;
 use crate::screens::manage::tables::jw_update_entry_visible;
-use crate::screens::today::model::{short_node_string, DAY_NAMES};
+use crate::screens::today::model::{current_short_day_name, short_node_string};
 use crate::theme::metrics::REGULAR_BUTTON_HEIGHT_DP;
 use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
@@ -97,17 +98,17 @@ pub fn period_row_corner(style: UiStyle) -> f32 {
 /// dayLabel · course_week_range(CourseListScreen.kt:169-186)。
 /// day 越界回退 day_short_1(基线 else 分支), week range 走 strings.xml:765。
 pub fn arrangement_label(course: &Course) -> String {
-    let index = if (1..=7).contains(&course.day) {
-        (course.day - 1) as usize
-    } else {
-        0
-    };
     format!(
-        "{} · {} ({}-{}周)",
-        DAY_NAMES[index],
-        short_node_string(course),
-        course.start_week,
-        course.end_week
+        "{} · {}",
+        current_short_day_name(course.day),
+        format_string(
+            "course_week_range",
+            &[
+                &short_node_string(course),
+                &course.start_week.to_string(),
+                &course.end_week.to_string(),
+            ],
+        )
     )
 }
 
