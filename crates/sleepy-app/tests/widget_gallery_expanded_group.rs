@@ -7,7 +7,7 @@
 use egui::{Context, Event, Modifiers, PointerButton, RawInput, Shape};
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::screens::widgets::gallery::{build_gallery_rows, GalleryInteraction};
-use sleepy_app::screens::widgets::ui::show_gallery;
+use sleepy_app::screens::widgets::ui::{show_gallery, show_gallery_interactive};
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
 use sleepy_app::widgets::gallery::build_groups;
@@ -142,22 +142,23 @@ fn expanded_group_variant_click_returns_receiver_name() {
     // 算进来(收起卡也会画真实预览图纹理, 不止展开组里的变体卡)。
     let only_target = std::slice::from_ref(&target);
 
-    let paint = |ui: &mut egui::Ui, interaction: &GalleryInteraction| -> Option<String> {
+    // 跨帧点击与生产路由一样写回按压态, 让松手帧保留按下卡片的归属。
+    let paint = |ui: &mut egui::Ui, interaction: &mut GalleryInteraction| -> Option<String> {
         let rows = build_gallery_rows(only_target, Some(key.as_str()));
-        show_gallery(ui, &scheme, only_target, &rows, interaction, style())
+        show_gallery_interactive(ui, &scheme, only_target, &rows, interaction, style())
     };
 
-    let interaction = GalleryInteraction::default();
+    let mut interaction = GalleryInteraction::default();
 
     for _ in 0..2 {
         let mut warm = ctx.run_ui(base_input(), |ui| {
-            paint(ui, &interaction);
+            paint(ui, &mut interaction);
         });
         warm.textures_delta.clear();
     }
 
     let mut probe = ctx.run_ui(base_input(), |ui| {
-        paint(ui, &interaction);
+        paint(ui, &mut interaction);
     });
     probe.textures_delta.clear();
 
@@ -185,9 +186,13 @@ fn expanded_group_variant_click_returns_receiver_name() {
         ..base_input()
     };
     let mut mid = ctx.run_ui(press, |ui| {
-        paint(ui, &interaction);
+        paint(ui, &mut interaction);
     });
     mid.textures_delta.clear();
+    assert!(
+        interaction.active_pressed_card.is_some(),
+        "按下变体卡应保留按压归属, 供下一帧松手判定"
+    );
 
     let release = RawInput {
         events: vec![Event::PointerButton {
@@ -200,9 +205,13 @@ fn expanded_group_variant_click_returns_receiver_name() {
     };
     let mut clicked = None;
     let mut out = ctx.run_ui(release, |ui| {
-        clicked = paint(ui, &interaction);
+        clicked = paint(ui, &mut interaction);
     });
     out.textures_delta.clear();
+    assert!(
+        interaction.active_pressed_card.is_none(),
+        "松手应清除变体卡的按压归属"
+    );
 
     assert_eq!(
         clicked,
