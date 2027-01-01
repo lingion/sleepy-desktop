@@ -24,7 +24,10 @@ pub(crate) struct PageState {
 
 pub(crate) fn dispatch_grid(app: &mut ShellApp, action: GridAction) {
     match action {
-        GridAction::Apply(key) => app.repo.prefs_mut().set_theme_key(&key),
+        GridAction::Apply(key) => {
+            app.repo.prefs_mut().set_theme_key(&key);
+            app.pipeline.request_widgets_refresh();
+        }
         GridAction::New => open(app, None),
         GridAction::Edit(id) => {
             if let Some(theme) = CustomThemeStore::get_by_id(app.repo.prefs().store(), &id) {

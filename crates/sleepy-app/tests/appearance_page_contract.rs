@@ -6,13 +6,14 @@ use egui::{pos2, vec2, Context, Event, Modifiers, PointerButton, RawInput, Rect,
 use sleepy_app::render::settings::appearance_page::{
     show_appearance_page, AppearancePageAction, AppearancePageState,
 };
+use sleepy_app::render::settings::custom_theme::GridAction;
 use sleepy_app::render::strings::resolve_string;
 use sleepy_app::screens::mine::settings::appearance::{
     dock_theme_options, DOCK_THEME_CLASSIC, DOCK_THEME_LIQUID_GLASS,
 };
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::fonts::install_fonts;
-use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme, KEY_DEFAULT};
+use sleepy_app::theme::palette::{light_scheme, WakeUpColorScheme, KEY_DEFAULT, KEY_SYSTEM};
 
 const CLASSIC: SettingsStyle = SettingsStyle::resolve(false, false);
 const GLASMIO: SettingsStyle = SettingsStyle::resolve(true, true);
@@ -191,4 +192,98 @@ fn glasmio_liquid_glass_row_click_returns_dock_theme_and_selected_row_returns_no
     let page = state("system", DOCK_THEME_CLASSIC);
     let same = click_glasmio_row(&ctx, &scheme, &page, classic_row);
     assert_eq!(same, None);
+}
+
+fn click_at(
+    ctx: &Context,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    page: &AppearancePageState,
+    locate: impl Fn(&[ClippedShape]) -> egui::Pos2,
+) -> Option<AppearancePageAction> {
+    let (_, probe) = paint(ctx, raw_input(0.0), scheme, style, page);
+    let pos = locate(&probe);
+    for frame in 1..=3 {
+        let hover = RawInput {
+            events: vec![Event::PointerMoved(pos)],
+            ..raw_input(frame as f64 / 60.0)
+        };
+        paint(ctx, hover, scheme, style, page);
+    }
+    let click = RawInput {
+        events: vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            },
+        ],
+        ..raw_input(4.0 / 60.0)
+    };
+    paint(ctx, click, scheme, style, page).0
+}
+
+#[test]
+fn system_theme_card_texts_sit_above_the_first_preset_in_both_styles() {
+    let scheme = light_scheme();
+    let preset_name = resolve_string(&format!(
+        "theme_name_{}",
+        sleepy_app::theme::palette::all()[0].key
+    ));
+    for style in [CLASSIC, GLASMIO] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let page = state("system", DOCK_THEME_CLASSIC);
+        let (_, shapes) = paint(&ctx, raw_input(0.0), &scheme, style, &page);
+        let title = text_rect(&shapes, &resolve_string("theme_system")).expect("系统主题卡标题");
+        let description =
+            text_rect(&shapes, &resolve_string("theme_system_desc")).expect("系统主题卡说明");
+        let preset = text_rect(&shapes, &preset_name).expect("第一行预设主题名");
+        assert!(
+            title.min.y < description.min.y,
+            "liquid_glass={} 系统卡标题应在说明之上",
+            style.liquid_glass
+        );
+        assert!(
+            description.max.y <= preset.min.y,
+            "liquid_glass={} 系统卡说明应在第一行预设之上",
+            style.liquid_glass
+        );
+    }
+}
+
+#[test]
+fn system_theme_card_center_click_returns_apply_system() {
+    let scheme = light_scheme();
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let page = state("system", DOCK_THEME_CLASSIC);
+    let picked = click_at(&ctx, &scheme, CLASSIC, &page, |shapes| {
+        let title = text_rect(shapes, &resolve_string("theme_system")).expect("系统主题卡标题");
+        shapes
+            .iter()
+            .find_map(|c| match &c.shape {
+                Shape::Rect(r)
+                    if r.fill == scheme.surface_container && r.rect.contains(title.center()) =>
+                {
+                    Some(r.rect.center())
+                }
+                _ => None,
+            })
+            .expect("系统主题卡底")
+    });
+    assert_eq!(
+        picked,
+        Some(AppearancePageAction::Grid(GridAction::Apply(
+            KEY_SYSTEM.to_owned()
+        )))
+    );
 }

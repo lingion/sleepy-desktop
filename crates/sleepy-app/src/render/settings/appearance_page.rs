@@ -1,6 +1,6 @@
 //! 外观页整页绘制(库内单点): 深浅三段、主题网格、导航位置、应用材质三段。
 //! 课程配色段本批不画, 下一批补。宿主与截图夹具都调用 show_appearance_page。
-use super::custom_theme::{show_grid, GridAction};
+use super::custom_theme::{show_grid, show_system_theme_card, GridAction};
 use super::header::choice_card;
 use super::{show_appearance_sections, show_settings_check_row};
 use crate::render::segmented::{show_segmented, SegmentOption};
@@ -12,6 +12,7 @@ use crate::screens::mine::settings::appearance::{
 use crate::screens::mine::settings::layout::SettingsStyle;
 use crate::theme::custom::CustomTheme;
 use crate::theme::palette::WakeUpColorScheme;
+use crate::theme::palette::KEY_SYSTEM;
 
 pub struct AppearancePageState<'a> {
     pub theme_mode: &'a str,
@@ -60,10 +61,22 @@ pub fn show_appearance_page(
             }
         }
         "appearance_section_theme" => {
-            let dark = scheme.background.r() < 128;
-            if let Some(grid) = show_grid(ui, scheme, style, state.themes, state.theme_key, dark) {
-                action = Some(AppearancePageAction::Grid(grid));
-            }
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let system_selected = state.theme_key == KEY_SYSTEM;
+                if show_system_theme_card(ui, scheme, style, system_selected) {
+                    action = Some(AppearancePageAction::Grid(GridAction::Apply(
+                        KEY_SYSTEM.to_owned(),
+                    )));
+                }
+                ui.add_space(12.0);
+                let dark = scheme.background.r() < 128;
+                if let Some(grid) =
+                    show_grid(ui, scheme, style, state.themes, state.theme_key, dark)
+                {
+                    action = Some(AppearancePageAction::Grid(grid));
+                }
+            });
         }
         "settings_appearance_navigation" => {
             let selected = if state.nav_dock { "floating" } else { "docked" };
