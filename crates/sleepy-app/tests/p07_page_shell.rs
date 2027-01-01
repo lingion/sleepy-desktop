@@ -986,3 +986,66 @@ fn p07_history_keep_hit_regions_follow_capsule_at_every_width() {
         }
     }
 }
+
+#[test]
+fn p07_topbar_and_switcher_stack_without_extra_spacing() {
+    use sleepy_app::render::pages::show_view_switcher_material;
+    use sleepy_app::screens::schedule::topbar::ViewMode;
+    for (ui_style, tier, optical, bar_expected, switch_expected) in [
+        (UiStyle::Classic, None, false, 60.0, 120.0),
+        (
+            UiStyle::LiquidGlass,
+            Some(sleepy_glass::pipeline::decide::PipelineTier::TintOnly),
+            true,
+            48.0,
+            88.0,
+        ),
+    ] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let mut measured = (0.0_f32, 0.0_f32, 0.0_f32);
+        let mut output = ctx.run_ui(
+            RawInput {
+                time: Some(0.0),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(412.0, 300.0))),
+                ..Default::default()
+            },
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                let top = ui.cursor().top();
+                render_schedule_topbar(
+                    ui,
+                    &light_scheme(),
+                    false,
+                    false,
+                    false,
+                    4,
+                    4,
+                    "4",
+                    "4",
+                    "4",
+                    ui_style,
+                    tier,
+                );
+                let after_bar = ui.cursor().top() - top;
+                show_view_switcher_material(ui, &light_scheme(), ViewMode::Cards, optical, tier);
+                let after_switch = ui.cursor().top() - top;
+                measured = (after_bar, after_switch, ui.spacing().item_spacing.y);
+            },
+        );
+        output.textures_delta.clear();
+        let (after_bar, after_switch, spacing) = measured;
+        assert!(
+            (after_bar - bar_expected).abs() < 0.01,
+            "{ui_style:?}: topbar displacement {after_bar} != {bar_expected}"
+        );
+        assert!(
+            (after_switch - switch_expected).abs() < 0.01,
+            "{ui_style:?}: switcher displacement {after_switch} != {switch_expected}"
+        );
+        assert!(
+            (spacing - 4.0).abs() < 0.01,
+            "{ui_style:?}: spacing {spacing}"
+        );
+    }
+}

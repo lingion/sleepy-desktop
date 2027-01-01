@@ -1888,6 +1888,8 @@ pub fn show_view_switcher_material(
 ) -> Option<crate::screens::schedule::topbar::ViewMode> {
     use crate::render::segmented as segment;
     use crate::screens::schedule::topbar::ViewMode;
+    let saved_spacing_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     let options = [
         (ViewMode::Full, "view_full"),
         (ViewMode::Cards, "view_cards"),
@@ -2088,6 +2090,7 @@ pub fn show_view_switcher_material(
         ui.ctx().request_repaint();
     }
     ui.ctx().data_mut(|d| d.insert_temp(motion_id, motion));
+    ui.spacing_mut().item_spacing.y = saved_spacing_y;
     picked
 }
 
@@ -3233,6 +3236,9 @@ pub fn render_schedule_topbar(
     glass_tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
 ) -> ScheduleTopbarClicks {
     use crate::screens::schedule::topbar as tb;
+    // 安卓此处是无间距的纵向排列，顶栏与切换条自身不追加控件间距，返回前恢复，不影响后面的内容。
+    let saved_spacing_y = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
     let week_label = week_label.to_string();
     let number_label = number_label.to_string();
     let week_description = week_description.to_string();
@@ -3764,6 +3770,7 @@ pub fn render_schedule_topbar(
         scale,
     );
 
+    ui.spacing_mut().item_spacing.y = saved_spacing_y;
     ScheduleTopbarClicks {
         undo: undo_clicked,
         redo: redo_clicked,
