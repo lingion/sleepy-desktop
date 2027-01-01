@@ -710,3 +710,27 @@ fn reminder_options_retained_across_language_switch() {
         },
     );
 }
+
+#[test]
+fn holiday_transfer_dropdown_and_orphans_use_localized_weekdays() {
+    use chrono::NaiveDate;
+    use sleepy_app::screens::mine::settings::holiday::{build_orphan_rows, dropdown_candidates};
+    let monday = NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
+    let transfer = sleepy_core::prefs::holiday::HolidayTransferEntry {
+        source_date: monday,
+        target_date: monday,
+        segment_id: String::new(),
+    };
+    assert_locale_roundtrip(
+        &[],
+        &["9/7 (周一)", "无", "其他日期…", "9/7 → 9/7 (周一)"],
+        |ui| {
+            for option in dropdown_candidates(&[monday]) {
+                ui.label(option.label);
+            }
+            for row in build_orphan_rows(std::slice::from_ref(&transfer)) {
+                ui.label(row.text);
+            }
+        },
+    );
+}
