@@ -429,11 +429,11 @@ fn manual_output(
             )),
             ..Default::default()
         };
-        out = Some(c.run_ui(input, &mut paint));
+        let mut frame = c.run_ui(input, &mut paint);
+        frame.textures_delta.clear();
+        out = Some(frame);
     }
-    let mut out = out.expect("两帧必须渲染");
-    out.textures_delta.clear();
-    out
+    out.expect("两帧必须渲染")
 }
 
 #[test]
