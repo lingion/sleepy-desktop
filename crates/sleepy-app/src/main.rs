@@ -59,6 +59,7 @@ use sleepy_app::theme::type_scale::{text_format, TypeToken};
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs, PrefsStore, UiStyle};
 use sleepy_glass::pipeline::decide::PipelineTier;
 
+mod capture_feedback_app;
 mod route_seam;
 
 // 数据目录修复: 数据文件名与数据根目录统一由 desktop::platform::data_dir 给出。
@@ -4254,6 +4255,7 @@ impl eframe::App for ShellApp {
         // 错误文案并把内部结果重置回 Pending(登录网页与会话原样保留,
         // 对位安卓 :291-295 catch/:1150 空学期分支原地给用户重试的行为),
         // 只有 Parsed、NeedsStartDate 和 Closed 才整体 into_result 收口。
+        let capture_record = self.take_login_capture_record();
         if let Some(host) = self.jw_login_host.as_mut() {
             if let Some(message) = host.take_retryable_error() {
                 self.jw_login_open_error = Some(message);
@@ -4274,6 +4276,7 @@ impl eframe::App for ShellApp {
                 self.consume_jw_login_result(host.into_result());
             }
         }
+        self.retain_login_capture_record(capture_record);
 
         // host-runtime 义务 2: 单实例通道帧 drain — Wake 聚焦主窗,
         // Payload 已进 receiver 槽 → 切 Manage + 打开导入页(基线
@@ -5919,18 +5922,14 @@ impl ShellApp {
     /// 更新已有课表直绑两条入口共用, 不重复两份)。
     fn bind_shsmu_capture_and_continue(
         &mut self,
-        mut capture: sleepy_app::host::jw_wisedu::WiseduCapture,
+        capture: sleepy_app::host::jw_wisedu::WiseduCapture,
         current_url: String,
         first_week_date: String,
         basis: sleepy_jw::calendar::shsmu::Basis,
     ) {
         match sleepy_jw::calendar::shsmu::bind(&capture.data, &first_week_date, basis) {
             Ok(bound) => {
-                capture.data = bound;
-                match sleepy_app::jw_login::capture_bridge::bridge_capture(&capture, &current_url) {
-                    Ok(parsed) => self.ingest_jw_login_parsed(parsed),
-                    Err(err) => self.fail_shsmu_capture_bind(err),
-                }
+                self.consume_bound_capture_feedback(&capture, &bound, &current_url);
             }
             Err(message) => self.fail_shsmu_capture_bind(
                 sleepy_app::jw_login::capture_bridge::CaptureBridgeError {
@@ -6003,6 +6002,7 @@ impl ShellApp {
         self.begin_import_session(false, jw_update_target);
         // 所有登录抓取都来自教务 Activity，包含没有更新目标的新建入口。
         self.import_from_jw_activity = true;
+        self.note_jw_login_parse_feedback(&capture);
         self.import_school = Some(capture.school.clone());
         // jw-shsmu-rebase 批: 对位 :894-896/:969-979——落在 `begin_import_session`
         // 清空快照之后, 才按本次抓取写入, 否则会被同一调用里的壳重建清掉。
@@ -7352,7 +7352,6 @@ impl ShellApp {
     /// 义务 4: lastCaptureResult 宿主注入缝(:1133/:1170/:1192/:1270 四落点)。
     /// 成功路带快照(:1134 captureSuccessfulDiagnosticSnapshot); 错误路
     /// snapshot=null(:1271)。WebView 面接真时由 jw_frame_host 消费点调用。
-    #[allow(dead_code)] // WebView 平台面未接真前的注入缝(裁决要求记档留缝)。
     fn note_capture_result(
         &mut self,
         result: sleepy_app::jw_login::frames::FrameCaptureResult,
@@ -7369,7 +7368,6 @@ impl ShellApp {
     /// 签名独立于 note_capture_result, 不扰动既有诊断导出测试面; 真实
     /// WebView 面接真时, jw_frame_host 的 Deliver 消费分支内与
     /// note_capture_result 并列调用本函数。
-    #[allow(dead_code)] // WebView 平台面未接真前的注入缝(裁决要求记档留缝)。
     fn note_parse_attempts(
         &mut self,
         effective_type: Option<&str>,
