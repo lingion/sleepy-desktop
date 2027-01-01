@@ -995,7 +995,7 @@ fn p07_topbar_and_switcher_stack_without_extra_spacing() {
         (UiStyle::Classic, None, false, 60.0, 120.0),
         (
             UiStyle::LiquidGlass,
-            Some(sleepy_glass::pipeline::decide::PipelineTier::TintOnly),
+            Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
             true,
             48.0,
             88.0,
