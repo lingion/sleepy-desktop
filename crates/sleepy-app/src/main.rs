@@ -724,6 +724,16 @@ enum Subpage {
     JwWebViewLogin,
 }
 
+/// 主画面与子页分派的过渡键: 栈深度加栈顶页面。进入、返回、同名页再次
+/// 进入都会换键; 栈不变时逐帧相同。主页固定为深度 0。
+fn shell_page_key(subpages: &[Subpage]) -> egui::Id {
+    egui::Id::unique((
+        "shell-page",
+        subpages.len(),
+        subpages.last().map(|page| format!("{page:?}")),
+    ))
+}
+
 /// C05a 续批: 选校通过准入后的待打开请求 (`route_seam::school_select`
 /// 产生, `ShellApp::ui` 下一帧经 `jw_login::host_wiring::LoginHost::open`
 /// 消费), 纯数据、不持有任何窗口句柄。
@@ -4468,46 +4478,53 @@ impl eframe::App for ShellApp {
         let ui_style = theme.ui_style;
         let dark = theme.dark;
 
-        match decision {
-            ShellFrameDecision::Subpage => {
-                // 义务 3: 子页全屏覆盖 = 课表页离开组合作用域, 会话态重置。
-                self.sync_schedule_session_lifecycle(false);
-                if let Some(page) = self.subpages.last().copied() {
-                    self.paint_subpage(
-                        ui,
-                        page,
-                        scheme,
-                        settings_style,
-                        sleepy_app::host::prefs_bridge::to_shell_ui_style(ui_style),
-                        dark,
-                    );
+        let page_key = shell_page_key(&self.subpages);
+        let _ = sleepy_app::render::subpage_shell::show_subpage_transition(
+            ui,
+            egui::Id::unique("shell-page-transition"),
+            page_key,
+            scheme.background,
+            |ui| match decision {
+                ShellFrameDecision::Subpage => {
+                    // 义务 3: 子页全屏覆盖 = 课表页离开组合作用域, 会话态重置。
+                    self.sync_schedule_session_lifecycle(false);
+                    if let Some(page) = self.subpages.last().copied() {
+                        self.paint_subpage(
+                            ui,
+                            page,
+                            scheme,
+                            settings_style,
+                            sleepy_app::host::prefs_bridge::to_shell_ui_style(ui_style),
+                            dark,
+                        );
+                    }
                 }
-            }
-            ShellFrameDecision::Main {
-                split,
-                nav_form,
-                dock_bottom_inset,
-                ..
-            } => {
-                // 义务 3: 双栏左 pane 恒组合课表页 → 会话存活; 单栏切走即重置。
-                let schedule_visible = split || self.host.session().selected() == Tab::Schedule;
-                self.sync_schedule_session_lifecycle(schedule_visible);
-                if split {
-                    self.paint_split(ui, scheme, &nav_style, settings_style, ui_style, dark);
-                } else {
-                    self.paint_single(
-                        ui,
-                        scheme,
-                        &nav_style,
-                        settings_style,
-                        ui_style,
-                        dark,
-                        nav_form,
-                        dock_bottom_inset,
-                    );
+                ShellFrameDecision::Main {
+                    split,
+                    nav_form,
+                    dock_bottom_inset,
+                    ..
+                } => {
+                    // 义务 3: 双栏左 pane 恒组合课表页 → 会话存活; 单栏切走即重置。
+                    let schedule_visible = split || self.host.session().selected() == Tab::Schedule;
+                    self.sync_schedule_session_lifecycle(schedule_visible);
+                    if split {
+                        self.paint_split(ui, scheme, &nav_style, settings_style, ui_style, dark);
+                    } else {
+                        self.paint_single(
+                            ui,
+                            scheme,
+                            &nav_style,
+                            settings_style,
+                            ui_style,
+                            dark,
+                            nav_form,
+                            dock_bottom_inset,
+                        );
+                    }
                 }
-            }
-        }
+            },
+        );
 
         // ScheduleScreen.kt:170-179/TodayScreen.kt:233-246 进页等价: 本帧
         // 结束时主页面落在课表/今日且上一帧不是, 重算一次周显示。放在
@@ -23970,5 +23987,23 @@ mod week_display_refresh_edge_tests {
         );
         app.refresh_week_display();
         assert_eq!(app.schedule_week, 4, "跨到下一周未手动选周时应跟着变");
+    }
+
+    #[test]
+    fn shell_page_key_changes_on_navigation() {
+        assert_eq!(shell_page_key(&[]), shell_page_key(&[]));
+        assert_ne!(shell_page_key(&[]), shell_page_key(&[Subpage::ImportEntry]));
+        assert_ne!(
+            shell_page_key(&[Subpage::ImportEntry]),
+            shell_page_key(&[Subpage::ImportEntry, Subpage::EditTable]),
+        );
+        assert_ne!(
+            shell_page_key(&[Subpage::ImportEntry]),
+            shell_page_key(&[Subpage::EditTable]),
+        );
+        assert_ne!(
+            shell_page_key(&[Subpage::ImportEntry]),
+            shell_page_key(&[Subpage::ImportEntry, Subpage::ImportEntry]),
+        );
     }
 }
