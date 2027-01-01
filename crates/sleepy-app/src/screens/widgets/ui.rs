@@ -719,7 +719,7 @@ fn gallery_card(
 ///   每个顶点改成「2*中心-原位置」的点反演, 不用三角函数)。
 /// - 玻璃(is_glasmio): KEYBOARD_ARROW_UP_ROUNDED, 20dp, 不旋转(玻璃态展开/
 ///   收起换符号不转圈, 同 render/settings.rs:1266-1276 先例)。
-/// 两种风格箭头颜色都是 on_surface_variant。
+///   两种风格箭头颜色都是 on_surface_variant。
 const GALLERY_HEADER_BUTTON_DP: f32 = 48.0;
 const GALLERY_HEADER_TITLE_GAP_DP: f32 = 8.0;
 

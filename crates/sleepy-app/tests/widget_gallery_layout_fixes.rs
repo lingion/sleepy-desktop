@@ -195,10 +195,10 @@ fn expanded_group_header_and_row_gaps_match_android_baseline() {
     };
 
     for _ in 0..2 {
-        let mut warm = ctx.run_ui(base_input(), |ui| paint(ui));
+        let mut warm = ctx.run_ui(base_input(), paint);
         warm.textures_delta.clear();
     }
-    let mut out = ctx.run_ui(base_input(), |ui| paint(ui));
+    let mut out = ctx.run_ui(base_input(), paint);
     out.textures_delta.clear();
 
     // 外层分组底板的背景矩形圆角固定 = group_corner_dp(classic) = 16, 和任何
@@ -256,10 +256,10 @@ fn expanded_group_header_chevron_button_is_centered_24dp_from_right_edge() {
             show_gallery(ui, &scheme, &groups, &rows, &interaction, style);
         };
         for _ in 0..2 {
-            let mut warm = ctx.run_ui(base_input(), |ui| paint(ui));
+            let mut warm = ctx.run_ui(base_input(), paint);
             warm.textures_delta.clear();
         }
-        let mut out = ctx.run_ui(base_input(), |ui| paint(ui));
+        let mut out = ctx.run_ui(base_input(), paint);
         out.textures_delta.clear();
 
         let full_title =
