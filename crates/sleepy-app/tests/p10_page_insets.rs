@@ -47,3 +47,10 @@ fn holiday_page_owns_outer_16_without_reusing_card_padding() {
     check_margin(margin, 8.0);
     assert_eq!(margin.top + SUBPAGE_BODY_GAP_DP, 16);
 }
+
+#[test]
+fn reminder_page_insets_wrap_the_whole_list_once() {
+    let margin = sleepy_app::render::settings::REMINDER_PAGE_MARGIN;
+    check_margin(margin, 8.0);
+    assert_eq!(margin.top + SUBPAGE_BODY_GAP_DP, 16);
+}

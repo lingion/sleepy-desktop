@@ -49,6 +49,12 @@ use crate::theme::type_scale::{text_format, TypeToken};
 pub const PAGE_INSET_DP: f32 = 16.0;
 /// The generic subpage shell already supplies 8dp after its title.
 pub const SUBPAGE_BODY_GAP_DP: i8 = 8;
+pub const REMINDER_PAGE_MARGIN: egui::Margin = egui::Margin {
+    left: 16,
+    right: 16,
+    top: 16 - SUBPAGE_BODY_GAP_DP,
+    bottom: 16,
+};
 pub const HOLIDAY_PAGE_MARGIN: egui::Margin = egui::Margin {
     left: 16,
     right: 16,

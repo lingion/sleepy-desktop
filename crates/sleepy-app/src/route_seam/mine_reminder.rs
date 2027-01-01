@@ -205,19 +205,27 @@ fn paint_with_sink(
     // 出的 (bool, bool) 快照(reliability 两项分别是 Unknown/NotApplicable, 不是
     // 已知的真或假), 按 :620 语义等价于安卓"探测未完成"传 None, 而不是写死 false。
     let attention = attention_visible(None);
-    let clicked = show_reminder_page_with_table_card(
+    let clicked = sleepy_app::render::settings::with_settings_page_insets(
         ui,
-        scheme,
-        settings_style,
-        &mut gates,
-        attention,
-        &mut choices,
-        &mut before,
-        &mut daily_choices,
-        &today_preview,
-        &tomorrow_preview,
-        &reliability,
-        |ui, master| super::table_reminder::paint_card(app, ui, scheme, settings_style, master),
+        sleepy_app::render::settings::REMINDER_PAGE_MARGIN,
+        |ui| {
+            show_reminder_page_with_table_card(
+                ui,
+                scheme,
+                settings_style,
+                &mut gates,
+                attention,
+                &mut choices,
+                &mut before,
+                &mut daily_choices,
+                &today_preview,
+                &tomorrow_preview,
+                &reliability,
+                |ui, master| {
+                    super::table_reminder::paint_card(app, ui, scheme, settings_style, master)
+                },
+            )
+        },
     );
     let prefs = app.repo.prefs_mut();
     if gates.master_enabled != original.master_enabled {
