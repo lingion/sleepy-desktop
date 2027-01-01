@@ -35,6 +35,7 @@
 //!   "比安卓多的行为": 安卓侧结果产出后由状态机驱动的后续 UI 本来就不再
 //!   依赖 Activity 是否关闭。
 
+use std::collections::VecDeque;
 use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -47,13 +48,22 @@ use super::capture_bridge::bridge_capture;
 #[path = "capture_feedback_tests.rs"]
 mod capture_feedback_tests;
 
+#[cfg(test)]
+#[path = "thu_semester_host_tests.rs"]
+mod thu_semester_host_tests;
+
+#[cfg(test)]
+#[path = "diagnostic_lifecycle_tests.rs"]
+mod diagnostic_lifecycle_tests;
+
 use wry::raw_window_handle::HasWindowHandle;
 use wry::{WebContext, WebView};
 
+use super::thu_semester::{ThuCaptureError, ThuCaptureGuard, ThuPageIdentity};
 use crate::host::jw_capture_dispatch;
 use crate::host::jw_fetch_runtime::JwFetchRuntime;
 use crate::host::jw_fetch_session::{JwFetchSession, JwFetchSessionAction};
-use crate::host::jw_frame_host::{FrameHostOutcome, JwFrameHost};
+use crate::host::jw_frame_host::{route_capture_result, FrameHostOutcome, JwFrameHost};
 use crate::host::jw_wisedu::WiseduCapture;
 use crate::jw_login::capture_bridge::{resolve_protocol_type, CaptureBridgeError, ParsedCapture};
 use crate::jw_login::capture_feedback::{parse_capture, CaptureDelivery};
@@ -72,6 +82,16 @@ use crate::render::strings::{resolve_string, resolve_string_locale};
 use sleepy_jw::catalog::School;
 use sleepy_jw::parsers::sg_bridge;
 use sleepy_jw::parsers::sg_bridge::interaction::{InteractionRequest, Kind as SgInteractionKind};
+
+struct ThuCaptureJob {
+    guard: ThuCaptureGuard,
+    capture: WiseduCapture,
+    calendar: Option<Receiver<Result<String, ThuCaptureError>>>,
+    payload: Option<String>,
+    capture_generation: u32,
+    window_generation: u32,
+    deadline_ms: i64,
+}
 
 /// sg_bridge::manifest 的缓存键(对位安卓 `context.applicationInfo.dataDir
 /// ?: "app"`): 桌面内嵌资源不随用户数据目录变化, 用固定字符串即可, 仅
@@ -106,7 +126,7 @@ pub fn system_now_millis() -> i64 {
 
 /// 结果查询槽位 (对位安卓 `onHtmlCaptured` 之后"已取得结果"这一步——断点
 /// E 落库尾段未接线前, 调用方从这里读结果, 回复里写明差哪一环)。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum LoginHostResult {
     /// 会话仍在进行 (未登录完成/未超时/未关闭)。
     Pending,
@@ -132,6 +152,20 @@ pub enum LoginHostResult {
     Closed,
 }
 
+impl std::fmt::Debug for LoginHostResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Pending => "LoginHostResult::Pending",
+            Self::Parsed(_) => "LoginHostResult::Parsed",
+            Self::FetchError(_) => "LoginHostResult::FetchError",
+            Self::ParseError(_) => "LoginHostResult::ParseError",
+            Self::EmptyCourses => "LoginHostResult::EmptyCourses",
+            Self::NeedsStartDate { .. } => "LoginHostResult::NeedsStartDate",
+            Self::Closed => "LoginHostResult::Closed",
+        })
+    }
+}
+
 /// fix/jw-login-webview 纯函数: 离开登录页(用户返回/切到别的底部页面/
 /// 子页栈里不再有 `JwWebViewLogin`)收尾时, 判定这次已经拿到的
 /// `LoginHostResult` 是否仍要经 `consume_jw_login_result` 往下走——
@@ -149,8 +183,18 @@ pub fn should_consume_result_on_leaving_page(result: &LoginHostResult) -> bool {
 /// `system_now_millis`(函数指针, 使 `LoginHost<fn() -> i64>` 可作为
 /// `main.rs` 字段的具体类型), 测试传假时钟闭包。
 pub struct LoginHost<F: Fn() -> i64 + Clone> {
+    diagnostic_session_id: String,
+    live_diagnostics: super::live_diagnostics::LiveDiagnostics,
+    passive_network: super::diag_network::PassiveNetwork,
+    page_load: super::page_load::PageLoadState,
+    web_area_points: Option<egui::Rect>,
+    native_downloads: super::cookies::NativeDownloadQueue,
+    native_download_capture: VecDeque<super::cookies::NativeDownloadCapture>,
+    download_stages: VecDeque<&'static str>,
+    pending_downloads: usize,
     capture_record: Option<FrameCaptureResult>,
     capture_parse_rx: Option<Receiver<CaptureDelivery>>,
+    thu_capture: Option<ThuCaptureJob>,
     ucas_transport: Arc<dyn super::sep_protocol::SepTransport + Send + Sync>,
     events: Arc<Mutex<Vec<LoginShellEvent>>>,
     commands_tx: Sender<LoginShellCommand>,
@@ -238,6 +282,7 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     /// 错误文案), 键身份按当前待答请求的 `id` 换新(`paint_sg_interaction_
     /// dialog` 内部据 `active_request_id` 判定, 本字段只存值不存键)。
     sg_dialog_state: Option<SgDialogEditState>,
+    sg_dialog_request: Option<(String, i64)>,
     /// jw-sg-asset 第 4 步: 当前学校的候选适配器清单(`open`/`new_without_
     /// window` 时算一次, 内嵌资源编译期固定, 不随帧变化, 候选判断与
     /// 弹窗渲染都读这份缓存而非每次重新解析 manifest)。
@@ -258,8 +303,8 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     /// wv.reload()(:664): 同一页面重复点导入时的重新加载请求, 测试
     /// 环境无真实 WebView 时只落在这个字段供断言。
     pending_sg_reload: bool,
-    /// 重新加载提示的一次性槽位, take_notice 取走后清空。
-    notice: Option<String>,
+    /// 安卓 SnackbarHost 的顺序队列；每条提示由 take_notice 取走一次。
+    notices: VecDeque<String>,
     /// 审查条目 3: 对位安卓 `editingUrl`(:869-871
     /// `onNavigationUrlChanged = { url -> if (!editingUrl && !url.
     /// isNullOrBlank()) currentUrl = url }`)——地址栏正在编辑草稿时,
@@ -310,8 +355,22 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         let mut runtime = JwFetchRuntime::new(now.clone(), school);
         runtime.set_sg_adapter_choice(decision.selected);
         Self {
+            diagnostic_session_id: format!(
+                "{}-{}",
+                chrono::Local::now().format("%Y%m%d-%H%M%S"),
+                uuid::Uuid::new_v4()
+            ),
+            live_diagnostics: super::live_diagnostics::LiveDiagnostics::default(),
+            passive_network: super::diag_network::PassiveNetwork::default(),
+            page_load: super::page_load::PageLoadState::default(),
+            web_area_points: None,
+            native_downloads: super::cookies::NativeDownloadQueue::default(),
+            native_download_capture: VecDeque::new(),
+            download_stages: VecDeque::new(),
+            pending_downloads: 0,
             capture_record: None,
             capture_parse_rx: None,
+            thu_capture: None,
             ucas_transport: Arc::new(super::ucas_details::ReqwestUcasDetailTransport),
             events,
             capture: LoginCaptureState::new(commands_tx.clone()),
@@ -334,13 +393,14 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             sep_jar: None,
             timer: None,
             sg_dialog_state: None,
+            sg_dialog_request: None,
             sg_adapter_dialog_open: decision.open_dialog,
             sg_adapter_candidates,
             sg_adapter_dialog_state: None,
             pending_sg_navigation: None,
             sg_document_used: false,
             pending_sg_reload: false,
-            notice: None,
+            notices: VecDeque::new(),
             editing_url: false,
             web_bounds: None,
             webview_visible: false,
@@ -497,10 +557,65 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// (`tick_frame_retry`, 对位基线 `wv.postDelayed`)——两者只在
     /// `frame_host` 在场时才做事, 与 Script 分支互不干扰。
     pub fn pump(&mut self) {
+        self.pump_native_downloads();
+        let navigating = self.events.lock().is_ok_and(|events| {
+            events
+                .iter()
+                .any(|event| matches!(event, LoginShellEvent::PageStarted(_)))
+        });
+        if navigating {
+            self.cancel_diagnostics();
+            if self.thu_capture.is_some() {
+                self.fail_thu_capture(ThuCaptureError::PageChanged);
+                self.start_terminal_diagnostics();
+            }
+        }
+        let was_pending = self.live_diagnostics.is_pending();
+        self.live_diagnostics.tick((self.now)());
+        if was_pending && !self.live_diagnostics.is_pending() {
+            if let Some(webview) = self.webview.as_ref() {
+                let _ = webview.evaluate_script(super::live_diagnostics::CANCEL_REPLAY_JS);
+            }
+        }
+        // 终态暂缓交付期间仍要消费诊断回调，避免主循环提前销毁 WebView。
+        let mut diagnostic_events = Vec::new();
+        if let Ok(mut events) = self.events.lock() {
+            let mut keep = Vec::new();
+            for event in events.drain(..) {
+                match event {
+                    LoginShellEvent::DiagnosticSnapshot(token, raw) => {
+                        diagnostic_events.push(LoginShellEvent::DiagnosticSnapshot(token, raw))
+                    }
+                    LoginShellEvent::DiagnosticReplay(replay) => {
+                        diagnostic_events.push(LoginShellEvent::DiagnosticReplay(replay))
+                    }
+                    other => keep.push(other),
+                }
+            }
+            *events = keep;
+        }
+        for event in diagnostic_events {
+            match event {
+                LoginShellEvent::DiagnosticSnapshot(token, raw) => {
+                    self.live_diagnostics.accept(token, &raw);
+                }
+                LoginShellEvent::DiagnosticReplay(replay)
+                    if replay.session == self.diagnostic_session_id =>
+                {
+                    self.live_diagnostics.accept_replay(
+                        replay.token,
+                        &replay.network,
+                        &replay.resources,
+                    );
+                }
+                _ => {}
+            }
+        }
         if !matches!(self.result, LoginHostResult::Pending) {
             return;
         }
         self.pump_capture_parse();
+        self.start_terminal_diagnostics();
         if !matches!(self.result, LoginHostResult::Pending) {
             return;
         }
@@ -510,6 +625,21 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         };
         let mut scripts = Vec::new();
         for event in &drained {
+            match event {
+                LoginShellEvent::PageStarted(url) => self.page_load.started(url),
+                LoginShellEvent::UrlChanged(url) => self.page_load.navigated(url),
+                LoginShellEvent::PageFinished(url) => self.page_load.finished(url),
+                _ => {}
+            }
+            if let LoginShellEvent::PassiveNetwork(network) = event {
+                self.passive_network.accept(network.clone());
+            }
+            if let LoginShellEvent::DownloadStarted(url, _) = event {
+                self.start_native_download(url);
+            }
+            if let LoginShellEvent::NativeDownloadReady(plan) = event {
+                self.enqueue_native_download(plan.clone());
+            }
             if let LoginShellEvent::UrlChanged(url) | LoginShellEvent::PageFinished(url) = event {
                 if let Ok(mut nav) = self.navigation.lock() {
                     nav.on_page_finished(Some(url.as_str()));
@@ -529,8 +659,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                     self.session.runtime_mut().set_current_url(url);
                 }
             }
-            if let LoginShellEvent::PageStarted(_) = event {
+            if let LoginShellEvent::PageStarted(url) = event {
                 self.handle_page_started();
+                self.passive_network.record_navigation(url);
             }
             if let LoginShellEvent::FrameSnapshot(raw, generation) = event {
                 self.handle_frame_snapshot(raw, *generation);
@@ -540,6 +671,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                     // 不必再喂 frame_host。
                     continue;
                 }
+            }
+            if let LoginShellEvent::ThuVerification(raw, capture, window) = event {
+                self.handle_thu_verification(raw, *capture, *window);
             }
             let effect = self.session.on_shell_event(event);
             scripts.extend(effect.scripts);
@@ -558,6 +692,217 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         }
         if let Some(webview) = &self.webview {
             let _ = drain_login_shell_commands(&self.commands_rx, webview);
+        }
+        self.pump_thu_capture();
+        self.start_terminal_diagnostics();
+    }
+
+    fn start_terminal_diagnostics(&mut self) {
+        if !matches!(
+            self.result,
+            LoginHostResult::Pending | LoginHostResult::Closed
+        ) && !self.live_diagnostics.has_snapshot()
+        {
+            if let Some(record) = self.capture_record.clone() {
+                self.request_diagnostic_snapshot(record);
+            }
+        }
+    }
+
+    pub fn request_diagnostic_snapshot(&mut self, record: FrameCaptureResult) {
+        self.start_diagnostic_snapshot(record, false);
+    }
+
+    pub fn request_diagnostic_export(&mut self, record: FrameCaptureResult) {
+        self.start_diagnostic_snapshot(record, true);
+    }
+
+    fn start_diagnostic_snapshot(&mut self, record: FrameCaptureResult, replay: bool) {
+        let Some(webview) = self.webview.as_ref() else {
+            return;
+        };
+        let mut snapshot =
+            crate::screens::import::diag_dump::DiagnosticSnapshot::from_result(record);
+        snapshot.cookies_full = webview
+            .cookies_for_url(&self.capture_url())
+            .ok()
+            .map(|cookies| {
+                cookies
+                    .iter()
+                    .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            });
+        let _ = webview.evaluate_script(super::live_diagnostics::CANCEL_REPLAY_JS);
+        let token = if replay {
+            self.live_diagnostics.begin_export(snapshot, (self.now)())
+        } else {
+            self.live_diagnostics.begin(snapshot, (self.now)())
+        };
+        if replay {
+            let js = super::live_diagnostics::replay_script(&self.diagnostic_session_id, token);
+            let _ = webview.evaluate_script(&js);
+        }
+        let events = self.events.clone();
+        let _ = webview.evaluate_script_with_callback(
+            super::live_diagnostics::DOM_SNAPSHOT_JS,
+            move |raw| {
+                if let Ok(mut sink) = events.lock() {
+                    sink.push(LoginShellEvent::DiagnosticSnapshot(token, raw));
+                }
+            },
+        );
+    }
+
+    fn cancel_diagnostics(&mut self) {
+        self.live_diagnostics.cancel();
+        if let Some(webview) = self.webview.as_ref() {
+            let _ = webview.evaluate_script(super::live_diagnostics::CANCEL_REPLAY_JS);
+        }
+    }
+
+    pub fn diagnostic_pending(&self) -> bool {
+        self.live_diagnostics.is_pending()
+    }
+
+    /// 原生下载工作线程和 JS 回调不能直接唤醒 egui，等待期间继续驱动帧泵。
+    pub fn needs_pump(&self) -> bool {
+        self.diagnostic_pending() || self.is_capturing() || self.pending_downloads > 0
+    }
+
+    pub fn take_diagnostic_snapshot(
+        &mut self,
+    ) -> Option<crate::screens::import::diag_dump::DiagnosticSnapshot> {
+        self.live_diagnostics.take_ready()
+    }
+
+    pub fn page_loading_rect(&self) -> Option<egui::Rect> {
+        if !self.page_load.is_loading() {
+            return None;
+        }
+        let area = self.web_area_points?;
+        Some(egui::Rect::from_min_max(
+            egui::pos2(area.left(), area.top() - 3.0),
+            egui::pos2(area.right(), area.top()),
+        ))
+    }
+
+    pub fn diagnostic_session_id(&self) -> &str {
+        &self.diagnostic_session_id
+    }
+
+    fn start_native_download(&mut self, url: &str) {
+        self.pending_downloads = self.pending_downloads.saturating_add(1);
+        self.download_stages.push_back("download started");
+        let plan = self.native_download_plan(url);
+        if let Some(webview) = self.webview.as_ref() {
+            let events = self.events.clone();
+            let callback_plan = plan.clone();
+            // wry 下载回调没有 UA 参数，读取同一 WebView 的实际 UA，保留内核默认标识。
+            if webview
+                .evaluate_script_with_callback("navigator.userAgent", move |raw| {
+                    if let Ok(mut sink) = events.lock() {
+                        sink.push(LoginShellEvent::NativeDownloadReady(
+                            download_plan_with_user_agent(callback_plan.clone(), &raw),
+                        ));
+                    }
+                })
+                .is_ok()
+            {
+                return;
+            }
+        }
+        self.enqueue_native_download(plan);
+    }
+
+    fn enqueue_native_download(&mut self, plan: super::cookies::DownloadFetchPlan) {
+        if self.native_downloads.enqueue(plan.clone()).is_err() {
+            self.native_download_capture
+                .push_back(super::cookies::NativeDownloadCapture {
+                    url: plan.url,
+                    user_agent: plan.user_agent.unwrap_or_default(),
+                    content_disposition: String::new(),
+                    mime: String::new(),
+                    content_length: -1,
+                    body: Err("Download queue unavailable".into()),
+                });
+            self.download_stages.push_back("download failed");
+        }
+    }
+
+    fn native_download_plan(&self, url: &str) -> super::cookies::DownloadFetchPlan {
+        let url = super::sep_protocol::sep_url_to_https(url).unwrap_or_else(|| url.to_string());
+        let jar = Arc::new(reqwest::cookie::Jar::default());
+        if let Some(cookies) = self
+            .webview
+            .as_ref()
+            .and_then(|webview| webview.cookies_for_url(&url).ok())
+        {
+            // cookies_for_url 的域、路径、Secure 过滤与 CookieManager.getCookie 对位。
+            super::cookie_bridge::seed_jar(&jar, &url, &cookies);
+        }
+        let jar = super::cookie_bridge::ReqwestCookieJar::new(jar);
+        let desktop = self.config.as_ref().is_some_and(|config| config.desktop_ua);
+        let mut plan =
+            super::cookies::download_fetch_plan(&jar, &url, super::shell::user_agent_for(desktop));
+        if plan.cookie_header.is_none() && self.webview.is_none() {
+            plan.cookie_header = self
+                .sep_jar
+                .as_ref()
+                .and_then(|jar| jar.lock().ok()?.cookie_header(&url))
+                .filter(|value| !value.is_empty());
+        }
+        plan
+    }
+
+    fn pump_native_downloads(&mut self) {
+        while let Some(capture) = self.native_downloads.take_capture() {
+            if let Ok(mut sink) = self.events.lock() {
+                sink.push(LoginShellEvent::DownloadCompleted(
+                    capture.url.clone(),
+                    None,
+                    capture.body.is_ok(),
+                ));
+            }
+            self.download_stages.push_back(if capture.body.is_ok() {
+                "download succeeded"
+            } else {
+                "download failed"
+            });
+            self.native_download_capture.push_back(capture);
+        }
+    }
+
+    /// 后续诊断包接线的有界内存出口；不自动保存文件或输出正文。
+    pub fn take_download_capture(&mut self) -> Option<super::cookies::NativeDownloadCapture> {
+        let capture = self.native_download_capture.pop_front()?;
+        self.pending_downloads = self.pending_downloads.saturating_sub(1);
+        Some(capture)
+    }
+
+    pub fn drain_network_diagnostics<G: Fn() -> i64>(
+        &mut self,
+        session: &mut crate::screens::import::diag_dump::DiagSession<G>,
+    ) {
+        self.passive_network.drain_to(session);
+    }
+
+    pub fn drain_download_diagnostics<G: Fn() -> i64>(
+        &mut self,
+        session: &mut crate::screens::import::diag_dump::DiagSession<G>,
+    ) {
+        for stage in self.download_stages.drain(..) {
+            session.record_console("INFO", stage, None);
+        }
+        while let Some(capture) = self.take_download_capture() {
+            session.record_download(
+                &capture.url,
+                &capture.user_agent,
+                &capture.content_disposition,
+                &capture.mime,
+                capture.content_length,
+                capture.body.ok(),
+            );
         }
     }
 
@@ -592,14 +937,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         scheme: &crate::theme::palette::WakeUpColorScheme,
         locale: &str,
     ) {
-        let Some(request) = self
-            .session
-            .runtime()
-            .sg_interaction()
-            .active_request()
-            .cloned()
-        else {
-            self.sg_dialog_state = None;
+        let Some(request) = self.sync_sg_dialog_state(locale) else {
             return;
         };
         let mut state = self
@@ -626,6 +964,34 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             SgDialogAction::None => {}
         }
         self.sg_dialog_state = Some(state);
+    }
+
+    /// 在绘制之前同步状态机，拒绝回执才会在同一个请求上显示错误。
+    /// sessionId 和 requestId 共同隔离下一请求，避免复用旧输入和旧错误。
+    fn sync_sg_dialog_state(&mut self, locale: &str) -> Option<InteractionRequest> {
+        let runtime = self.session.runtime();
+        let interaction = runtime.sg_interaction();
+        let Some(request) = interaction.active_request().cloned() else {
+            self.sg_dialog_request = None;
+            self.sg_dialog_state = None;
+            return None;
+        };
+        let key = (request.session_id.clone(), request.id);
+        if self.sg_dialog_request.as_ref() != Some(&key) {
+            self.sg_dialog_state = Some(SgDialogEditState::initial(&request));
+            self.sg_dialog_request = Some(key);
+        }
+        let state = self.sg_dialog_state.as_mut()?;
+        if let Some(input) = interaction.input_text() {
+            state.input_text = input;
+        }
+        state.selected_index =
+            (interaction.checked_item() >= 0).then(|| interaction.checked_item());
+        state.error_text = runtime.sg_interaction_error_text_for_locale(locale);
+        state.error_visible = interaction.error_visible();
+        state.submitting = !interaction.positive_enabled()
+            && (request.kind != SgInteractionKind::Selection || state.selected_index.is_some());
+        Some(request)
     }
 
     /// jw-sg-asset 第 4 步: 适配器选择框(基线 `showJwSgAdapterChooser` +
@@ -759,6 +1125,11 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 选择框打开时收到 `PageStarted` 仍保持打开), 也不碰 `frame_host`
     /// 整帧抓取重试状态机——安卓 `cancelCapture` 本就不涉及它。
     fn handle_page_started(&mut self) {
+        if self.thu_capture.is_some() {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+        }
+        self.passive_network.navigate();
+        self.cancel_diagnostics();
         self.session.runtime_mut().cancel_capture();
         self.sg_document_used = false;
     }
@@ -790,6 +1161,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 重试; 额外自增代次是按审查建议再加一层防线, 即使日后 `frame_
     /// host` 重新在场也不会被旧代次号误认。
     pub fn cancel_capture(&mut self) {
+        self.cancel_diagnostics();
+        self.thu_capture = None;
         self.capture_parse_rx = None;
         self.session.runtime_mut().cancel_capture();
         self.frame_host = None;
@@ -869,13 +1242,11 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         }
     }
 
-    /// 一次性取走重新加载提示文案(对位 :665 `snackbar.showSnackbar(...)`),
-    /// 取走后清空, 调用方应经既有提示条通道(`show_import_message`)
-    /// 回灌——在"正在获取"提示之后设置/取用, 确保最终可见的是这条,
-    /// 不被盖掉(:595-625 两条提示均经 `scope.launch` 各自入队, 后入队
-    /// 的在界面上最终可见, 桌面单槽位覆盖写同样效果)。
+    /// 按顺序取走一条本地化提示。异步抓取也会产生提示，调用方须在
+    /// pump 后、消费终态并丢弃 host 之前读取，再交给界面提示队列。
+    /// 当前 main.rs 只在点击时读取，异步消费者留给该文件的后续接线。
     pub fn take_notice(&mut self) -> Option<String> {
-        self.notice.take()
+        self.notices.pop_front()
     }
 
     /// fix/jw-login-webview: `main.rs` 每帧把中间给网页的 egui 区域(点,
@@ -886,6 +1257,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// (子页刚进入布局未稳定等)原样跳过, 不下发。无真实 `WebView`(测试
     /// 环境)时只更新内部记账, 不触及平台调用。
     pub fn set_web_area(&mut self, rect: egui::Rect, pixels_per_point: f32) {
+        self.web_area_points = Some(rect);
         let Some(bounds) = egui_rect_to_webview_bounds(rect, pixels_per_point) else {
             // 功能错误#11: 区域换算后无效(宽或高不足 1 物理像素, 例如
             // 窗口被缩到比工具条+导入条还矮)时, 不能留着旧 `web_bounds`
@@ -899,6 +1271,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             // `web_bounds` 从 `None` 重新变化, 上面的"相同则跳过"判断
             // 不会再把"曾经有效"误当成"现在仍有效", 会重新下发。
             self.web_bounds = None;
+            self.web_area_points = None;
             return;
         };
         if self.web_bounds == Some(bounds) {
@@ -1010,6 +1383,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 
     fn finalize_capture(&mut self, capture: WiseduCapture, current_url: String) {
+        // Android LoginScreen:330/381：提示先于 onHtmlCaptured，不依赖解析成功。
+        self.notices.extend(capture.snackbars.iter().cloned());
         // Android :1133-1134：先记原始抓取，补全请求或解析失败也可主动导出。
         if self.capture_record.is_none() {
             self.capture_record = Some(super::capture_feedback::capture_record(
@@ -1026,6 +1401,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 capture: Box::new(capture),
                 current_url,
             };
+        } else if capture.school.ty.as_deref() == Some("thu") && self.webview.is_some() {
+            self.start_thu_capture(capture);
         } else if protocol.as_deref() == Some("ucas") {
             // Android JwImportActivity.kt:1135-1139：先请求详情，再解析。
             // 保留抓取原文用于反馈；阻塞 HTTP 不在 egui 帧线程运行。
@@ -1070,6 +1447,160 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         self.result = delivery.result;
     }
 
+    fn thu_page_identity(&self) -> Option<ThuPageIdentity> {
+        Some(ThuPageIdentity {
+            window_generation: self.generation.load(std::sync::atomic::Ordering::SeqCst),
+            capture_generation: self.frame_generation,
+            url: self.webview.as_ref()?.url().ok()?,
+        })
+    }
+
+    fn start_thu_capture(&mut self, capture: WiseduCapture) {
+        let Some(identity) = self.thu_page_identity() else {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        };
+        let guard = ThuCaptureGuard::new(
+            identity.clone(),
+            capture.data.clone(),
+            self.capture_record
+                .as_ref()
+                .and_then(|record| record.selected_frame_path.clone()),
+        );
+        let (tx, rx) = channel();
+        let html = capture.data.clone();
+        let spawned = std::thread::Builder::new()
+            .name("thu-public-calendar".into())
+            .spawn(move || {
+                let _ = tx.send(super::thu_semester::capture(&html));
+            });
+        if spawned.is_err() {
+            self.fail_thu_capture(ThuCaptureError::CalendarFailed);
+            return;
+        }
+        self.thu_capture = Some(ThuCaptureJob {
+            guard,
+            capture,
+            calendar: Some(rx),
+            payload: None,
+            capture_generation: identity.capture_generation,
+            window_generation: identity.window_generation,
+            deadline_ms: (self.now)().saturating_add(super::thu_semester::CALENDAR_TASK_TIMEOUT_MS),
+        });
+    }
+
+    fn pump_thu_capture(&mut self) {
+        let Some(mut job) = self.thu_capture.take() else {
+            return;
+        };
+        if !self
+            .thu_page_identity()
+            .is_some_and(|current| job.guard.matches_page(&current))
+        {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        }
+        if (self.now)() >= job.deadline_ms {
+            self.fail_thu_capture(ThuCaptureError::Timeout);
+            return;
+        }
+        let Some(receiver) = job.calendar.as_ref() else {
+            self.thu_capture = Some(job);
+            return;
+        };
+        let payload = match receiver.try_recv() {
+            Ok(Ok(payload)) => payload,
+            Err(TryRecvError::Empty) => {
+                self.thu_capture = Some(job);
+                return;
+            }
+            Ok(Err(error)) => {
+                self.fail_thu_capture(error);
+                return;
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.fail_thu_capture(ThuCaptureError::CalendarFailed);
+                return;
+            }
+        };
+        job.calendar = None;
+        job.payload = Some(payload);
+        job.deadline_ms = (self.now)().saturating_add(super::thu_semester::VERIFICATION_TIMEOUT_MS);
+        let capture_generation = job.capture_generation;
+        let window_generation = job.window_generation;
+        self.thu_capture = Some(job);
+        let events = self.events.clone();
+        let script = super::frames::capture_script(Some("thu"));
+        let requested = self.webview.as_ref().is_some_and(|webview| {
+            webview
+                .evaluate_script_with_callback(&script, move |raw| {
+                    if let Ok(mut sink) = events.lock() {
+                        sink.push(LoginShellEvent::ThuVerification(
+                            raw,
+                            capture_generation,
+                            window_generation,
+                        ));
+                    }
+                })
+                .is_ok()
+        });
+        if !requested {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+        }
+    }
+
+    fn handle_thu_verification(&mut self, raw: &str, capture: u32, window: u32) {
+        let Some(job) = self.thu_capture.as_ref() else {
+            return;
+        };
+        if capture != job.capture_generation || window != job.window_generation {
+            return;
+        }
+        let job = self
+            .thu_capture
+            .take()
+            .expect("checked pending THU capture");
+        let Some(identity) = self.thu_page_identity() else {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        };
+        let Some(snapshot) = super::frames::unwrap_capture_response(Some(raw)) else {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        };
+        let current = super::frames::select_best_frame(
+            &snapshot,
+            super::frames::CAPTURE_MAX_DEPTH,
+            Some("thu"),
+            &RegistryFrameParsers::new(),
+        );
+        if (self.now)() >= job.deadline_ms {
+            self.fail_thu_capture(ThuCaptureError::Timeout);
+            return;
+        }
+        if !job.guard.verify(&identity, &snapshot.url, &current) {
+            self.fail_thu_capture(ThuCaptureError::PageChanged);
+            return;
+        }
+        let Some(payload) = job.payload else {
+            self.fail_thu_capture(ThuCaptureError::CalendarFailed);
+            return;
+        };
+        let delivery = parse_capture(&job.capture, Some(&payload), &identity.url, &self.locale);
+        self.apply_capture_delivery(delivery);
+    }
+
+    fn fail_thu_capture(&mut self, error: ThuCaptureError) {
+        self.thu_capture = None;
+        let message = resolve_string_locale(error.resource_key(), &self.locale);
+        if let Some(record) = self.capture_record.as_mut() {
+            record.status = super::frames::FrameCaptureStatus::Unknown;
+            record.course_count = 0;
+            record.diagnostic_hint = message.clone();
+        }
+        self.result = LoginHostResult::FetchError(message);
+    }
+
     fn pump_capture_parse(&mut self) {
         let Some(rx) = self.capture_parse_rx.as_ref() else {
             return;
@@ -1087,7 +1618,10 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
 
     /// 与安卓 lastCaptureResult/lastDiagnosticSnapshot 一样，仅供内存与主动导出。
     pub fn take_capture_record(&mut self) -> Option<FrameCaptureResult> {
-        if self.capture_parse_rx.is_some() {
+        if self.capture_parse_rx.is_some()
+            || self.thu_capture.is_some()
+            || self.live_diagnostics.is_pending()
+        {
             return None;
         }
         self.capture_record.take()
@@ -1124,7 +1658,17 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 self.finalize_capture(capture, current_url);
             }
             JwFetchSessionAction::Error(err) => {
-                self.result = LoginHostResult::FetchError(err.hint.clone());
+                // 与 Frame 回调共用 Activity 的最终映射；UNKNOWN 不能透传脚本内部提示。
+                let message = match route_capture_result(
+                    err.result,
+                    self.session.runtime().school().ty.as_deref(),
+                    &self.capture_url(),
+                    &self.locale,
+                ) {
+                    FrameHostOutcome::Error { hint, .. } => hint,
+                    _ => resolve_string_locale("jw_parse_empty", &self.locale),
+                };
+                self.result = LoginHostResult::FetchError(message);
             }
         }
     }
@@ -1162,9 +1706,17 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// `frame_host` 悬空导致按钮永久置灰(基线无此并发点, 属桌面侧防卡死
     /// 的专门处理, 在回复里说明)。
     pub fn request_capture(&mut self, capture_id: &str, locale: &str) -> wry::Result<()> {
+        self.cancel_diagnostics();
+        self.thu_capture = None;
         self.capture_parse_rx = None;
         self.capture_record = None;
         self.locale = locale.to_string();
+        // new_without_window 的命令通道是显式无窗口接缝；open 的真实窗口
+        // 由 config 标记。真实窗口缺失时不能继续排队脚本并等待无效超时。
+        if self.config.is_some() && self.webview.is_none() {
+            self.reject_unready_capture();
+            return Ok(());
+        }
         let school = self.session.runtime().school().clone();
         // sg_asset(JwWebViewLoginScreen.kt :649-682)在安卓侧先于通用路由判定,
         // 依赖 sgAdapters/sgAdapterChoice 两项会话态; jw_capture_dispatch 本身
@@ -1192,6 +1744,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             }
             jw_capture_dispatch::CaptureDispatch::Frame => {
                 let Some(webview) = &self.webview else {
+                    self.reject_unready_capture();
                     return Ok(());
                 };
                 self.frame_generation = self.frame_generation.wrapping_add(1);
@@ -1210,6 +1763,16 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 result
             }
         }
+    }
+
+    fn reject_unready_capture(&mut self) {
+        self.session.runtime_mut().cancel_capture();
+        self.frame_host = None;
+        self.notices
+            .push_back(resolve_string_locale("jw_webview_not_ready", &self.locale));
+        // Android LoginScreen:603-610 以 UNKNOWN 通知 Activity，后者使用 jw_parse_empty。
+        self.result =
+            LoginHostResult::FetchError(resolve_string_locale("jw_parse_empty", &self.locale));
     }
 
     /// sg_asset 分支(:649-682)本批落地面: 候选恰好一个(`restore_choice`
@@ -1235,7 +1798,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             // 这里不手动清零。
             self.session.runtime_mut().cancel_capture();
             self.reload_webview();
-            self.notice = Some("正在重新加载页面，请加载完成后再次导入".to_string());
+            self.notices
+                .push_back("正在重新加载页面，请加载完成后再次导入".to_string());
             return Ok(());
         }
         let read_asset =
@@ -1276,6 +1840,10 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 析构销毁 (wry 语义); 仍 `Pending` 时落 `Closed`, 已有终态结果保留
     /// 不覆盖 (见模块文档末段)。
     pub fn close(&mut self) {
+        self.thu_capture = None;
+        self.cancel_diagnostics();
+        self.native_downloads.cancel();
+        self.pending_downloads = 0;
         self.capture_parse_rx = None;
         if matches!(self.result, LoginHostResult::Pending) {
             self.result = LoginHostResult::Closed;
@@ -1290,6 +1858,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 
     pub fn result(&self) -> &LoginHostResult {
+        if self.live_diagnostics.is_pending() {
+            return &LoginHostResult::Pending;
+        }
         &self.result
     }
 
@@ -1302,6 +1873,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 方法职责内, 原样返回 `None`、不改动 `self.result`(`Parsed`/`Closed`
     /// 仍由调用方经 `into_result` 整体取走收口)。
     pub fn take_retryable_error(&mut self) -> Option<String> {
+        if self.live_diagnostics.is_pending() {
+            return None;
+        }
         let message = retryable_error_message(&self.result)?;
         self.result = LoginHostResult::Pending;
         Some(message)
@@ -1315,6 +1889,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         self.session.runtime().budget().capture_id().is_some()
             || self.frame_host.is_some()
             || self.capture_parse_rx.is_some()
+            || self.thu_capture.is_some()
     }
 
     /// jw-capture-behavior 批: 对位 JwWebViewLoginScreen.kt:464-470 第二行
@@ -1336,6 +1911,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 不重复实现判定)。返回真值时调用方应把这条提示推进桌面已有的提示条
     /// 通道(`ShellApp::show_import_message`)。
     pub fn should_announce_fetching(&self) -> bool {
+        if self.config.is_some() && self.webview.is_none() {
+            return false;
+        }
         let school = self.session.runtime().school();
         let current_url = self.session.runtime().current_url();
         let decision = sleepy_jw::jw_capture_router::route(
@@ -1350,7 +1928,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 断点 E: 取走终态结果, 宿主随之整体丢弃(登录 `WebView` 随 Drop 关闭,
     /// 对位安卓解析成功/失败/超时后关掉 `JwWebViewLoginScreen`)。调用方应先
     /// 用 `result()` 判定非 `Pending` 再调用本方法, 本方法不做该判定。
-    pub fn into_result(self) -> LoginHostResult {
+    pub fn into_result(mut self) -> LoginHostResult {
+        self.cancel_diagnostics();
         self.result
     }
 
@@ -1385,6 +1964,20 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 }
 
+/// UA 读取失败或空白时保留已知标识；不修改下载事件发生时的 Cookie 快照。
+fn download_plan_with_user_agent(
+    mut plan: super::cookies::DownloadFetchPlan,
+    encoded_user_agent: &str,
+) -> super::cookies::DownloadFetchPlan {
+    if let Some(ua) = serde_json::from_str::<String>(encoded_user_agent)
+        .ok()
+        .filter(|ua| !ua.trim().is_empty())
+    {
+        plan.user_agent = Some(ua);
+    }
+    plan
+}
+
 /// 功能错误#5 抽出的纯决策, 供 `LoginHost::toggle_desktop_ua` 消费:
 /// 重建成功时旧窗口该被丢弃、换上新句柄, 这里返回 `None` 让调用方
 /// 不再持有它; 重建失败时旧窗口不能被丢弃, 返回 `Some(old_webview)`
@@ -1408,6 +2001,89 @@ fn resolve_toggle_ua_outcome<Wv, Ctx, T, E>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_download_plan_uses_target_cookie_scope() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        let jar = Arc::new(reqwest::cookie::Jar::default());
+        jar.add_cookie_str(
+            "session=target; Path=/export; Secure",
+            &reqwest::Url::parse("https://download.example.edu.cn/export/").unwrap(),
+        );
+        host.sep_jar = Some(Arc::new(Mutex::new(
+            super::super::cookie_bridge::ReqwestCookieJar::new(jar),
+        )));
+        assert_eq!(
+            host.native_download_plan("https://download.example.edu.cn/export/file")
+                .cookie_header
+                .as_deref(),
+            Some("session=target")
+        );
+        assert!(host
+            .native_download_plan("https://elsewhere.example.edu.cn/export/file")
+            .cookie_header
+            .is_none());
+        assert!(host
+            .native_download_plan("https://download.example.edu.cn/other/file")
+            .cookie_header
+            .is_none());
+        assert!(host
+            .native_download_plan("http://download.example.edu.cn/export/file")
+            .cookie_header
+            .is_none());
+    }
+
+    #[test]
+    fn native_download_uses_webview_user_agent_without_changing_cookie_snapshot() {
+        let host = LoginHost::new_without_window(fake_school(), || 0);
+        let mut plan = host.native_download_plan("https://download.example.edu.cn/");
+        plan.cookie_header = Some("session=snapshot".into());
+        let plan = download_plan_with_user_agent(plan, r#""WebView default agent""#);
+        assert_eq!(plan.user_agent.as_deref(), Some("WebView default agent"));
+        assert_eq!(plan.cookie_header.as_deref(), Some("session=snapshot"));
+        for raw in [r#"" ""#, "null", "invalid"] {
+            assert_eq!(download_plan_with_user_agent(plan.clone(), raw), plan);
+        }
+    }
+
+    #[test]
+    fn download_started_event_reaches_native_budgeted_body_capture() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/export", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+                .unwrap();
+            let mut request = [0; 4096];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfile")
+                .unwrap();
+        });
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        host.push_event_for_test(LoginShellEvent::DownloadStarted(
+            url.clone(),
+            "unused-download-path".into(),
+        ));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let captured = loop {
+            host.pump();
+            if let Some(capture) = host.take_download_capture() {
+                break capture;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "native download did not complete"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        server.join().unwrap();
+        assert_eq!(captured.url, url);
+        assert_eq!(captured.body.unwrap(), b"file");
+        assert!(matches!(host.result(), LoginHostResult::Pending));
+    }
     use crate::jw_login::shell::LoginShellEvent;
     use crate::render::strings::resolve_string;
     use std::cell::Cell;
@@ -2787,6 +3463,63 @@ mod tests {
             interaction.positive_enabled(),
             "校验失败回执后应解除 submitting, 确认键恢复可点"
         );
+        host.sync_sg_dialog_state("en");
+        let visible = host.sg_dialog_state.as_ref().unwrap();
+        assert_eq!(visible.error_text, "学号格式不正确");
+        assert!(visible.error_visible);
+        assert!(!visible.submitting);
+        assert_eq!(visible.input_text, "202012345");
+    }
+
+    #[test]
+    fn sg_rejected_ack_localizes_fallback_and_syncs_retry_state() {
+        let mut host = LoginHost::new_without_window(fake_school(), || 0);
+        host.session
+            .runtime_mut()
+            .evaluate_fetch_with_timeout("js", 120_000, "session", true);
+        host.push_event_for_test(LoginShellEvent::SgInteraction(
+            r#"{"sessionId":"session","requestId":1,"kind":"prompt","defaultText":"first"}"#.into(),
+        ));
+        host.pump();
+        host.sync_sg_dialog_state("en");
+        host.session
+            .runtime_mut()
+            .sg_interaction_mut()
+            .click_positive();
+        host.sync_sg_dialog_state("en");
+        assert!(host.sg_dialog_state.as_ref().unwrap().submitting);
+        host.push_event_for_test(LoginShellEvent::SgInteractionAcknowledged(
+            r#"{"sessionId":"session","requestId":1,"attemptId":1,"accepted":false,"error":" "}"#
+                .into(),
+        ));
+        host.pump();
+        host.sync_sg_dialog_state("en");
+        let state = host.sg_dialog_state.as_ref().unwrap();
+        assert_eq!(
+            state.error_text,
+            resolve_string_locale("jw_fetch_format_error", "en")
+        );
+        assert!(state.error_visible);
+        assert!(!state.submitting);
+        assert_eq!(state.input_text, "first");
+
+        host.session
+            .runtime_mut()
+            .sg_interaction_mut()
+            .click_positive();
+        host.push_event_for_test(LoginShellEvent::SgInteraction(
+            r#"{"sessionId":"session","requestId":2,"kind":"prompt","defaultText":"second"}"#
+                .into(),
+        ));
+        host.push_event_for_test(LoginShellEvent::SgInteractionAcknowledged(
+            r#"{"sessionId":"session","requestId":1,"attemptId":2,"accepted":true}"#.into(),
+        ));
+        host.pump();
+        host.sync_sg_dialog_state("en");
+        let state = host.sg_dialog_state.as_ref().unwrap();
+        assert_eq!(state.input_text, "second");
+        assert!(!state.error_visible);
+        assert!(state.error_text.is_empty());
     }
 
     /// 取消: 用户点取消按钮(对位 `BTN_NEGATIVE`/返回键
@@ -3274,13 +4007,11 @@ mod tests {
 
     /// zf_new 三种脚本内失败(`NOT_ON_TIMETABLE`/`SESSION_EXPIRED`/
     /// `FORMAT_ERROR`)均走通用 `{ok:false,kind,err}` 信封, 桌面通用
-    /// `handle_wisedu_result` 的 `!ok` 分支只消费 `err`(`kind` 字段与
-    /// cf_new/其余脚本一致地不读, 仅脚本自带诊断用), 按
-    /// `jw_fetch_failed` 文案套用户可读错误文案落 `FetchError`, 与安卓
-    /// `JwWebViewLoginScreen.kt` 的处理(:404-410, 均停在原地给用户重试)
-    /// 一致, 不关闭登录窗口。
+    /// `handle_wisedu_result` 的 `!ok` 分支产生 UNKNOWN。宿主按安卓
+    /// `JwImportActivity.kt:1267` 的最终映射显示 jw_parse_empty，
+    /// 不把中间桥提示误当成 Activity 的最终错误。
     #[test]
-    fn zf_new_three_failure_kinds_report_fetch_error_from_script_message() {
+    fn zf_new_three_failure_kinds_use_activity_unknown_error_message() {
         for (kind, err_text) in [
             (
                 "NOT_ON_TIMETABLE",
@@ -3306,8 +4037,7 @@ mod tests {
             .to_string();
             host.push_event_for_test(LoginShellEvent::WiseduResult(envelope));
             host.pump();
-            let expected =
-                crate::render::strings::resolve_string("jw_fetch_failed").replace("%1$s", err_text);
+            let expected = resolve_string_locale("jw_parse_empty", "zh-CN");
             match host.into_result() {
                 LoginHostResult::FetchError(hint) => {
                     assert_eq!(hint, expected, "kind={kind}");

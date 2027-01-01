@@ -120,7 +120,7 @@ pub fn status_enum_name(status: FrameCaptureStatus) -> &'static str {
 
 /// RequestLog(:30-42) 的注入面: ts 由会话钟计算, 其余字段宿主回调传入。
 /// method None = Kotlin request.method null(:85 ?: "GET")。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RequestRecord {
     pub method: Option<String>,
     pub url: String,
@@ -132,7 +132,17 @@ pub struct RequestRecord {
     pub is_main_frame: bool,
 }
 
-#[derive(Debug, Clone)]
+impl std::fmt::Debug for RequestRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RequestRecord")
+            .field("status", &self.status)
+            .field("is_redirect", &self.is_redirect)
+            .field("is_main_frame", &self.is_main_frame)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone)]
 struct RequestLog {
     ts: i64,
     method: String,
@@ -145,7 +155,7 @@ struct RequestLog {
     is_main_frame: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct ConsoleLog {
     ts: i64,
     level: String,
@@ -153,7 +163,7 @@ struct ConsoleLog {
     source_id: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct DownloadLog {
     ts: i64,
     url: String,
@@ -173,6 +183,7 @@ pub struct DiagSession<F: Fn() -> i64> {
     clock: F,
     start_ms: i64,
     session_id: String,
+    owner_id: Option<String>,
     requests: VecDeque<RequestLog>,
     consoles: VecDeque<ConsoleLog>,
     downloads: VecDeque<DownloadLog>,
@@ -186,6 +197,7 @@ impl<F: Fn() -> i64> DiagSession<F> {
             clock,
             start_ms,
             session_id,
+            owner_id: None,
             requests: VecDeque::new(),
             consoles: VecDeque::new(),
             downloads: VecDeque::new(),
@@ -200,6 +212,17 @@ impl<F: Fn() -> i64> DiagSession<F> {
         self.consoles.clear();
         self.downloads.clear();
         self.session_id = new_session_id;
+        self.owner_id = None;
+    }
+
+    /// 同一个登录宿主保留记录；换学校或重开窗口必须清空所有诊断通道。
+    pub fn attach_owner(&mut self, owner_id: &str) -> bool {
+        if self.owner_id.as_deref() == Some(owner_id) {
+            return false;
+        }
+        self.reset_session(owner_id.to_owned());
+        self.owner_id = Some(owner_id.to_owned());
+        true
     }
 
     /// currentSessionId(:79)。
@@ -377,7 +400,7 @@ impl<F: Fn() -> i64> DiagSession<F> {
 // ==================== 快照与输入 ====================
 
 /// JwDiagnosticSnapshot.kt:3-11 七字段(辅助面默认 null)。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct DiagnosticSnapshot {
     pub result: FrameCaptureResult,
     pub dom_inventory_json: Option<String>,
@@ -386,6 +409,15 @@ pub struct DiagnosticSnapshot {
     pub links_json: Option<String>,
     pub resource_replay_json: Option<String>,
     pub network_live_json: Option<String>,
+}
+
+impl std::fmt::Debug for DiagnosticSnapshot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DiagnosticSnapshot")
+            .field("status", &self.result.status)
+            .field("course_count", &self.result.course_count)
+            .finish_non_exhaustive()
+    }
 }
 
 impl DiagnosticSnapshot {
@@ -673,6 +705,10 @@ pub fn redact_json_secrets(json: &str) -> String {
         }
     } else if let Some(entries) = android_object(trimmed) {
         return redact_object_entries(&entries).java_to_string();
+    }
+    // 畸形 JSON 不能再次走回 redactJsonSecrets，避免页面记录触发无限递归。
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        return REDACTED_VALUE.to_owned();
     }
     redact_embedded_text(json)
 }
@@ -1341,26 +1377,53 @@ fn to_har_headers(map: Option<&AndroidValue>) -> AndroidValue {
     }
 }
 
-/// harQueryString(:404-415): Uri.parse(url).query 语义 = '#' 前 '?' 后段;
-/// '&' 切分, '=' limit 2, name/value orEmpty。
-fn har_query_string(url: &str) -> AndroidValue {
+/// 先保留编码分隔符的归属，再对每个名字和值作一次 URI 百分号解码。
+/// 与 Android Uri.query 同样保留 '+'；区别是安卓整段解码会把 %26 重新拆开。
+pub fn har_query_pairs(url: &str) -> Vec<(String, String)> {
     let before_fragment = url.split('#').next().unwrap_or("");
     let query = before_fragment
         .split_once('?')
         .map(|(_, q)| q)
         .unwrap_or("");
     if sleepy_core::format::kotlin_is_blank(query) {
-        return AndroidValue::Array(Vec::new());
+        return Vec::new();
     }
+    query
+        .split('&')
+        .map(|item| {
+            let mut parts = item.splitn(2, '=');
+            let name = parts.next().unwrap_or("");
+            let value = parts.next().unwrap_or("");
+            (uri_percent_decode(name), uri_percent_decode(value))
+        })
+        .collect()
+}
+
+fn uri_percent_decode(raw: &str) -> String {
+    let mut out = Vec::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn har_query_string(url: &str) -> AndroidValue {
     AndroidValue::Array(
-        query
-            .split('&')
-            .map(|item| {
-                let mut parts = item.splitn(2, '=');
-                let name = parts.next().unwrap_or("");
-                let value = parts.next().unwrap_or("");
-                jobj(vec![("name", jstr(name)), ("value", jstr(value))])
-            })
+        har_query_pairs(url)
+            .into_iter()
+            .map(|(name, value)| jobj(vec![("name", jstr(&name)), ("value", jstr(&value))]))
             .collect(),
     )
 }

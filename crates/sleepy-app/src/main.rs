@@ -936,6 +936,7 @@ struct ShellApp {
     /// 同折算此槽(LaunchedEffect(statusMsg) Snackbar :1559-1564)。
     import_toast: Option<String>,
     import_toast_until: Option<f64>,
+    import_notice_queue: std::collections::VecDeque<String>,
     /// app-closeout 义务 8c(续二): ExistingTables 弹窗(ImportSheet.kt:766)
     /// showExistingTables remember 对位; 仅加课模式可点, 新建模式本行不画
     /// (manual_entry_label/ImportEntryState::rows 已排除)。
@@ -1405,6 +1406,7 @@ impl ShellApp {
             selection_selected: Vec::new(),
             import_toast: None,
             import_toast_until: None,
+            import_notice_queue: std::collections::VecDeque::new(),
             import_existing_tables_open: false,
             // app-closeout 义务 4: remember :207-211 初值 null; 会话单例
             // 构造定戳(JwDiagnosticSession.kt:69 Date() 本地钟)。
@@ -4225,9 +4227,37 @@ impl eframe::App for ShellApp {
         self.consume_pending_login_open(frame);
         self.close_jw_login_host_if_left_page();
         self.consume_pending_toggle_ua(frame);
+        let mut live_diagnostic_snapshot = None;
         // M-071 批次 3: 教务登录壳宿主每帧推进一次。
         if let Some(host) = self.jw_login_host.as_mut() {
+            if self.diag_session.attach_owner(host.diagnostic_session_id()) {
+                self.last_capture_result = None;
+                self.last_diagnostic_snapshot = None;
+                self.pending_diag_dump = None;
+                self.pending_diag_zip = None;
+                self.diag_dump_busy = false;
+                self.diag_dump_progress = None;
+            }
             host.pump();
+            host.drain_download_diagnostics(&mut self.diag_session);
+            host.drain_network_diagnostics(&mut self.diag_session);
+            if let Some(rect) = host.page_loading_rect() {
+                sleepy_app::render::jw_login_glass_toolbar::paint_page_load_indicator(
+                    ui,
+                    &theme.scheme,
+                    &self.repo.prefs().get_language(),
+                    rect,
+                );
+            }
+            live_diagnostic_snapshot = host.take_diagnostic_snapshot();
+            if host.needs_pump() {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(25));
+            }
+            // 终态可能带最后一条提示，必须在 take/into_result 销毁宿主前取尽。
+            while let Some(notice) = host.take_notice() {
+                self.import_notice_queue.push_back(notice);
+            }
             // jw-sg-asset 第 3 步: 脚本弹窗(alert/prompt/singleSelection)
             // 接线, pump 之后立刻画一帧, 让回答在同一帧内随 pump 产出的
             // 脚本尽快回灌网页(对位安卓弹窗与 WebView 同 Activity 窗口
@@ -4274,6 +4304,12 @@ impl eframe::App for ShellApp {
             }
         }
         self.retain_login_capture_record(capture_record);
+        if let Some(snapshot) = live_diagnostic_snapshot {
+            if let Some(job) = self.pending_diag_dump.as_mut() {
+                job.snapshot = snapshot.clone();
+            }
+            self.last_diagnostic_snapshot = Some(snapshot);
+        }
 
         // host-runtime 义务 2: 单实例通道帧 drain — Wake 聚焦主窗,
         // Payload 已进 receiver 槽 → 切 Manage + 打开导入页(基线
@@ -6291,16 +6327,14 @@ impl ShellApp {
             // `take_notice` 一次性槽位——在"正在获取"提示之后取用并覆盖,
             // 确保最终可见的是重新加载提示, 不被"正在获取"盖掉(对位
             // 基线 :595-625 两条提示各自入队、后入队的最终可见)。
-            let notice = host.take_notice();
+            let notices: Vec<_> = std::iter::from_fn(|| host.take_notice()).collect();
             if should_announce {
                 self.show_import_message(sleepy_app::render::strings::resolve_string_locale(
                     "jw_fetching",
                     &locale,
                 ));
             }
-            if let Some(notice) = notice {
-                self.show_import_message(notice);
-            }
+            self.import_notice_queue.extend(notices);
         }
     }
 
@@ -7243,6 +7277,9 @@ impl ShellApp {
                         self.last_capture_result.clone().expect("has_record"),
                     )
                 });
+                if let Some(host) = self.jw_login_host.as_mut() {
+                    host.request_diagnostic_export(snapshot.result.clone());
+                }
                 // :826 parsedSchool ?: selectedSchool; school null → Fail("未选择学校")(:389-390)。
                 let school = self
                     .import_parsed
@@ -7270,6 +7307,13 @@ impl ShellApp {
     /// P2-4 (c): 帧首推进排查包作业(宿主每帧一次)。宣布后首个帧首 = 宣布帧
     /// 上屏(不执行); 再下一帧执行组装, 终态同帧清卡。
     fn pump_diag_dump(&mut self) {
+        if self
+            .jw_login_host
+            .as_ref()
+            .is_some_and(|host| host.diagnostic_pending())
+        {
+            return;
+        }
         let execute = self
             .pending_diag_dump
             .as_mut()
@@ -7354,6 +7398,15 @@ impl ShellApp {
         result: sleepy_app::jw_login::frames::FrameCaptureResult,
         snapshot: Option<sleepy_app::screens::import::diag_dump::DiagnosticSnapshot>,
     ) {
+        self.diag_session.record_console(
+            "INFO",
+            &format!(
+                "capture status={} courses={}",
+                sleepy_app::screens::import::diag_dump::status_enum_name(result.status),
+                result.course_count
+            ),
+            None,
+        );
         self.last_capture_result = Some(result);
         self.last_diagnostic_snapshot = snapshot;
     }
@@ -8405,6 +8458,10 @@ impl ShellApp {
     }
 
     fn paint_import_message(&mut self, ui: &egui::Ui, scheme: &WakeUpColorScheme) {
+        if self.import_toast.is_none() {
+            self.import_toast = self.import_notice_queue.pop_front();
+            self.import_toast_until = None;
+        }
         let Some(message) = self.import_toast.as_deref() else {
             return;
         };
@@ -8414,6 +8471,9 @@ impl ShellApp {
         if now >= until {
             self.import_toast = None;
             self.import_toast_until = None;
+            if !self.import_notice_queue.is_empty() {
+                ui.ctx().request_repaint();
+            }
             return;
         }
         ui.ctx()
