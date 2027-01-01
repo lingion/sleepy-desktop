@@ -178,7 +178,8 @@ fn pressed_glass_row_keeps_08_capsule_until_release_and_closing_disables_input()
         let pos = if phase <= 1 {
             egui::pos2(first.right() - 1.0, first.center().y)
         } else {
-            egui::pos2(first.right() + 2.0, first.center().y)
+            // 超出 egui 默认 5 点命中半径，松手后不再算悬停。
+            egui::pos2(first.right() + 12.0, first.center().y)
         };
         let events = match phase {
             1 => vec![
