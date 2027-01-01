@@ -27,28 +27,45 @@ pub(crate) fn paint_course_edit(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &
         .unwrap_or(30)
         .clamp(1, 30);
     let glass = app.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
-    let actions = sleepy_app::render::edit_paint::show_course_editor(
-        ui,
-        scheme,
-        &mut editor,
-        can_save,
-        same_name,
-        &summary,
-        &base_time_json,
-        max_week,
-        glass,
-    );
-    if let Some(err) = editor.save_error.clone() {
-        if sleepy_app::render::edit_paint::show_save_error_dialog(ui, scheme, &err) {
-            editor.save_error = None;
-        }
-    }
-    // 保存管线对话框(destinations/冲突/删除确认)。
-    let dialog_action = editor
-        .dialogs
-        .question
-        .clone()
-        .and_then(|q| sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q));
+    let ctx = ui.ctx().clone();
+    let dialog_theme = sleepy_app::render::dialog_shell::DialogTheme {
+        style: if glass {
+            sleepy_app::shell::nav::UiStyle::LiquidGlass
+        } else {
+            sleepy_app::shell::nav::UiStyle::Classic
+        },
+        dark: sleepy_app::theme::mode::resolve_theme(
+            app.repo.prefs(),
+            &sleepy_app::render::theme::EguiOsTheme(ctx.system_theme()),
+        ),
+        tier: app.glass_tier,
+    };
+    let (actions, dialog_action) =
+        sleepy_app::render::dialog_shell::with_dialog_theme(&ctx, dialog_theme, || {
+            let actions = sleepy_app::render::edit_paint::show_course_editor(
+                ui,
+                scheme,
+                &mut editor,
+                can_save,
+                same_name,
+                &summary,
+                &base_time_json,
+                max_week,
+                glass,
+            );
+            if let Some(err) = editor.save_error.clone() {
+                if sleepy_app::render::edit_paint::show_save_error_dialog(ui, scheme, &err) {
+                    editor.save_error = None;
+                }
+            }
+            // 保存管线对话框(destinations/冲突/删除确认)。
+            let dialog_action = editor
+                .dialogs
+                .question
+                .clone()
+                .and_then(|q| sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q));
+            (actions, dialog_action)
+        });
     app.course_editor = Some(editor);
     if let Some(a) = dialog_action {
         app.handle_course_edit_action(a);

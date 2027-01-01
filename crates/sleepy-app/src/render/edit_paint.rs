@@ -88,6 +88,49 @@ pub fn show_save_dialog(
     scheme: &WakeUpColorScheme,
     q: &Question,
 ) -> Option<CourseEditAction> {
+    if let Some(theme) = crate::render::dialog_shell::current_dialog_theme(ui.ctx())
+        .filter(|theme| theme.style == crate::shell::nav::UiStyle::LiquidGlass)
+    {
+        let (response, answer) = crate::render::dialog_shell::themed_dialog(
+            ui.ctx(),
+            scheme,
+            theme,
+            egui::Id::unique("course_edit_save_dialog"),
+            &q.title,
+            |ui, _| {
+                crate::render::dialog_shell::glass_body_label(
+                    ui,
+                    &q.message,
+                    scheme.on_surface_variant,
+                );
+            },
+            |ui, width, ()| {
+                let dismiss = resolve_string("conflict_detail_go_back");
+                let confirm = q.choices.first().map(String::as_str).unwrap_or_default();
+                show_dialog_actions(
+                    ui,
+                    scheme,
+                    &DialogActionSpec {
+                        dismiss: Some(&dismiss),
+                        third: q.choices.get(1).map(String::as_str),
+                        confirm,
+                        destructive: q.destructive,
+                        third_destructive: false,
+                    },
+                    width,
+                )
+                .map(|choice| match choice {
+                    DialogActionChoice::Dismiss => CourseEditAction::DialogAnswer(None),
+                    DialogActionChoice::Third => CourseEditAction::DialogAnswer(Some(1)),
+                    DialogActionChoice::Confirm => CourseEditAction::DialogAnswer(Some(0)),
+                })
+            },
+        );
+        return answer.or_else(|| {
+            crate::render::dialog_shell::dismiss_requested(&response)
+                .then_some(CourseEditAction::DialogAnswer(None))
+        });
+    }
     let mut answer = None;
     let should_close = course_edit_modal(
         ui,

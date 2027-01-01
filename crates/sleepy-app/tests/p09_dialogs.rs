@@ -99,6 +99,65 @@ fn g099_equal_cells_use_widest_label_and_three_actions_stack() {
 }
 
 #[test]
+fn g102_course_save_uses_shared_glass_geometry_and_classic_keeps_its_shell() {
+    use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
+    use sleepy_app::render::edit_paint::show_save_dialog;
+    use sleepy_app::screens::edit::save_dialogs::Question;
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        let ctx = context();
+        let q = Question {
+            title: "save title".into(),
+            message: "message".into(),
+            choices: vec!["Save".into()],
+            destructive: false,
+        };
+        let draw = |time| {
+            ctx.run_ui(input(time), |ui| {
+                let dialog_ctx = ui.ctx().clone();
+                with_dialog_theme(
+                    &dialog_ctx,
+                    DialogTheme {
+                        style,
+                        dark: false,
+                        tier: None,
+                    },
+                    || {
+                        show_save_dialog(ui, &light_scheme(), &q);
+                    },
+                );
+            })
+        };
+        let _ = draw(0.0);
+        let _ = draw(1.0);
+        let out = draw(2.0);
+        let panel = out
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                Shape::Rect(rect) if rect.fill == light_scheme().surface_container_high => {
+                    Some(rect)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let expected = if style == UiStyle::LiquidGlass {
+            320.0
+        } else {
+            560.0
+        };
+        assert!((panel.rect.width() - expected).abs() < 0.5);
+        assert_eq!(
+            panel.corner_radius.nw,
+            if style == UiStyle::LiquidGlass {
+                34
+            } else {
+                28
+            }
+        );
+    }
+}
+
+#[test]
 fn g099_painted_short_actions_are_equal_and_long_pair_wraps_together() {
     for confirm in [
         "Save",

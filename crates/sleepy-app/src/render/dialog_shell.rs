@@ -114,6 +114,52 @@ pub fn with_dialog_theme<R>(
     result
 }
 
+/// 正文完成编辑后把本帧数据交给动作槽，避免重复借用同一草稿。
+pub fn themed_dialog<B, R>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+    buttons: impl FnOnce(&mut egui::Ui, f32, B) -> R,
+) -> (egui::Response, R) {
+    let value = std::cell::RefCell::new(None);
+    let result = std::cell::RefCell::new(None);
+    let response = dialog_shell(
+        ctx,
+        scheme,
+        theme.style,
+        theme.dark,
+        theme.tier,
+        &format!("{id:?}"),
+        title,
+        |ui, width| {
+            *value.borrow_mut() = Some(body(ui, width));
+        },
+        |ui, width| {
+            let body = value
+                .borrow_mut()
+                .take()
+                .expect("dialog body precedes actions");
+            *result.borrow_mut() = Some(buttons(ui, width, body));
+        },
+    );
+    (
+        response,
+        result.into_inner().expect("dialog actions rendered"),
+    )
+}
+
+pub fn dismiss_requested(response: &egui::Response) -> bool {
+    let top = response.ctx.memory(|memory| memory.top_modal_layer());
+    (top.is_none() || top == Some(response.layer_id))
+        && (response.clicked_elsewhere()
+            || response
+                .ctx
+                .input(|input| input.key_pressed(egui::Key::Escape)))
+}
+
 /// 只在玻璃外壳的动作槽开启；正文内的其它按钮不会使用弹窗动作样式。
 pub fn glass_actions_active(ui: &egui::Ui) -> bool {
     ui.ctx()
@@ -362,6 +408,7 @@ fn glass_shell(
     let mut panel_height = 0.0_f32;
     let panel_id = Id::unique("dialog_shell_panel").with(dialog_id);
     let panel_layer = LayerId::new(Order::Foreground, panel_id);
+    ctx.memory_mut(|memory| memory.set_modal_layer(panel_layer));
     // Theme.kt:576-599 对位供给(本函数只服务玻璃主题, ui_style 恒为
     // LiquidGlass); glass_tier=None 或材质档不可用时 resolve_component
     // 回 None, 面板保持 surface_container_high 不透明底, 外观不变。
