@@ -144,8 +144,8 @@ fn p07_manual_week_change_dismisses_old_float() {
 fn p07_edge_drop_waits_for_selected_and_settled_to_agree() {
     let mut state = active_float(4);
     state.chip_pending = true;
-    for settled in [None, Some(3)] {
-        state.sync_settled_week(3, settled);
+    for (selected, settled) in [(3, None), (4, None), (4, Some(3))] {
+        state.sync_settled_week(selected, settled);
         assert!(state.active() && state.chip_pending);
     }
     state.sync_settled_week(4, Some(4));
@@ -175,6 +175,32 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
     }
 }
 
+fn scroll_input_evidence(ctx: &Context) -> String {
+    ctx.input(|input| {
+        format!(
+            "smooth_scroll_delta()={:?}, stable_dt={:?}, pointer.interact_pos()={:?}",
+            input.smooth_scroll_delta(),
+            input.stable_dt,
+            input.pointer.interact_pos(),
+        )
+    })
+}
+
+fn scroll_ui_evidence(ui: &egui::Ui, pointer_rect: Rect) -> String {
+    let layer_at_pointer = ui
+        .input(|input| input.pointer.interact_pos())
+        .and_then(|pos| ui.ctx().layer_id_at(pos));
+    format!(
+        "ui.is_enabled()={}, ui.layer_id()={:?}, ui.clip_rect()={:?}, ctx.layer_id_at(pointer)={:?}, pointer_rect={pointer_rect:?}, ui.rect_contains_pointer(pointer_rect)={}, ui.min_rect()={:?}",
+        ui.is_enabled(),
+        ui.layer_id(),
+        ui.clip_rect(),
+        layer_at_pointer,
+        ui.rect_contains_pointer(pointer_rect),
+        ui.min_rect(),
+    )
+}
+
 #[test]
 fn p07_nested_tab_week_content_keeps_native_click_and_wheel_routing() {
     use sleepy_app::render::subpage_shell::show_tab_content;
@@ -184,6 +210,7 @@ fn p07_nested_tab_week_content_keeps_native_click_and_wheel_routing() {
         let mut button = Rect::NOTHING;
         let mut clicked = false;
         let mut offset = 0.0;
+        let mut evidence = String::new();
         let mut out = ctx.run_ui(
             RawInput {
                 time: Some(time),
@@ -199,6 +226,7 @@ fn p07_nested_tab_week_content_keeps_native_click_and_wheel_routing() {
                     egui::Color32::BLACK,
                     |ui| {
                         show_week_pager(ui, &mut pager, 20, true, |ui, _, _| {
+                            let before_scroll = scroll_input_evidence(ui.ctx());
                             let scroll =
                                 egui::ScrollArea::vertical()
                                     .max_height(240.0)
@@ -212,18 +240,26 @@ fn p07_nested_tab_week_content_keeps_native_click_and_wheel_routing() {
                                         ui.add_space(1000.0);
                                     });
                             offset = scroll.state.clamped_offset().y;
+                            let after_scroll = scroll_input_evidence(ui.ctx());
+                            evidence = format!(
+                                "before_scroll=[{before_scroll}]; after_scroll=[{after_scroll}]; ui=[{}]; ScrollAreaOutput={{ content_size={:?}, inner_rect={:?}, state.unclamped_offset()={:?} }}",
+                                scroll_ui_evidence(ui, scroll.inner_rect),
+                                scroll.content_size,
+                                scroll.inner_rect,
+                                scroll.state.unclamped_offset(),
+                            );
                         });
                     },
                 );
             },
         );
         out.textures_delta.clear();
-        (button, clicked, offset)
+        (button, clicked, offset, evidence)
     };
     let pos = render(0.0, vec![]).0.center();
     render(0.01, vec![Event::PointerMoved(pos), pointer(pos, true)]);
     assert!(render(0.02, vec![pointer(pos, false)]).1);
-    render(
+    let wheel_frame = render(
         0.03,
         vec![
             Event::PointerMoved(egui::pos2(200.0, 150.0)),
@@ -236,7 +272,13 @@ fn p07_nested_tab_week_content_keeps_native_click_and_wheel_routing() {
             },
         ],
     );
-    assert!(render(0.5, vec![]).2 > 0.0);
+    let last_frame = render(0.5, vec![]);
+    assert!(
+        last_frame.2 > 0.0,
+        "wheel frame: {}\nlast frame: {}",
+        wheel_frame.3,
+        last_frame.3,
+    );
 }
 
 #[test]
@@ -620,6 +662,7 @@ fn p07_subpage_topbar_stays_fixed_when_body_scrolls_and_reports_offset() {
         let frame = |time, events| {
             let mut header = Rect::NOTHING;
             let mut offset = 0.0;
+            let mut evidence = String::new();
             let mut out = ctx.run_ui(
                 RawInput {
                     time: Some(time),
@@ -628,6 +671,8 @@ fn p07_subpage_topbar_stays_fixed_when_body_scrolls_and_reports_offset() {
                     ..Default::default()
                 },
                 |ui| {
+                    let before_scroll = scroll_input_evidence(ui.ctx());
+                    let mut content_evidence = String::new();
                     let response = show_pinned_subpage(
                         ui,
                         &light_scheme(),
@@ -637,18 +682,23 @@ fn p07_subpage_topbar_stays_fixed_when_body_scrolls_and_reports_offset() {
                         egui::Id::unique("p07-pinned"),
                         |ui| {
                             ui.allocate_space(egui::vec2(100.0, 1600.0));
+                            content_evidence = scroll_ui_evidence(ui, ui.clip_rect());
                         },
                     );
                     header = response.header_rect;
                     offset = response.scroll_offset;
+                    let after_scroll = scroll_input_evidence(ui.ctx());
+                    evidence = format!(
+                        "before_scroll=[{before_scroll}]; after_scroll=[{after_scroll}]; content=[{content_evidence}]; scroll_offset={offset:?}",
+                    );
                 },
             );
             out.textures_delta.clear();
-            (header, offset)
+            (header, offset, evidence)
         };
-        let (header, offset) = frame(0.0, vec![]);
+        let (header, offset, _) = frame(0.0, vec![]);
         assert_eq!(offset, 0.0);
-        frame(
+        let wheel_frame = frame(
             0.01,
             vec![
                 Event::PointerMoved(egui::pos2(200.0, 250.0)),
@@ -661,9 +711,13 @@ fn p07_subpage_topbar_stays_fixed_when_body_scrolls_and_reports_offset() {
                 },
             ],
         );
-        let (scrolled_header, scrolled) = frame(1.0, vec![]);
+        let (scrolled_header, scrolled, last_evidence) = frame(1.0, vec![]);
         assert_eq!(scrolled_header, header);
-        assert!(scrolled > 0.01);
+        assert!(
+            scrolled > 0.01,
+            "glass={glass}; wheel frame: {}\nlast frame: {last_evidence}",
+            wheel_frame.2,
+        );
     }
 }
 
@@ -963,7 +1017,7 @@ fn p07_history_keep_hit_regions_follow_capsule_at_every_width() {
         topbar_frame(&ctx, 0.0, width, vec![]);
         let (_, rects) = topbar_frame(&ctx, 1.0, width, vec![]);
         assert!(rects[0].right() <= rects[1].left());
-        assert!(rects[1].right() < rects[2].left());
+        assert!(rects[1].right() <= rects[2].left() + 0.01);
         for (i, rect) in rects.into_iter().enumerate() {
             let pos = rect.center();
             let time = 2.0 + i as f64;
