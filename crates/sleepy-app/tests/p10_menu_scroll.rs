@@ -177,8 +177,10 @@ fn pressed_glass_row_keeps_08_capsule_until_release_and_closing_disables_input()
     for phase in 0..5 {
         let pos = if phase <= 1 {
             egui::pos2(first.right() - 1.0, first.center().y)
+        } else if phase == 2 {
+            egui::pos2(first.right() - 3.0, first.center().y)
         } else {
-            // 超出 egui 默认 5 点命中半径，松手后不再算悬停。
+            // 移出行外超过点击位移后松手，不选中也不高亮。
             egui::pos2(first.right() + 12.0, first.center().y)
         };
         let events = match phase {
@@ -192,12 +194,15 @@ fn pressed_glass_row_keeps_08_capsule_until_release_and_closing_disables_input()
                 },
             ],
             2 => vec![Event::PointerMoved(pos)],
-            3 => vec![Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed: false,
-                modifiers: Modifiers::NONE,
-            }],
+            3 => vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
             _ => vec![],
         };
         let output = p10::run_ui(
