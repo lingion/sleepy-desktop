@@ -12079,7 +12079,7 @@ mod host_tables_wiring {
                 }
                 _ => None,
             })
-            .last()
+            .next_back()
             .expect("分享面板外框矩形")
     }
 
