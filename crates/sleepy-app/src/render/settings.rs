@@ -49,6 +49,12 @@ use crate::theme::type_scale::{text_format, TypeToken};
 pub const PAGE_INSET_DP: f32 = 16.0;
 /// The generic subpage shell already supplies 8dp after its title.
 pub const SUBPAGE_BODY_GAP_DP: i8 = 8;
+pub const APPEARANCE_PAGE_MARGIN: egui::Margin = egui::Margin {
+    left: 16,
+    right: 16,
+    top: 16 - SUBPAGE_BODY_GAP_DP,
+    bottom: 16,
+};
 /// About already paints its own 24 + 8 top gap and final 32 spacer.
 pub const ABOUT_PAGE_MARGIN: egui::Margin = egui::Margin {
     left: 16,

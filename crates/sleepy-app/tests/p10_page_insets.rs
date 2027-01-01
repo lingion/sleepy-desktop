@@ -33,3 +33,10 @@ fn about_preserves_existing_24_plus_8_and_32_end_spacer_with_one_outer_inset() {
     assert!(source.contains("ABOUT_TOP_SPACER_DP: f32 = 24.0"));
     assert!(source.contains("ABOUT_PAGE_BOTTOM_SPACER_DP: f32 = 32.0"));
 }
+
+#[test]
+fn appearance_page_has_16_sides_and_16_total_after_shell() {
+    let margin = sleepy_app::render::settings::APPEARANCE_PAGE_MARGIN;
+    check_margin(margin, 8.0);
+    assert_eq!(margin.top + SUBPAGE_BODY_GAP_DP, 16);
+}
