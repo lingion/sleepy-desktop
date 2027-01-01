@@ -458,6 +458,7 @@ fn management_rows(
                     false,
                     row.show_top_separator,
                     None,
+                    None,
                 ) {
                     action = row.on_click;
                 }
