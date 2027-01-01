@@ -641,6 +641,9 @@ pub(super) fn write_pending_export_file(path: &str, content: &str) -> PendingExp
         Ok(()) => PendingExportWriteOutcome::Saved(
             resolve_string("desktop_export_saved_to").replacen("%1$s", path, 1),
         ),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            PendingExportWriteOutcome::Failed(resolve_string("desktop_export_file_exists"))
+        }
         // 复用安卓既有 export_failed 文案, 技术错误详情另起一行追加(桌面调试
         // 用, 安卓侧无此追加)。
         Err(err) => {
@@ -794,17 +797,16 @@ fn set_pending_file(state: &mut ExportPageState, file_name: String, content: Str
 /// 通用文件写入(export_failed 对位错误通道)。本机专用小函数, 不复用
 /// `CalendarSave`(其字段语义限定日历事件计数, 对非日历文件不适配)。
 fn write_export_file(path: &str, content: &str) -> std::io::Result<()> {
-    use std::io::Write;
     let path = std::path::Path::new(path);
     if !path.is_absolute() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "请输入完整路径",
+            resolve_string("desktop_export_absolute_path"),
         ));
     }
-    let mut file = std::fs::File::create(path)?;
-    file.write_all(content.as_bytes())?;
-    file.sync_all()
+    // A typed path is not overwrite consent. Both this page and period-table
+    // sharing use atomic no-clobber publication; existing files stay untouched.
+    sleepy_app::desktop::file_picker::write_new_file(path, content.as_bytes())
 }
 
 #[allow(clippy::too_many_arguments)]

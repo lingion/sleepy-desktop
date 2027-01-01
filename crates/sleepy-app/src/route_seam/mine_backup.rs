@@ -1,8 +1,13 @@
-//! B00 路由接缝预埋: `MineRoute::Backup` 分支绘制体原样搬迁, 行为零变化。
+//! P06：备份恢复经系统选择器读入，主线程再显示合并或覆盖确认。
 use crate::ShellApp;
 use sleepy_app::render::settings::show_backup_page;
+use sleepy_app::screens::mine::backup_host::LocalBackupFiles;
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::palette::WakeUpColorScheme;
+
+#[cfg(test)]
+#[path = "mine_backup_file_tests.rs"]
+mod file_tests;
 
 pub(crate) fn paint(
     app: &mut ShellApp,
@@ -10,20 +15,24 @@ pub(crate) fn paint(
     scheme: &WakeUpColorScheme,
     settings_style: SettingsStyle,
 ) {
+    pump_file_operations(app, ui.ctx());
+    let files = LocalBackupFiles::in_context(ui.ctx());
+    let file_busy = files.lock().unwrap().is_busy();
     // 义务 11: 双 busy 真值 + 行点击路由(BackupScreen.kt:322-400)。
     let clicked = show_backup_page(
         ui,
         scheme,
         settings_style,
-        app.backup_chain.migration_busy(),
+        app.backup_chain.migration_busy() || file_busy,
         app.backup_chain.webdav_busy(),
     );
     match clicked {
         Some("backup_local_create") => app.on_backup_export_click(),
         Some("backup_local_restore") => {
-            // importLauncher 文件对话框平台面归 CI; 通道字节
-            // 已在 consume_channel_pending 进 stage, 此处无平台
-            // 选择器时空操作(基线 launcher.launch 对位)。
+            files
+                .lock()
+                .unwrap()
+                .start_restore(ui.ctx(), app.repo.prefs().get_language());
         }
         _ => {}
     }
@@ -36,4 +45,23 @@ pub(crate) fn paint(
     app.paint_backup_import_dialog(ui, scheme, settings_style);
     app.drain_backup_toasts();
     app.drain_webdav_toasts();
+}
+
+/// P00: also call before subpage dispatch each frame, so Back cannot strand a job.
+pub(crate) fn pump_file_operations(app: &mut ShellApp, ctx: &egui::Context) {
+    let files = LocalBackupFiles::in_context(ctx);
+    let mut files = files.lock().unwrap();
+    if let Some(completion) = files.poll() {
+        let exported = matches!(
+            &completion,
+            sleepy_app::screens::mine::backup_host::BackupFileCompletion::Export(_)
+        );
+        LocalBackupFiles::apply_completion(&mut app.backup_chain, completion);
+        if exported {
+            app.pending_export_filename = None;
+        }
+    }
+    if files.is_busy() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
 }
