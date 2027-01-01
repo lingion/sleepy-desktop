@@ -35,6 +35,14 @@ use crate::theme::mode::alpha;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::shape::{corner_radius, ShapeToken};
 use crate::theme::type_scale::{font_size, text_format, TypeToken};
+use sleepy_glass::pipeline::decide::PipelineTier;
+
+/// 真实路由提供当前主题和管线能力；纯绘制调用保留无 GPU 的回退。
+#[derive(Debug, Clone, Copy)]
+pub struct SchoolSelectGlass {
+    pub theme: crate::theme::mode::ThemeResolution,
+    pub tier: Option<PipelineTier>,
+}
 
 /// 右侧字母索引栏总宽(dp), 含栏自身右内边距 4——对位安卓
 /// `AlphabetIndexBar` 的 `Modifier.width(32.dp)`。
@@ -520,18 +528,47 @@ fn show_possible_schools_card(
     style: SettingsStyle,
     state: &mut SchoolSelectState,
     schools: &[School],
+    glass: Option<&SchoolSelectGlass>,
 ) -> Option<SchoolSelectAction> {
     let mut action = None;
     ui.add_space(8.0);
-    egui::Frame::new()
-        .fill(scheme.surface_container)
+    // 在卡片及其子项绘制之前冻结底图，避免推荐列表被捕获到自己的磨砂材质中。
+    let scene = if style.is_glasmio() && glass.is_some() {
+        let background = egui::LayerId::background();
+        let mut layers = vec![background];
+        ui.ctx().memory(|memory| {
+            layers.extend(
+                memory
+                    .layer_ids()
+                    .filter(|layer| *layer != background && layer.order <= ui.layer_id().order),
+            );
+        });
+        crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, egui::Pos2::ZERO)
+    } else {
+        Vec::new()
+    };
+    let material = ui.painter().add(egui::Shape::Noop);
+    let card = egui::Frame::new()
+        .fill(if style.is_glasmio() {
+            Color32::TRANSPARENT
+        } else {
+            scheme.surface_container
+        })
         .corner_radius(group_corner_dp(style))
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
-            let mut title = text_format(TypeToken::TitleMedium);
-            title.color = scheme.primary;
+            let mut title = text_format(if style.is_glasmio() {
+                TypeToken::BodyMedium
+            } else {
+                TypeToken::TitleMedium
+            });
+            title.color = if style.is_glasmio() {
+                scheme.on_surface
+            } else {
+                scheme.primary
+            };
             ui.label(egui::text::LayoutJob::single_section(
                 resolve_string("possible_schools"),
                 title,
@@ -563,6 +600,40 @@ fn show_possible_schools_card(
                 action = show_possible_schools_content(ui, scheme, style, state, &recommended);
             }
         });
+    if style.is_glasmio() {
+        let rect = card.response.rect;
+        let corners = [group_corner_dp(style); 4];
+        ui.painter().set(
+            material,
+            school_group_shape(rect, corners, scheme.surface_container_high),
+        );
+        if let Some(glass) = glass {
+            use crate::glass_host::component::Backdrop;
+            use crate::glass_host::seat_frame::SeatFrameExecutor;
+            use sleepy_glass::control::{Component, GlassControl};
+            let mut scene = scene;
+            for shape in &mut scene {
+                shape.shape.translate(-rect.min.to_vec2());
+                shape.clip_rect = shape.clip_rect.translate(-rect.min.to_vec2());
+            }
+            if let Some(executor) = SeatFrameExecutor::for_component(
+                ui.ctx().clone(),
+                rect,
+                &glass.theme,
+                glass.tier,
+                Backdrop::Host,
+                Component::Control(GlassControl::default()),
+                corners,
+                false,
+                scene,
+            ) {
+                ui.painter().set(
+                    material,
+                    egui::Shape::Callback(egui_wgpu::Callback::new_paint_callback(rect, executor)),
+                );
+            }
+        }
+    }
     ui.add_space(8.0);
     action
 }
@@ -1082,6 +1153,18 @@ pub fn show_school_select(
     schools: &[School],
     recent_keys: &[String],
 ) -> Option<SchoolSelectAction> {
+    show_school_select_with_glass(ui, scheme, style, state, schools, recent_keys, None)
+}
+
+pub fn show_school_select_with_glass(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &mut SchoolSelectState,
+    schools: &[School],
+    recent_keys: &[String],
+    glass: Option<&SchoolSelectGlass>,
+) -> Option<SchoolSelectAction> {
     if state.stage != SchoolSelectStage::Ready {
         state.section_offsets.clear();
         state.pending_scroll_to = None;
@@ -1314,7 +1397,7 @@ pub fn show_school_select(
 
                     if query_blank {
                         if let Some(selected) =
-                            show_possible_schools_card(ui, scheme, style, state, schools)
+                            show_possible_schools_card(ui, scheme, style, state, schools, glass)
                         {
                             action = Some(selected);
                         }
@@ -1399,6 +1482,85 @@ mod tests {
     use sleepy_jw::catalog::School;
 
     #[test]
+    fn recommendation_backplate_registers_one_optical_callback_only_when_available() {
+        let s = scheme();
+        for (style, tier, expected) in [
+            (
+                SettingsStyle::resolve(true, true),
+                Some(PipelineTier::Full),
+                1,
+            ),
+            (
+                SettingsStyle::resolve(true, true),
+                Some(PipelineTier::BlurVibrancy),
+                1,
+            ),
+            (
+                SettingsStyle::resolve(true, true),
+                Some(PipelineTier::TintOnly),
+                0,
+            ),
+            (SettingsStyle::resolve(true, true), None, 0),
+            (
+                SettingsStyle::resolve(false, false),
+                Some(PipelineTier::Full),
+                0,
+            ),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState::new();
+            let glass = SchoolSelectGlass {
+                theme: crate::theme::mode::ThemeResolution {
+                    scheme: s,
+                    dark: false,
+                    ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                },
+                tier,
+            };
+            let output = run_frame_capture(&ctx, 480.0, 1200.0, vec![], |ui| {
+                show_school_select_with_glass(
+                    ui,
+                    &s,
+                    style,
+                    &mut state,
+                    &five_section_schools(),
+                    &[],
+                    Some(&glass),
+                );
+            });
+            assert_eq!(
+                output
+                    .shapes
+                    .iter()
+                    .filter(|shape| matches!(shape.shape, egui::Shape::Callback(_)))
+                    .count(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn recommendation_card_uses_one_shared_continuous_backplate() {
+        let ctx = egui::Context::default();
+        let mut state = SchoolSelectState::new();
+        let s = scheme();
+        let output = run_frame_capture(&ctx, 480.0, 600.0, vec![], |ui| {
+            show_possible_schools_card(
+                ui,
+                &s,
+                SettingsStyle::resolve(true, true),
+                &mut state,
+                &five_section_schools(),
+                None,
+            );
+        });
+        let backplates = output.shapes.iter().filter(|shape| {
+                matches!(&shape.shape, egui::Shape::Path(path) if path.fill == s.surface_container_high)
+        }).count();
+        assert_eq!(backplates, 1, "推荐卡应由一个连续形状承载全部内容");
+    }
+
+    #[test]
     fn glass_school_sections_round_only_the_outer_corners() {
         let schools: Vec<School> = (0..3)
             .map(|index| {
@@ -1471,7 +1633,7 @@ mod tests {
             };
             for _ in 0..2 {
                 run_frame(&ctx, 480.0, 1000.0, vec![], |ui| {
-                    show_possible_schools_card(ui, &scheme(), style, &mut state, &schools);
+                    show_possible_schools_card(ui, &scheme(), style, &mut state, &schools, None);
                 });
             }
             for (key, expanded) in [
@@ -1479,14 +1641,21 @@ mod tests {
                 ("school_location_collapse", false),
             ] {
                 let output = run_frame_capture(&ctx, 480.0, 1000.0, vec![], |ui| {
-                    show_possible_schools_card(ui, &scheme(), style, &mut state, &schools);
+                    show_possible_schools_card(ui, &scheme(), style, &mut state, &schools, None);
                 });
                 let point = find_text_rect(&output.shapes, &resolve_string(key))
                     .expect("超过五项必须能展开及收起")
                     .center();
                 for event in [press_at(point), release_at(point)] {
                     run_frame(&ctx, 480.0, 1000.0, vec![event], |ui| {
-                        show_possible_schools_card(ui, &scheme(), style, &mut state, &schools);
+                        show_possible_schools_card(
+                            ui,
+                            &scheme(),
+                            style,
+                            &mut state,
+                            &schools,
+                            None,
+                        );
                     });
                 }
                 assert_eq!(state.recommendations_expanded, expanded);

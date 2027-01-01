@@ -3,7 +3,7 @@
 use crate::ShellApp;
 use crate::Subpage;
 use sleepy_app::jw_login::open_request::{decide_school_select_outcome, SchoolSelectOutcome};
-use sleepy_app::render::school_select::show_school_select;
+use sleepy_app::render::school_select::{show_school_select_with_glass, SchoolSelectGlass};
 use sleepy_app::screens::import::school_select::{
     catalog_with_cities, SchoolSelectAction, SchoolSelectStage, SchoolSelectState,
 };
@@ -34,11 +34,27 @@ pub(crate) fn paint(
     }
     let recent_keys = app.repo.prefs_mut().get_recent_jw_school_keys();
     let catalog = catalog_with_cities(&app.catalog);
+    let glass = SchoolSelectGlass {
+        theme: sleepy_app::theme::mode::ThemeResolution {
+            scheme: *scheme,
+            dark,
+            ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+        },
+        tier: app.glass_tier,
+    };
     let action = {
         let Some(state) = app.school_select_state.as_mut() else {
             return;
         };
-        show_school_select(ui, scheme, settings_style, state, &catalog, &recent_keys)
+        show_school_select_with_glass(
+            ui,
+            scheme,
+            settings_style,
+            state,
+            &catalog,
+            &recent_keys,
+            Some(&glass),
+        )
     };
     // `onSchoolSelected`(JwImportActivity.kt:1089-1098): 可导入 + 非未核实
     // 才进 WebViewLogin, 否则弹 catalogNotice 同文案提示、不跳转——判定与
