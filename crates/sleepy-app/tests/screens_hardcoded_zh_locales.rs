@@ -800,3 +800,125 @@ fn custom_theme_initial_name_uses_creation_locale_and_saved_name_is_data() {
         assert_eq!(saved.as_ref().unwrap().name, "Theme 3");
     });
 }
+
+fn notification_samples(locale: &str) -> Vec<sleepy_app::desktop::notify::DesktopNotification> {
+    use sleepy_app::desktop::agenda::{DailyAgenda, DailyAgendaItem, DailyScheduleEntry};
+    use sleepy_app::desktop::notify::before_class_notification;
+    use sleepy_app::desktop::reminder::AlarmExtras;
+    use sleepy_app::desktop::reminder_runtime::dispatch::{decide_content, DispatchTrigger};
+    use sleepy_core::model::TimeTable;
+    use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 9, 7).unwrap();
+    let table = TimeTable {
+        id: 1,
+        name: " ".into(),
+        reminder_enabled: true,
+        ..Default::default()
+    };
+    let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+    prefs.set_language(locale);
+    prefs.set_reminder_enabled(true);
+    prefs.set_before_class_enabled(true);
+    prefs.set_before_class_mode("banner");
+    prefs.set_daily_reminder_enabled(true);
+    prefs.set_today_reminder_enabled(true);
+    prefs.set_tomorrow_reminder_enabled(true);
+    let extras = AlarmExtras {
+        course_name: "用户课程".into(),
+        room: String::new(),
+        teacher: String::new(),
+        start_time: String::new(),
+        end_time: String::new(),
+        start_node: 1,
+        notify_epoch: 0,
+        class_epoch: 0,
+        table_id: 1,
+        reminder_date: "2026-09-07".into(),
+    };
+    let mut result =
+        vec![
+            before_class_notification(&prefs, &extras, Some(&table), Some(1), true, None, date)
+                .unwrap(),
+        ];
+    for count in [0, 9] {
+        for offset in [0, 1, 3] {
+            let agenda = DailyAgenda {
+                date: date + chrono::Duration::days(offset),
+                items: (0..count)
+                    .map(|_| DailyAgendaItem {
+                        sources: vec![DailyScheduleEntry {
+                            table: table.clone(),
+                            course: Course {
+                                course_name: "用户课程".into(),
+                                ..Default::default()
+                            },
+                            start_time: None,
+                        }],
+                        end_time: None,
+                    })
+                    .collect(),
+                source_tables: vec![
+                    table.clone(),
+                    TimeTable {
+                        id: 2,
+                        name: String::new(),
+                        ..Default::default()
+                    },
+                ],
+            };
+            result.push(
+                decide_content(
+                    &prefs,
+                    &DispatchTrigger::Daily {
+                        is_tomorrow: offset == 1,
+                        agenda: &agenda,
+                        enabled_table_count: 2,
+                        active_table_count: 1,
+                        notification_date: date,
+                    },
+                )
+                .unwrap(),
+            );
+        }
+    }
+    result
+}
+
+#[test]
+fn notification_payloads_and_painted_text_follow_selected_language() {
+    assert_locale_roundtrip(
+        &["用户课程"],
+        &[
+            "时间待定 开始 · 未知教室",
+            "今天没有课",
+            "明天没有课",
+            "2026-09-10 没有课",
+            "好好休息，享受一天！",
+            "今天有 9 次课",
+            "明天有 9 次课",
+            "2026-09-10 · 9 次课",
+        ],
+        |ui| {
+            for notification in notification_samples(&current_ui_locale()) {
+                ui.label(notification.title);
+                ui.label(notification.body);
+                ui.label(notification.expanded);
+            }
+        },
+    );
+}
+
+#[test]
+fn notification_worker_uses_preferences_instead_of_its_default_locale() {
+    std::thread::spawn(|| {
+        set_ui_locale("zh-CN");
+        for notification in notification_samples("en") {
+            assert_no_chinese(
+                &[notification.title, notification.body, notification.expanded],
+                &["用户课程"],
+            );
+        }
+    })
+    .join()
+    .unwrap();
+}
