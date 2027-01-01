@@ -40,6 +40,7 @@ pub struct SchoolSelectState {
     pub stage: SchoolSelectStage,
     /// 桌面使用显式城市选择；不在进入页面时请求定位或猜测用户位置。
     pub selected_city: Option<String>,
+    pub recommendations_expanded: bool,
     /// 按下/拖动索引栏后待消费的目标滚动偏移(内容坐标, 相对列表内容顶部)。
     /// 渲染层取走后置回 `None`, 避免同一目标每帧反复把用户后续手动滚动
     /// 弹回去(对位安卓一次性 `scope.launch { listState.scrollToItem(idx) } `)。
@@ -57,6 +58,14 @@ pub struct SchoolSelectState {
 impl SchoolSelectState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 对位 rememberSaveable(city)：同一城市保留展开状态，切换城市后收起。
+    pub fn select_city(&mut self, city: Option<String>) {
+        if self.selected_city != city {
+            self.selected_city = city;
+            self.recommendations_expanded = false;
+        }
     }
 }
 
@@ -153,6 +162,20 @@ pub fn recent_schools(keys: &[String], schools: &[School]) -> Vec<School> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_city_collapses_recommendations_but_repainting_does_not() {
+        let mut state = SchoolSelectState::new();
+        state.select_city(Some("北京".to_owned()));
+        state.recommendations_expanded = true;
+        state.select_city(Some("北京".to_owned()));
+        assert!(state.recommendations_expanded);
+        state.select_city(Some("上海".to_owned()));
+        assert!(!state.recommendations_expanded);
+        state.recommendations_expanded = true;
+        state.select_city(None);
+        assert!(!state.recommendations_expanded);
+    }
 
     #[test]
     fn bundled_city_metadata_reaches_the_picker_without_changing_login_details() {

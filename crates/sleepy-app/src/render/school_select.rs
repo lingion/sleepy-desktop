@@ -490,16 +490,18 @@ fn show_possible_schools_card(
                 resolve_string("possible_schools"),
                 title,
             ));
+            let mut selected_city = state.selected_city.clone();
             egui::ComboBox::from_id_salt("school_select_city")
                 .selected_text(state.selected_city.as_deref().unwrap_or(city_picker_text()))
                 .width(ui.available_width().min(280.0))
                 .height(240.0)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut state.selected_city, None, city_picker_text());
+                    ui.selectable_value(&mut selected_city, None, city_picker_text());
                     for city in available_cities(schools) {
-                        ui.selectable_value(&mut state.selected_city, Some(city.clone()), city);
+                        ui.selectable_value(&mut selected_city, Some(city.clone()), city);
                     }
                 });
+            state.select_city(selected_city);
             let recommended = recommended_schools(state.selected_city.as_deref(), schools);
             if let Some(city) = state.selected_city.as_deref() {
                 let key = if recommended.len() == 1 {
@@ -512,19 +514,72 @@ fn show_possible_schools_card(
                     &[city, &recommended.len().to_string()],
                 );
                 ui.label(egui::RichText::new(summary).color(scheme.on_surface_variant));
-                for school in recommended.iter().take(5) {
-                    let clicked = ui
-                        .push_id(("possible_school", school.stable_key()), |ui| {
-                            show_school_row(ui, scheme, style, school, true, true, true)
-                        })
-                        .inner;
-                    if clicked {
-                        action = Some(SchoolSelectAction::SchoolSelected(school.clone()));
-                    }
-                }
+                action = show_possible_schools_content(ui, scheme, style, state, &recommended);
             }
         });
     ui.add_space(8.0);
+    action
+}
+
+fn show_possible_schools_content(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    state: &mut SchoolSelectState,
+    recommended: &[School],
+) -> Option<SchoolSelectAction> {
+    if recommended.is_empty() {
+        ui.label(
+            egui::RichText::new(resolve_string("school_location_no_matches"))
+                .color(scheme.on_surface_variant),
+        );
+        return None;
+    }
+    let mut action = None;
+    ui.label(
+        egui::RichText::new(resolve_string("school_location_city_hint"))
+            .color(scheme.on_surface_variant),
+    );
+    let mut scroll = egui::ScrollArea::vertical()
+        .id_salt(("school_possible_list", &state.selected_city))
+        .max_height(if style.is_glasmio() {
+            68.0 * 5.0
+        } else {
+            360.0
+        })
+        .auto_shrink([false, true]);
+    if !state.recommendations_expanded {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
+    scroll.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let limit = if state.recommendations_expanded {
+            recommended.len()
+        } else {
+            5
+        };
+        for school in recommended.iter().take(limit) {
+            let clicked = ui
+                .push_id(("possible_school", school.stable_key()), |ui| {
+                    show_school_row(ui, scheme, style, school, true, true, true)
+                })
+                .inner;
+            if clicked {
+                action = Some(SchoolSelectAction::SchoolSelected(school.clone()));
+            }
+        }
+    });
+    if recommended.len() > 5 {
+        let key = if state.recommendations_expanded {
+            "school_location_collapse"
+        } else {
+            "school_location_show_all"
+        };
+        if ui.button(resolve_string(key)).clicked() {
+            state.recommendations_expanded = !state.recommendations_expanded;
+            ui.ctx().request_repaint();
+        }
+    }
     action
 }
 
@@ -1284,6 +1339,83 @@ mod tests {
     use crate::screens::mine::settings::layout::SettingsStyle;
     use crate::theme::palette::light_scheme;
     use sleepy_jw::catalog::School;
+
+    #[test]
+    fn recommended_school_list_has_working_expand_and_collapse_actions() {
+        let schools: Vec<School> = (0..7)
+            .map(|index| {
+                let mut item = school(
+                    &format!("a{index}"),
+                    &format!("同城学校{index}"),
+                    "https://city.example",
+                );
+                item.cities = vec!["北京".to_owned()];
+                item
+            })
+            .collect();
+        for style in [
+            SettingsStyle::resolve(false, false),
+            SettingsStyle::resolve(true, true),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState {
+                selected_city: Some("北京".to_owned()),
+                ..Default::default()
+            };
+            for _ in 0..2 {
+                run_frame(&ctx, 480.0, 1000.0, vec![], |ui| {
+                    show_possible_schools_card(ui, &scheme(), style, &mut state, &schools);
+                });
+            }
+            for (key, expanded) in [
+                ("school_location_show_all", true),
+                ("school_location_collapse", false),
+            ] {
+                let output = run_frame_capture(&ctx, 480.0, 1000.0, vec![], |ui| {
+                    show_possible_schools_card(ui, &scheme(), style, &mut state, &schools);
+                });
+                let point = find_text_rect(&output.shapes, &resolve_string(key))
+                    .expect("超过五项必须能展开及收起")
+                    .center();
+                for event in [press_at(point), release_at(point)] {
+                    run_frame(&ctx, 480.0, 1000.0, vec![event], |ui| {
+                        show_possible_schools_card(ui, &scheme(), style, &mut state, &schools);
+                    });
+                }
+                assert_eq!(state.recommendations_expanded, expanded);
+            }
+        }
+    }
+
+    #[test]
+    fn ready_city_without_matches_explains_how_to_continue() {
+        for style in [
+            SettingsStyle::resolve(false, false),
+            SettingsStyle::resolve(true, true),
+        ] {
+            let ctx = egui::Context::default();
+            let mut state = SchoolSelectState {
+                selected_city: Some("未收录城市".to_owned()),
+                ..Default::default()
+            };
+            let output = run_frame_capture(&ctx, 480.0, 600.0, vec![], |ui| {
+                show_school_select(
+                    ui,
+                    &scheme(),
+                    style,
+                    &mut state,
+                    &five_section_schools(),
+                    &[],
+                );
+            });
+            assert!(find_text_pos(
+                &output.shapes,
+                &resolve_string("school_location_no_matches")
+            )
+            .is_some());
+            assert!(find_text_pos(&output.shapes, &resolve_string("custom_url_entry")).is_some());
+        }
+    }
 
     #[test]
     fn recommendation_card_follows_recent_schools_and_precedes_url_and_letters() {
