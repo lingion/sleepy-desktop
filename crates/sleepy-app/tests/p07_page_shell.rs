@@ -150,6 +150,42 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_capsule_spring_scales_whole_group_and_returns_after_release() {
+    let ctx = Context::default();
+    let pos = egui::pos2(30.0, 30.0);
+    let frame = |time, events| {
+        let mut value = 0.0;
+        let mut out = ctx.run_ui(
+            RawInput {
+                time: Some(time),
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(100.0, 100.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(60.0, 60.0));
+                let response =
+                    ui.interact(rect, egui::Id::unique("p07-capsule"), egui::Sense::click());
+                value = sleepy_app::render::subpage_shell::schedule_capsule_scale(
+                    ui,
+                    response.id,
+                    response.is_pointer_button_down_on(),
+                );
+            },
+        );
+        out.textures_delta.clear();
+        value
+    };
+    assert_eq!(frame(0.0, vec![]), 1.0);
+    frame(0.01, vec![Event::PointerMoved(pos), pointer(pos, true)]);
+    let middle = frame(0.06, vec![Event::PointerMoved(pos + egui::vec2(1.0, 0.0))]);
+    assert!(middle > 1.0 && middle < 1.08);
+    assert!((frame(1.0, vec![]) - 1.08).abs() < 0.001);
+    frame(1.01, vec![pointer(pos, false)]);
+    assert!((frame(2.0, vec![]) - 1.0).abs() < 0.001);
+}
+
+#[test]
 fn p07_glass_foreground_alpha_follows_lift_and_recovers_after_pointer_release() {
     use sleepy_app::render::subpage_shell::{control_press_lift, glass_control_content_alpha};
     assert_eq!(glass_control_content_alpha(0.5, 0.0), 1.0);

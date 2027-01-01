@@ -86,6 +86,46 @@ pub fn glass_control_content_alpha(held_alpha: f32, lift: f32) -> f32 {
     (1.0 + (held_alpha.clamp(0.0, 1.0) - 1.0) * lift.clamp(0.0, 1.0)).clamp(0.0, 1.0)
 }
 
+/// GlasmioChromeBridge.kt:513-518, grouped panes share one press spring.
+pub fn schedule_capsule_scale(ui: &egui::Ui, id: egui::Id, pressed: bool) -> f32 {
+    chrome_spring(
+        ui,
+        id.with("capsule-scale"),
+        1.0,
+        if pressed { 1.08 } else { 1.0 },
+        crate::render::jw_glass_motion_host::lift_spring_description(),
+    )
+}
+
+pub fn paint_chrome_material(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    scheme: &WakeUpColorScheme,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    corners: [f32; 4],
+) {
+    let theme = crate::theme::mode::ThemeResolution {
+        scheme: *scheme,
+        dark: ui.visuals().dark_mode,
+        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+    };
+    let scene =
+        crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &[ui.layer_id()], rect.min);
+    if let Some(executor) = crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+        ui.ctx().clone(),
+        rect,
+        &theme,
+        tier,
+        crate::glass_host::component::Backdrop::Host,
+        sleepy_glass::control::Component::Control(Default::default()),
+        corners,
+        false,
+        scene,
+    ) {
+        ui.painter().add(executor.into_shape());
+    }
+}
+
 /// 返回键铬样式。Glasmio 走 GlasmioIsolatedIconButton(iOS 44pt 人体工学),
 /// 其余走 GlassIconButton(Material 48dp 触控靶)(SleepySubpageScaffold.kt:72-86)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

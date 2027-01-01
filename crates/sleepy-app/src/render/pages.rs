@@ -3306,8 +3306,8 @@ pub fn render_schedule_topbar(
     };
     let mut undo_clicked = false;
     let mut redo_clicked = false;
-    let prev_clicked: bool;
-    let label_clicked: bool;
+    let mut prev_clicked = false;
+    let mut label_clicked = false;
     let mut scale_keep_clicked = false;
     // WeekNavButton 折算(:867-914): 座 rect 点击域, 经典 32dp 圆底;
     // G10: glasmio 分支 36dp glassControl 圆形玻璃座接真(:903-914),
@@ -3316,6 +3316,7 @@ pub fn render_schedule_topbar(
     let dark = ui.ctx().global_style().visuals.dark_mode;
     let seat_tier = glass_tier;
     let scheme_copy = *scheme;
+    let toolbar_id = ui.scope_id();
     let week_nav = |painter: &egui::Painter,
                     ui: &mut egui::Ui,
                     center: egui::Pos2,
@@ -3326,7 +3327,7 @@ pub fn render_schedule_topbar(
      -> bool {
         let seat = action * seat_scale;
         let seat_rect = egui::Rect::from_center_size(center, egui::vec2(seat, seat));
-        let id = ui.scope_id().with(tag);
+        let id = toolbar_id.with(tag);
         let response = ui.interact(seat_rect, id, egui::Sense::click());
         if let Some(desc) = desc {
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, desc));
@@ -3524,147 +3525,192 @@ pub fn render_schedule_topbar(
     let visible_label = tb::week_visible_label(decision.mode, week);
     let _ = visible_label;
     let mut cx = center_x;
-    let next_clicked = if grouped {
-        // GroupedWeekArrow(:917-931): 32dp 座 20dp 图标无底 + 1x14dp 分隔。
-        let arrow = 32.0 * cscale;
-        let prev_center = egui::pos2(cx + arrow / 2.0, cy);
-        let prev_rect = egui::Rect::from_center_size(prev_center, egui::vec2(arrow, arrow));
-        let prev_response = ui.interact(
-            prev_rect,
-            ui.scope_id().with("schedule_prev_week_grouped"),
-            egui::Sense::click(),
-        );
-        crate::render::icons::paint_icon(
-            &painter,
-            &crate::render::icons::CHEVRON_LEFT_OUTLINED,
-            egui::Rect::from_center_size(prev_center, egui::vec2(20.0 * cscale, 20.0 * cscale)),
-            scheme.on_surface_variant,
-        );
-        prev_clicked = prev_response.clicked();
-        cx += arrow;
-        let divider = crate::render::theme::with_alpha(
-            scheme.on_surface_variant,
-            crate::theme::mode::alpha::INACTIVE,
-        );
-        painter.rect_filled(
-            egui::Rect::from_min_size(
-                egui::pos2(cx, cy - 7.0 * cscale),
-                egui::vec2(1.0 * cscale, 14.0 * cscale),
-            ),
-            0.0,
-            divider,
-        );
-        cx += 1.0 * cscale;
-        // 数字标签(:788-790): groupedLabelWidth x 32dp 点击域。
-        let gw = tb::grouped_label_width(label_text_w) * cscale;
-        let label_rect = egui::Rect::from_min_size(
-            egui::pos2(cx, cy - 16.0 * cscale),
-            egui::vec2(gw, 32.0 * cscale),
-        );
-        let label_response = ui.interact(
-            label_rect,
-            ui.scope_id().with("schedule_week_label"),
-            egui::Sense::click(),
-        );
-        label_response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
+    let center_rect = Rect::from_center_size(
+        egui::pos2(center_x + middle * cscale * 0.5, cy),
+        egui::vec2(middle * cscale, 32.0 * cscale),
+    );
+    let capsule_pressed = optical
+        && grouped
+        && ui.input(|i| {
+            i.pointer.primary_down()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| center_rect.contains(p))
         });
-        painter.galley(
-            label_rect.center() - label_galley.size() / 2.0,
-            label_galley.clone(),
-            label_job_format.color,
-        );
-        label_clicked = label_response.clicked();
-        cx += gw;
-        painter.rect_filled(
-            egui::Rect::from_min_size(
-                egui::pos2(cx, cy - 7.0 * cscale),
-                egui::vec2(1.0 * cscale, 14.0 * cscale),
-            ),
-            0.0,
-            divider,
-        );
-        cx += 1.0 * cscale;
-        let next_center = egui::pos2(cx + arrow / 2.0, cy);
-        let next_rect = egui::Rect::from_center_size(next_center, egui::vec2(arrow, arrow));
-        let next_response = ui.interact(
-            next_rect,
-            ui.scope_id().with("schedule_next_week_grouped"),
-            egui::Sense::click(),
-        );
-        crate::render::icons::paint_icon(
-            &painter,
-            &crate::render::icons::CHEVRON_RIGHT_OUTLINED,
-            egui::Rect::from_center_size(next_center, egui::vec2(20.0 * cscale, 20.0 * cscale)),
-            scheme.on_surface_variant,
-        );
-        next_response.clicked()
-    } else {
-        let gap = 8.0 * cscale;
-        let prev_center = egui::pos2(cx + action * cscale / 2.0, cy);
-        prev_clicked = week_nav(
-            &painter,
+    let capsule_scale = if optical && grouped {
+        crate::render::subpage_shell::schedule_capsule_scale(
             ui,
-            prev_center,
-            &crate::render::icons::CHEVRON_LEFT_OUTLINED,
-            "schedule_prev_week",
-            None,
-            cscale,
-        );
-        cx += action * cscale + gap;
-        // Full 标签(:791-799): shapes.medium 12dp 圆角,
-        // primaryContainer(实际周)/@0.6(其他), padding h14 v4。
-        // ScheduleScreen.kt:756: labelMaxWidth = (maxWidth - actionSize*2 - gap*2).coerceAtLeast(0),
-        // maxWidth = 中心槽实占宽度 middle*cscale; 按同一上限截断, 保证右侧次周箭头
-        // 始终留在可用宽度内, 不被超长周文案挤出。
-        let label_w_natural = label_text_w + 28.0 * cscale;
-        let center_slot_w = middle * cscale;
-        let label_max_w = tb::week_label_max_width(center_slot_w, action * cscale, gap);
-        let label_w = label_w_natural.min(label_max_w);
-        let label_h = label_galley.size().y + 8.0 * cscale;
-        let label_rect = egui::Rect::from_min_size(
-            egui::pos2(cx, cy - label_h / 2.0),
-            egui::vec2(label_w, label_h),
-        );
-        let label_bg = if is_on_actual {
-            scheme.primary_container
-        } else {
-            crate::render::theme::with_alpha(
-                scheme.primary_container,
-                crate::theme::mode::alpha::INACTIVE,
-            )
-        };
-        painter.rect_filled(
-            label_rect,
-            crate::theme::shape::corner_radius(crate::theme::shape::ShapeToken::Medium) * cscale,
-            label_bg,
-        );
-        let label_response = ui.interact(
-            label_rect,
-            ui.scope_id().with("schedule_week_label"),
-            egui::Sense::click(),
-        );
-        label_response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
-        });
-        painter.galley(
-            label_rect.center() - label_galley.size() / 2.0,
-            label_galley.clone(),
-            label_job_format.color,
-        );
-        label_clicked = label_response.clicked();
-        cx += label_w + gap;
-        let next_center = egui::pos2(cx + action * cscale / 2.0, cy);
-        week_nav(
-            &painter,
-            ui,
-            next_center,
-            &crate::render::icons::CHEVRON_RIGHT_OUTLINED,
-            "schedule_next_week",
-            None,
-            cscale,
+            ui.scope_id().with("week-capsule"),
+            capsule_pressed,
         )
+    } else {
+        1.0
     };
+    let transform = egui::emath::TSTransform {
+        scaling: capsule_scale,
+        translation: center_rect.center().to_vec2() * (1.0 - capsule_scale),
+    };
+    let next_clicked = ui
+        .with_visual_transform(transform, |ui| {
+            if optical && grouped {
+                crate::render::subpage_shell::paint_chrome_material(
+                    ui,
+                    center_rect,
+                    scheme,
+                    glass_tier,
+                    [center_rect.height() * 0.5; 4],
+                );
+            }
+            if grouped {
+                // GroupedWeekArrow(:917-931): 32dp 座 20dp 图标无底 + 1x14dp 分隔。
+                let arrow = 32.0 * cscale;
+                let prev_center = egui::pos2(cx + arrow / 2.0, cy);
+                let prev_rect = egui::Rect::from_center_size(prev_center, egui::vec2(arrow, arrow));
+                let prev_response = ui.interact(
+                    prev_rect,
+                    toolbar_id.with("schedule_prev_week_grouped"),
+                    egui::Sense::click(),
+                );
+                crate::render::icons::paint_icon(
+                    &painter,
+                    &crate::render::icons::CHEVRON_LEFT_OUTLINED,
+                    egui::Rect::from_center_size(
+                        prev_center,
+                        egui::vec2(20.0 * cscale, 20.0 * cscale),
+                    ),
+                    scheme.on_surface_variant,
+                );
+                prev_clicked = prev_response.clicked();
+                cx += arrow;
+                let divider = crate::render::theme::with_alpha(
+                    scheme.on_surface_variant,
+                    crate::theme::mode::alpha::INACTIVE,
+                );
+                painter.rect_filled(
+                    egui::Rect::from_min_size(
+                        egui::pos2(cx, cy - 7.0 * cscale),
+                        egui::vec2(1.0 * cscale, 14.0 * cscale),
+                    ),
+                    0.0,
+                    divider,
+                );
+                cx += 1.0 * cscale;
+                // 数字标签(:788-790): groupedLabelWidth x 32dp 点击域。
+                let gw = tb::grouped_label_width(label_text_w) * cscale;
+                let label_rect = egui::Rect::from_min_size(
+                    egui::pos2(cx, cy - 16.0 * cscale),
+                    egui::vec2(gw, 32.0 * cscale),
+                );
+                let label_response = ui.interact(
+                    label_rect,
+                    toolbar_id.with("schedule_week_label"),
+                    egui::Sense::click(),
+                );
+                label_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
+                });
+                painter.galley(
+                    label_rect.center() - label_galley.size() / 2.0,
+                    label_galley.clone(),
+                    label_job_format.color,
+                );
+                label_clicked = label_response.clicked();
+                cx += gw;
+                painter.rect_filled(
+                    egui::Rect::from_min_size(
+                        egui::pos2(cx, cy - 7.0 * cscale),
+                        egui::vec2(1.0 * cscale, 14.0 * cscale),
+                    ),
+                    0.0,
+                    divider,
+                );
+                cx += 1.0 * cscale;
+                let next_center = egui::pos2(cx + arrow / 2.0, cy);
+                let next_rect = egui::Rect::from_center_size(next_center, egui::vec2(arrow, arrow));
+                let next_response = ui.interact(
+                    next_rect,
+                    toolbar_id.with("schedule_next_week_grouped"),
+                    egui::Sense::click(),
+                );
+                crate::render::icons::paint_icon(
+                    &painter,
+                    &crate::render::icons::CHEVRON_RIGHT_OUTLINED,
+                    egui::Rect::from_center_size(
+                        next_center,
+                        egui::vec2(20.0 * cscale, 20.0 * cscale),
+                    ),
+                    scheme.on_surface_variant,
+                );
+                next_response.clicked()
+            } else {
+                let gap = 8.0 * cscale;
+                let prev_center = egui::pos2(cx + action * cscale / 2.0, cy);
+                prev_clicked = week_nav(
+                    &painter,
+                    ui,
+                    prev_center,
+                    &crate::render::icons::CHEVRON_LEFT_OUTLINED,
+                    "schedule_prev_week",
+                    None,
+                    cscale,
+                );
+                cx += action * cscale + gap;
+                // Full 标签(:791-799): shapes.medium 12dp 圆角,
+                // primaryContainer(实际周)/@0.6(其他), padding h14 v4。
+                // ScheduleScreen.kt:756: labelMaxWidth = (maxWidth - actionSize*2 - gap*2).coerceAtLeast(0),
+                // maxWidth = 中心槽实占宽度 middle*cscale; 按同一上限截断, 保证右侧次周箭头
+                // 始终留在可用宽度内, 不被超长周文案挤出。
+                let label_w_natural = label_text_w + 28.0 * cscale;
+                let center_slot_w = middle * cscale;
+                let label_max_w = tb::week_label_max_width(center_slot_w, action * cscale, gap);
+                let label_w = label_w_natural.min(label_max_w);
+                let label_h = label_galley.size().y + 8.0 * cscale;
+                let label_rect = egui::Rect::from_min_size(
+                    egui::pos2(cx, cy - label_h / 2.0),
+                    egui::vec2(label_w, label_h),
+                );
+                let label_bg = if is_on_actual {
+                    scheme.primary_container
+                } else {
+                    crate::render::theme::with_alpha(
+                        scheme.primary_container,
+                        crate::theme::mode::alpha::INACTIVE,
+                    )
+                };
+                painter.rect_filled(
+                    label_rect,
+                    crate::theme::shape::corner_radius(crate::theme::shape::ShapeToken::Medium)
+                        * cscale,
+                    label_bg,
+                );
+                let label_response = ui.interact(
+                    label_rect,
+                    toolbar_id.with("schedule_week_label"),
+                    egui::Sense::click(),
+                );
+                label_response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, week_description.clone())
+                });
+                painter.galley(
+                    label_rect.center() - label_galley.size() / 2.0,
+                    label_galley.clone(),
+                    label_job_format.color,
+                );
+                label_clicked = label_response.clicked();
+                cx += label_w + gap;
+                let next_center = egui::pos2(cx + action * cscale / 2.0, cy);
+                week_nav(
+                    &painter,
+                    ui,
+                    next_center,
+                    &crate::render::icons::CHEVRON_RIGHT_OUTLINED,
+                    "schedule_next_week",
+                    None,
+                    cscale,
+                )
+            }
+        })
+        .inner;
     // end 槽(:838-852): 加课 + gap + 分享, 右缘锚放(:95-104 LTR)。
     let end_x = tb::toolbar_action_x(width, decision.inset, right_w, fit_scale, false, true)
         + bar_rect.min.x;

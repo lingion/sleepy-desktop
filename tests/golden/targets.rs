@@ -1355,6 +1355,8 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | "p07_week_middle"
             | "p07_week_end"
             | "p07_switch_middle"
+            | "p07_week_held"
+            | "p07_action_held"
     ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
@@ -1378,6 +1380,28 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             warm,
             ctx.run_ui(make_input(), paint).textures_delta,
         ));
+    }
+    if matches!(target.header_variant, "p07_week_held" | "p07_action_held") {
+        let pos = ctx
+            .data_mut(|d| d.get_temp::<egui::Pos2>(egui::Id::unique("p07-golden-press")))
+            .expect("P07 fixture must capture its live response");
+        let mut down = make_input();
+        down.time = Some(1.01);
+        down.events = vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+        ];
+        let delta = ctx.run_ui(down, paint).textures_delta;
+        warmup_textures_delta = Some(merge_frame_textures(
+            warmup_textures_delta.unwrap_or_default(),
+            delta,
+        ));
+        final_input.time = Some(1.5);
     }
     let output = ctx.run_ui(final_input, paint);
     let primitives = ctx.tessellate(output.shapes, 1.0);
@@ -2704,6 +2728,18 @@ fn paint_schedule_pane(
             glass_tier,
         );
         let optical = ui_style == UiStyle::LiquidGlass;
+        if matches!(header_variant, "p07_week_held" | "p07_action_held") {
+            let tag = if header_variant == "p07_week_held" {
+                "schedule_week_label"
+            } else {
+                "schedule_add_course"
+            };
+            if let Some(response) = ui.ctx().read_response(ui.scope_id().with(tag)) {
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(egui::Id::unique("p07-golden-press"), response.rect.center())
+                });
+            }
+        }
         let selected = if header_variant == "p07_switch_middle" && ui.input(|i| i.time) > 0.0 {
             tb::ViewMode::Full
         } else {
