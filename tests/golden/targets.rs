@@ -1354,10 +1354,15 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | "p07_week_start"
             | "p07_week_middle"
             | "p07_week_end"
+            | "p07_switch_middle"
     ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
-        final_input.time = Some(1.0);
+        final_input.time = Some(if target.header_variant == "p07_switch_middle" {
+            0.04
+        } else {
+            1.0
+        });
         warmup_textures_delta = Some(ctx.run_ui(warmup_input, paint).textures_delta);
     } else if target.header_variant == "scroll_bottom" {
         // 提醒页首帧测量实际滚动范围，正式帧读取偏移。两帧共用字体图集。
@@ -2699,7 +2704,12 @@ fn paint_schedule_pane(
             glass_tier,
         );
         let optical = ui_style == UiStyle::LiquidGlass;
-        let _ = show_view_switcher(ui, scheme, tb::ViewMode::Cards, optical);
+        let selected = if header_variant == "p07_switch_middle" && ui.input(|i| i.time) > 0.0 {
+            tb::ViewMode::Full
+        } else {
+            tb::ViewMode::Cards
+        };
+        let _ = show_view_switcher(ui, scheme, selected, optical);
         let mut pager = sleepy_app::render::pages::WeekPager::new(week);
         let elapsed = match header_variant {
             "p07_week_start" => Some(0.0),

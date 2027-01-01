@@ -1842,7 +1842,7 @@ pub fn view_mode_from_start_view(start_view: &str) -> crate::screens::schedule::
 /// - 玻璃(glassActive = UiStyle.LiquidGlass && glassHost): 轨 surfaceContainerHigh
 ///   胶囊(50%), horizontalInset 0 / verticalInset 2, thumb 胶囊内缩 lensInset 2,
 ///   visualHeight >= 32, occupiedHeight 光学档 32(ScheduleScreen.kt:344)。
-///   玻璃 lens 折射/拖拽动效为平台面(既有玻璃档折算先例), 本结构层锁轨道/thumb/字色。
+///   玻璃滑动镜片、手势和逐字覆盖与经典弹簧共用此入口。
 ///   返回被点选的视图(宿主只改会话态)。
 pub fn show_view_switcher(
     ui: &mut Ui,
@@ -1850,6 +1850,31 @@ pub fn show_view_switcher(
     selected: crate::screens::schedule::topbar::ViewMode,
     optical: bool,
 ) -> Option<crate::screens::schedule::topbar::ViewMode> {
+    show_view_switcher_material(
+        ui,
+        scheme,
+        selected,
+        optical,
+        optical.then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+    )
+}
+
+#[derive(Clone)]
+struct ScheduleSegmentMotion {
+    thumb: sleepy_glass::physics::SpringState,
+    observed: usize,
+    requested: usize,
+    last_time: f64,
+}
+
+pub fn show_view_switcher_material(
+    ui: &mut Ui,
+    scheme: &crate::theme::palette::WakeUpColorScheme,
+    selected: crate::screens::schedule::topbar::ViewMode,
+    optical: bool,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+) -> Option<crate::screens::schedule::topbar::ViewMode> {
+    use crate::render::segmented as segment;
     use crate::screens::schedule::topbar::ViewMode;
     let options = [
         (ViewMode::Full, "view_full"),
@@ -1861,6 +1886,32 @@ pub fn show_view_switcher(
         .unwrap_or(0);
     let v_pad = if optical { 4.0 } else { 8.0 };
     let seat_h = if optical { 32.0 } else { 44.0 };
+    let now = ui.input(|i| i.time);
+    let motion_id = ui.scope_id().with("schedule-view-motion");
+    let mut motion = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<ScheduleSegmentMotion>(motion_id))
+        .unwrap_or_else(|| ScheduleSegmentMotion {
+            thumb: sleepy_glass::physics::SpringState::new(selected_index as f32),
+            observed: selected_index,
+            requested: selected_index,
+            last_time: now,
+        });
+    if motion.observed != selected_index {
+        motion.observed = selected_index;
+        motion.requested = selected_index;
+    }
+    let dt = (now - motion.last_time).max(0.0);
+    motion.last_time = now;
+    let spring = if optical {
+        segment::glass_thumb_spring()
+    } else {
+        segment::sleepy_thumb_spring()
+    };
+    if motion.thumb.target != selected_index as f32 {
+        motion.thumb.spring_to(selected_index as f32, spring);
+    }
+    motion.thumb.tick_delta(dt);
     let mut picked = None;
     egui::Frame::new()
         .inner_margin(egui::Margin {
@@ -1888,9 +1939,34 @@ pub fn show_view_switcher(
             );
             let count = options.len() as f32;
             let pitch = inner.width() / count;
+            let track_response = ui.interact(
+                track_rect,
+                motion_id.with("schedule-view-track"),
+                if optical {
+                    Sense::click_and_drag()
+                } else {
+                    Sense::hover()
+                },
+            );
+            if optical && (track_response.is_pointer_button_down_on() || track_response.clicked()) {
+                if let Some(pos) = track_response.interact_pointer_pos() {
+                    let index = ((pos.x - inner.left()) / pitch.max(1.0))
+                        .floor()
+                        .clamp(0.0, count - 1.0) as usize;
+                    if index != motion.requested {
+                        motion.requested = index;
+                        picked = Some(options[index].0);
+                    }
+                    if track_response.dragged() {
+                        motion.thumb.jump_to(
+                            ((pos.x - inner.left()) / pitch.max(1.0) - 0.5).clamp(0.0, count - 1.0),
+                        );
+                    }
+                }
+            }
             let lens_inset = if optical { 2.0 } else { 0.0 };
             let thumb_w = (pitch - lens_inset * 2.0).max(0.0);
-            let thumb_x = inner.min.x + selected_index as f32 * pitch + (pitch - thumb_w) / 2.0;
+            let thumb_x = inner.min.x + motion.thumb.value * pitch + (pitch - thumb_w) / 2.0;
             let thumb_rect = Rect::from_min_size(
                 egui::pos2(thumb_x, inner.min.y),
                 Vec2::new(thumb_w, inner.height()),
@@ -1900,8 +1976,39 @@ pub fn show_view_switcher(
             } else {
                 12
             };
+            let lens_scene = (optical
+                && (track_response.is_pointer_button_down_on() || motion.thumb.is_running))
+                .then(|| {
+                    crate::glass_host::dock_frame::scene_capture_shapes(
+                        ui.ctx(),
+                        &[ui.layer_id()],
+                        thumb_rect.min,
+                    )
+                });
             ui.painter()
                 .rect_filled(thumb_rect, thumb_r, scheme.secondary_container);
+            if optical && (track_response.is_pointer_button_down_on() || motion.thumb.is_running) {
+                let theme = crate::theme::mode::ThemeResolution {
+                    scheme: *scheme,
+                    dark: ui.visuals().dark_mode,
+                    ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                };
+                if let Some(executor) =
+                    crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+                        ui.ctx().clone(),
+                        thumb_rect,
+                        &theme,
+                        tier,
+                        crate::glass_host::component::Backdrop::Host,
+                        sleepy_glass::control::Component::Slider { lift: 1.0 },
+                        [thumb_rect.height() / 2.0; 4],
+                        true,
+                        lens_scene.unwrap_or_default(),
+                    )
+                {
+                    ui.painter().add(executor.into_shape());
+                }
+            }
             for (index, (mode, key)) in options.iter().enumerate() {
                 let seg_rect = Rect::from_min_size(
                     egui::pos2(inner.min.x + index as f32 * pitch, inner.min.y),
@@ -1909,39 +2016,64 @@ pub fn show_view_switcher(
                 );
                 let response = ui.interact(
                     seg_rect,
-                    ui.scope_id().with(("view_segment", index)),
-                    Sense::click(),
+                    motion_id.with(("view_segment", index)),
+                    if optical {
+                        Sense::hover()
+                    } else {
+                        Sense::click()
+                    },
                 );
-                if response.clicked() && index != selected_index {
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::RadioButton, true, resolve_string(key))
+                });
+                if response.clicked() && index != motion.requested {
+                    motion.requested = index;
                     picked = Some(*mode);
                 }
                 let is_selected = index == selected_index;
                 let mut format = crate::theme::type_scale::text_format(
                     crate::theme::type_scale::TypeToken::LabelLarge,
                 );
-                format.font_id.family = if is_selected {
-                    crate::theme::fonts::bold_family()
-                } else {
-                    crate::theme::fonts::medium_family()
-                };
+                // The embedded desktop font set has Medium and Bold, no 600 face.
+                format.font_id.family = crate::theme::fonts::medium_family();
                 format.color = if is_selected {
                     scheme.on_secondary_container
                 } else {
                     scheme.on_surface_variant
                 };
+                let text = resolve_string(key);
                 let galley = ui
                     .painter()
                     .layout_job(egui::text::LayoutJob::single_section(
-                        resolve_string(key),
-                        format,
+                        text.clone(),
+                        format.clone(),
                     ));
                 let text_pos = egui::pos2(
                     seg_rect.center().x - galley.size().x / 2.0,
                     seg_rect.center().y - galley.size().y / 2.0,
                 );
+                let colors = segment::segment_char_colors(
+                    &text,
+                    text_pos.x,
+                    &segment::char_rects_of(&galley),
+                    thumb_rect,
+                    is_selected,
+                    &segment::SegmentColors::from_scheme(scheme),
+                );
+                let mut job = egui::text::LayoutJob::default();
+                for (ch, color) in text.chars().zip(colors) {
+                    let mut character = format.clone();
+                    character.color = color;
+                    job.append(&ch.to_string(), 0.0, character);
+                }
+                let galley = ui.painter().layout_job(job);
                 ui.painter().galley(text_pos, galley, Color32::TRANSPARENT);
             }
         });
+    if motion.thumb.is_running {
+        ui.ctx().request_repaint();
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(motion_id, motion));
     picked
 }
 

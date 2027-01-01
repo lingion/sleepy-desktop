@@ -149,6 +149,92 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
     }
 }
 
+fn switch_frame(
+    ctx: &Context,
+    time: f64,
+    events: Vec<Event>,
+    selected: sleepy_app::screens::schedule::topbar::ViewMode,
+) -> (
+    Option<sleepy_app::screens::schedule::topbar::ViewMode>,
+    [Rect; 2],
+    f32,
+) {
+    let mut value = None;
+    let mut rects = [Rect::NOTHING; 2];
+    let scheme = light_scheme();
+    let mut out = ctx.run_ui(
+        RawInput {
+            time: Some(time),
+            events,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(412.0, 300.0))),
+            ..Default::default()
+        },
+        |ui| {
+            value = sleepy_app::render::pages::show_view_switcher_material(
+                ui,
+                &scheme,
+                selected,
+                true,
+                Some(sleepy_glass::pipeline::decide::PipelineTier::TintOnly),
+            );
+            for (i, rect) in rects.iter_mut().enumerate() {
+                *rect = ctx
+                    .read_response(
+                        ui.scope_id()
+                            .with("schedule-view-motion")
+                            .with(("view_segment", i)),
+                    )
+                    .unwrap()
+                    .rect;
+            }
+        },
+    );
+    let x = out
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.fill == scheme.secondary_container => Some(r.rect.center().x),
+            _ => None,
+        })
+        .unwrap();
+    out.textures_delta.clear();
+    (value, rects, x)
+}
+
+#[test]
+fn p07_segment_pointer_reversal_dispatches_latest_request_before_parent_ack() {
+    use sleepy_app::screens::schedule::topbar::ViewMode::*;
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let (_, rects, _) = switch_frame(&ctx, 0.0, vec![], Full);
+    let left = rects[0].center();
+    let right = rects[1].center();
+    switch_frame(
+        &ctx,
+        0.01,
+        vec![Event::PointerMoved(left), pointer(left, true)],
+        Full,
+    );
+    let (next, _, _) = switch_frame(&ctx, 0.02, vec![Event::PointerMoved(right)], Full);
+    assert_eq!(next, Some(Cards));
+    let (reverse, _, _) = switch_frame(&ctx, 0.03, vec![Event::PointerMoved(left)], Full);
+    assert_eq!(reverse, Some(Full));
+    let (release, _, _) = switch_frame(&ctx, 0.04, vec![pointer(left, false)], Full);
+    assert_eq!(release, None);
+}
+
+#[test]
+fn p07_segment_fixed_clock_moves_lens_between_resting_seats() {
+    use sleepy_app::screens::schedule::topbar::ViewMode::*;
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let (_, _, start) = switch_frame(&ctx, 0.0, vec![], Full);
+    let (_, _, middle) = switch_frame(&ctx, 0.04, vec![], Cards);
+    let (_, rects, end) = switch_frame(&ctx, 1.0, vec![], Cards);
+    assert!(start < middle && middle < end);
+    assert!((end - rects[1].center().x).abs() < 0.01);
+}
+
 fn topbar_frame(
     ctx: &Context,
     time: f64,

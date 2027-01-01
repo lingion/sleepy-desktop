@@ -394,11 +394,12 @@ fn paint_populated_schedule(
     if app.repo.prefs().is_show_view_switcher() {
         let optical =
             app.glass_available && app.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
-        if let Some(mode) = sleepy_app::render::pages::show_view_switcher(
+        if let Some(mode) = sleepy_app::render::pages::show_view_switcher_material(
             ui,
             scheme,
             app.schedule_view_mode,
             optical,
+            app.glass_tier,
         ) {
             apply_view_mode_change(app, mode);
         }
