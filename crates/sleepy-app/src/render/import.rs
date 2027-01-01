@@ -1973,9 +1973,7 @@ const DIALOG_TEXT_BOTTOM_DP: f32 = 24.0;
 /// verticalScroll, onSurfaceVariant :1494-1501) → 经典动作路 Spacer 20 +
 /// DialogActionButtons(confirm「知道了」/ third「导出排查全量包」:1481-1487)
 /// → dumpProgress 非空时 Spacer 12 + 进度卡单点(:1508-1551)。
-/// nativeActions(:137 LiquidGlass 且有 glassHost)玻璃动作槽与 scrim/点外关闭
-/// 窗口层按桌面导入弹窗同款经典 Area+Frame 折算(paint_import_dialogs 先例),
-/// 玻璃光学分支归 CI。返回键(onDismissRequest)由宿主 Esc 链承接。
+/// 主题由页面公共作用域提供；无作用域时使用经典后备。
 pub fn show_jw_error_dialog(
     ctx: &egui::Context,
     scheme: &WakeUpColorScheme,
@@ -1983,60 +1981,111 @@ pub fn show_jw_error_dialog(
     dump_progress: Option<DiagDumpProgress>,
     locale: &str,
 ) -> Option<JwErrorDialogAction> {
+    let theme = crate::render::dialog_shell::current_dialog_theme(ctx).unwrap_or(
+        crate::render::dialog_shell::DialogTheme {
+            style: crate::shell::nav::UiStyle::Classic,
+            dark: ctx.style().visuals.dark_mode,
+            tier: None,
+        },
+    );
+    show_jw_error_dialog_themed(ctx, scheme, theme, message, dump_progress, locale)
+}
+
+fn jw_error_actions(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    glass: bool,
+    width: f32,
+    locale: &str,
+) -> Option<JwErrorDialogAction> {
+    use crate::render::dialog_actions::{
+        show_dialog_actions, show_glass_dialog_actions, DialogActionChoice, DialogActionSpec,
+    };
     use crate::render::strings::resolve_string_locale;
-    let mut action = None;
-    let dialog_width = ctx
-        .viewport_rect()
-        .width()
-        .clamp(DIALOG_MIN_WIDTH_DP, DIALOG_MAX_WIDTH_DP);
-    let content_width = dialog_width - 2.0 * DIALOG_PADDING_DP;
-    egui::Area::new(egui::Id::unique("jw_error_dialog"))
-        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-        .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(scheme.surface_container_high)
-                .corner_radius(corner_radius(ShapeToken::ExtraLarge))
-                .inner_margin(egui::Margin::same(DIALOG_PADDING_DP as i8))
+    let third = resolve_string_locale("jw_diag_export_btn", locale);
+    let confirm = resolve_string_locale("jw_err_dismiss", locale);
+    let spec = DialogActionSpec {
+        dismiss: None,
+        third: Some(&third),
+        confirm: &confirm,
+        destructive: false,
+        third_destructive: false,
+    };
+    let choice = if glass {
+        show_glass_dialog_actions(ui, scheme, &spec, width, true)
+    } else {
+        show_dialog_actions(ui, scheme, &spec, width)
+    };
+    match choice {
+        Some(DialogActionChoice::Third) => Some(JwErrorDialogAction::ExportDiagnostics),
+        Some(DialogActionChoice::Confirm | DialogActionChoice::Dismiss) => {
+            Some(JwErrorDialogAction::Dismiss)
+        }
+        None => None,
+    }
+}
+
+/// JwImportActivity.kt:1494-1555。经典动作在正文后20，玻璃动作独立；导出进度始终属于正文。
+pub fn show_jw_error_dialog_themed(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    message: &str,
+    dump_progress: Option<DiagDumpProgress>,
+    locale: &str,
+) -> Option<JwErrorDialogAction> {
+    use crate::render::dialog_shell::{dismiss_requested, themed_dialog};
+    let glass = theme.style == crate::shell::nav::UiStyle::LiquidGlass;
+    let (response, action) = themed_dialog(
+        ctx,
+        scheme,
+        theme,
+        egui::Id::unique("jw_error_dialog"),
+        &crate::render::strings::resolve_string_locale("jw_error_dialog_title", locale),
+        |ui, width| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let limit = crate::render::scroll_limit::scroll_area_height_limit(
+                320.0,
+                ctx.content_rect().height(),
+                if dump_progress.is_some() {
+                    360.0
+                } else {
+                    220.0
+                },
+            );
+            egui::ScrollArea::vertical()
+                .id_salt("jw_error_dialog_message")
+                .max_height(limit)
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    ui.set_width(content_width);
-                    ui.spacing_mut().item_spacing.y = 0.0;
                     styled_label(
                         ui,
-                        &resolve_string_locale("jw_error_dialog_title", locale),
-                        TypeToken::HeadlineSmall,
-                        scheme.on_surface,
+                        message,
+                        TypeToken::BodyMedium,
+                        scheme.on_surface_variant,
                     );
-                    ui.add_space(DIALOG_TITLE_BOTTOM_DP);
-                    egui::ScrollArea::vertical()
-                        .id_salt("jw_error_dialog_message")
-                        .max_height(320.0)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            styled_label(
-                                ui,
-                                message,
-                                TypeToken::BodyMedium,
-                                scheme.on_surface_variant,
-                            );
-                        });
-                    ui.add_space(20.0);
-                    let third = resolve_string_locale("jw_diag_export_btn", locale);
-                    let confirm = resolve_string_locale("jw_err_dismiss", locale);
-                    match dialog_action_buttons(ui, scheme, &third, &confirm, content_width) {
-                        Some(DialogButton::Third) => {
-                            action = Some(JwErrorDialogAction::ExportDiagnostics);
-                        }
-                        Some(DialogButton::Confirm) => action = Some(JwErrorDialogAction::Dismiss),
-                        None => {}
-                    }
-                    if let Some(progress) = dump_progress {
-                        ui.add_space(12.0);
-                        paint_diag_progress_card(ui, scheme, progress, locale);
-                    }
-                    ui.add_space(DIALOG_TEXT_BOTTOM_DP);
                 });
-        });
-    action
+            let classic = if glass {
+                None
+            } else {
+                ui.add_space(20.0);
+                jw_error_actions(ui, scheme, false, width, locale)
+            };
+            if let Some(progress) = dump_progress {
+                ui.add_space(12.0);
+                paint_diag_progress_card(ui, scheme, progress, locale);
+            }
+            classic
+        },
+        |ui, width, classic| {
+            if glass {
+                jw_error_actions(ui, scheme, true, width, locale)
+            } else {
+                classic
+            }
+        },
+    );
+    action.or_else(|| dismiss_requested(&response).then_some(JwErrorDialogAction::Dismiss))
 }
 
 // jw-outcomes 批: 跨弹窗复用(jw_catalog_notice 的「仍要尝试/关闭」两键布局

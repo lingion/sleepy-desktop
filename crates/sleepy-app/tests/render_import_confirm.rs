@@ -446,3 +446,58 @@ fn g05_051_jw_selects_synthetic_period_and_preserves_edited_config_in_request() 
             .is_empty());
     }
 }
+
+#[test]
+fn g05_060_error_dialog_keeps_progress_in_body_and_dispatches_both_actions() {
+    use sleepy_app::render::import::{show_jw_error_dialog_themed, JwErrorDialogAction};
+    use sleepy_app::screens::import::diag_progress::{DiagDumpProgress, DumpStage};
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        for tier in [
+            None,
+            Some(sleepy_glass::pipeline::decide::PipelineTier::TintOnly),
+        ] {
+            for (key, expected) in [
+                ("jw_diag_export_btn", JwErrorDialogAction::ExportDiagnostics),
+                ("jw_err_dismiss", JwErrorDialogAction::Dismiss),
+            ] {
+                let ctx = context();
+                let scheme = light_scheme();
+                let mut theme = theme(style);
+                theme.tier = tier;
+                let progress = DiagDumpProgress {
+                    stage: DumpStage::ZipAssembly,
+                    steps_done: 7,
+                };
+                let mut paint = |ui: &mut egui::Ui| {
+                    show_jw_error_dialog_themed(
+                        ui.ctx(),
+                        &scheme,
+                        theme,
+                        "Parse failed",
+                        Some(progress),
+                        "zh-CN",
+                    )
+                };
+                let output = warm(&ctx, &mut paint);
+                let texts = texts(&output);
+                let stage = texts
+                    .iter()
+                    .find(|(text, _)| text == &progress.stage.label("zh-CN"))
+                    .unwrap()
+                    .1;
+                let action = texts
+                    .iter()
+                    .find(|(text, _)| text == &resolve_string(key))
+                    .unwrap()
+                    .1;
+                if style == UiStyle::LiquidGlass {
+                    assert!(stage.bottom() < action.top());
+                } else {
+                    assert!(action.bottom() < stage.top());
+                }
+                let (_, action) = click(&ctx, &output, &resolve_string(key), paint);
+                assert_eq!(action, Some(expected));
+            }
+        }
+    }
+}
