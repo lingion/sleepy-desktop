@@ -90,7 +90,8 @@ fn vertical_drag_offset(with_segment: bool) -> f32 {
                         }
                         ui.add_space(900.0);
                     });
-                offset = out.state.offset.y;
+                // Include overscroll: a clamped zero could hide a captured drag.
+                offset = out.state.unclamped_offset().y;
             },
         );
         assert!(picked.is_none(), "a drag must not select a segment");

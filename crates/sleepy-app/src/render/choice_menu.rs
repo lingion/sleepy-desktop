@@ -2059,6 +2059,7 @@ pub fn paint_glass_menu_with_alpha(
 pub struct ScrollableMenuOutput {
     pub picked: Option<String>,
     pub rows: Vec<Rect>,
+    /// Actual content displacement, including rubber-band overscroll.
     pub scroll_offset: f32,
 }
 
@@ -2214,7 +2215,7 @@ pub fn show_scrollable_menu(
     ScrollableMenuOutput {
         picked,
         rows,
-        scroll_offset: output.state.offset.y,
+        scroll_offset: output.state.unclamped_offset().y,
     }
 }
 
