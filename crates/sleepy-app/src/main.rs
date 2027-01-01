@@ -579,7 +579,7 @@ fn main() -> eframe::Result {
             // 降级阶梯裁决 (TintOnly 纯 CPU 永不 panic, Ruling 255)。
             // 无 wgpu 状态 (非 wgpu 后端) → tier=None, 玻璃分支落经典形态。
             let tier = cc.wgpu_render_state.as_ref().map(|rs| {
-                let state = GlassHostState::new(&rs.device);
+                let state = GlassHostState::new_for_target(&rs.device, rs.target_format);
                 let tier = state.pipeline.tier;
                 rs.renderer.write().callback_resources.insert(state);
                 tier
@@ -1163,6 +1163,7 @@ struct ShellApp {
     // sync/凭据取消/贝塞尔插值/admits 写回/complete 全链。
     float_state: CourseFloatState,
     float_return: FloatReturnHost,
+    float_grid_effects: sleepy_app::glass_host::neutral_blur::FloatGridEffects,
     last_frame_time: Option<f64>,
     // 义务 12: 边缘预览条挂点 — 课表外壳矩形(paint_schedule 逐帧登记,
     // 基线触发线锚可视表格外壳缘) + 当前周/最大周(数据管线接真值前的
@@ -1503,6 +1504,7 @@ impl ShellApp {
             gallery_interaction: GalleryInteraction::default(),
             float_state: CourseFloatState::default(),
             float_return: FloatReturnHost::new(),
+            float_grid_effects: Default::default(),
             last_frame_time: None,
             schedule_grid_rect: None,
             schedule_week: 1,
@@ -1721,7 +1723,30 @@ impl ShellApp {
         self.pump_float_handler();
     }
 
-    /// 修复轮 1: 浮卡「调整本次/删除本次」入口(基线浮框菜单 OccurrenceEditor)。
+    /// ScheduleScreen.kt:497-500: 删除起拖周那一次; 菜单先收浮卡再确认。
+    fn handle_float_delete(&mut self) {
+        if self.float_handler.is_some() {
+            return;
+        }
+        let Some(projected) = self.float_state.course.clone() else {
+            return;
+        };
+        let Some(table) = self.pipeline.effective_current_table().cloned() else {
+            return;
+        };
+        let source_week = self.float_state.origin_week;
+        self.float_state.dismiss();
+        let mut handler =
+            sleepy_app::screens::edit::float_occurrence::FloatOccurrenceHandler::new(table);
+        handler.start_delete(&mut self.repo, &projected, source_week);
+        if handler.outcome().is_some() {
+            self.schedule_toast = Some(resolve_string("occurrence_stale"));
+        }
+        self.float_span_mode = false;
+        self.float_handler = handler.busy().then_some(handler);
+    }
+
+    /// 修复轮 1: 浮卡「调整本次」入口(基线浮框菜单 OccurrenceEditor)。
     /// 悬停/点击浮卡即开菜单态; startInEdit=true 直接表单态。
     fn open_occurrence_editor_from_float(&mut self, start_in_edit: bool) {
         let Some(course) = self.float_state.course.clone() else {
@@ -1867,6 +1892,19 @@ impl ShellApp {
     /// 浮卡落库对话框回答(确认/返回修改/第三键)。
     fn answer_float_dialog(&mut self, index: Option<usize>) {
         if let Some(mut handler) = self.float_handler.take() {
+            if handler.deleting() {
+                handler.resume_delete(&mut self.repo, index);
+                use sleepy_app::screens::edit::float_occurrence::Outcome;
+                match handler.outcome() {
+                    Some(Outcome::Saved) => self.reload_data(),
+                    Some(Outcome::Stale | Outcome::NotFound) => {
+                        self.schedule_toast = Some(resolve_string("occurrence_stale"));
+                    }
+                    Some(Outcome::Canceled) | None => {}
+                }
+                // 删除菜单已收层; 取消或过期均不恢复浮卡、不执行移动弹回。
+                return;
+            }
             handler.resume(&mut self.repo, index);
             self.float_handler = Some(handler);
             if self.float_span_mode {
@@ -4108,6 +4146,15 @@ impl eframe::App for ShellApp {
 
     // eframe 0.38 契约: App::ui(&mut egui::Ui, &mut Frame)(epi.rs:197)。
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let blur_limit = frame.wgpu_render_state().and_then(|rs| {
+            let renderer = rs.renderer.read();
+            let state = renderer.callback_resources.get::<GlassHostState>()?;
+            state
+                .pipeline
+                .neutral_available()
+                .then_some(rs.device.limits().max_texture_dimension_2d)
+        });
+        self.float_grid_effects.set_gpu_limit(blur_limit);
         // ScheduleScreen.kt:170-179/TodayScreen.kt:69-82 onResume 等价:
         // 每帧开头比较上一帧与本帧的窗口前台状态, 从否变是才重算周显示
         // (不加定时器, 不在拖浮卡时触碰 float_state)。
@@ -4351,6 +4398,7 @@ impl eframe::App for ShellApp {
         // N4: 卡体 = CourseOverlayCard(course_card_corner_dp + pick 课色),
         // scale/cornerRatio 与课表页同源 env(prefs 管线归 host-runtime,
         // 当前默认 1.0 与 paint_schedule 同口径)。
+        self.float_state.clear_popup_bounds();
         if let Some(course) = self.float_state.course.as_ref() {
             // 义务 15: prefs 实值装配(scale/cornerRatio/长课间/别名),
             // density=ctx.pixels_per_point, font_scale=ctx.zoom_factor。
@@ -4383,26 +4431,30 @@ impl eframe::App for ShellApp {
                 dark,
                 |_| argb,
             );
-            // 修复轮 1: 浮卡「调整本次」可达入口(基线浮框 edit 菜单项;
-            // 浮框 popup 像素面归渲染批, 本批以卡下按钮落可达性)。
-            // 拖拽/落库挂起期间不出入口(基线浮框随拖拽隐藏)。
+            // CourseTableView.kt:1486-1517: 调整、删除菜单; 拖拽/落库时隐藏。
             if !self.float_state.dragging
                 && self.float_handler.is_none()
                 && self.occurrence_editor.is_none()
             {
-                let mut open_adjust = false;
-                egui::Area::new(egui::Id::unique("float_adjust_entry"))
-                    .fixed_pos(egui::pos2(
-                        paint_state.x,
-                        paint_state.y + paint_state.height + 4.0,
-                    ))
-                    .show(ui.ctx(), |ui| {
-                        if ui.button(resolve_string("occurrence_adjust")).clicked() {
-                            open_adjust = true;
-                        }
-                    });
-                if open_adjust {
-                    self.open_occurrence_editor_from_float(true);
+                let origin = self
+                    .schedule_snapshot
+                    .as_ref()
+                    .map_or(egui::Pos2::ZERO, |s| s.origin);
+                let stacked = self
+                    .schedule_snapshot
+                    .as_ref()
+                    .and_then(|s| s.sorted_days.last())
+                    == Some(&course.day);
+                use sleepy_app::render::float_host::FloatAction;
+                match sleepy_app::render::float_host::show_float_actions(
+                    ui,
+                    &mut self.float_state,
+                    origin,
+                    stacked,
+                ) {
+                    Some(FloatAction::Adjust) => self.open_occurrence_editor_from_float(true),
+                    Some(FloatAction::Delete) => self.handle_float_delete(),
+                    None => {}
                 }
             }
         }
@@ -4574,7 +4626,7 @@ impl ShellApp {
             gap_h: snapshot.gap_h,
         };
         let grey_days = snapshot.grey_days.clone();
-        let samples: Vec<sleepy_app::host::float_gestures::PointerSample> = ui.input(|i| {
+        let mut samples: Vec<sleepy_app::host::float_gestures::PointerSample> = ui.input(|i| {
             i.events
                 .iter()
                 .filter_map(|e| match e {
@@ -4643,6 +4695,12 @@ impl ShellApp {
                 })
                 .collect()
         });
+        if samples.is_empty() {
+            if let Some(sample) = ui.input(|input| self.float_gestures.frame_sample(input, origin))
+            {
+                samples.push(sample);
+            }
+        }
         for sample in samples {
             let effects = self.float_gestures.on_pointer(
                 &mut self.float_state,
@@ -4686,6 +4744,12 @@ impl ShellApp {
                     _ => {}
                 }
             }
+        }
+        if let Some(delay) = self
+            .float_gestures
+            .repaint_after(&self.float_state, now * 1000.0)
+        {
+            ui.ctx().request_repaint_after(delay);
         }
         // 轻点课程暂存: 按下拍命中即记(松手拍无 hit)。第 2 步: 后层卡
         // 命中额外记切换目标(义务 13 命中序取最后画的那个), 前层卡/普通
@@ -14380,6 +14444,189 @@ mod host_detail_wiring {
             notifications,
             "不保存零通知"
         );
+    }
+
+    #[test]
+    fn float_stationary_frames_page_through_production_input_without_writing_data() {
+        let (mut app, a, _b) = detail_app();
+        app.apply_week_bump(1);
+        app.repo.undo_mut().clear();
+        let before = app.repo.get_courses(a.table_id);
+        let notifications = app.repo.refresh_widgets_requests();
+        let ctx = egui::Context::default();
+        sleepy_app::theme::fonts::install_fonts(&ctx);
+        let input = |time, events| egui::RawInput {
+            time: Some(time),
+            events,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(480.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let mut warm = ctx.run_ui(input(0.0, vec![]), |ui| {
+            app.paint_schedule(ui, &scheme, false, course_neutral_argb(&scheme));
+        });
+        warm.textures_delta.clear();
+        let snapshot = app.schedule_snapshot.as_ref().unwrap();
+        let down = snapshot.cards.last().unwrap().1.center() + snapshot.origin.to_vec2();
+        let edge = egui::pos2(snapshot.origin.x + snapshot.max_width + 20.0, down.y);
+        let frame = |app: &mut ShellApp, time, events| {
+            let mut output = ctx.run_ui(input(time, events), |ui| {
+                app.feed_float_gestures(ui, ui.input(|input| input.time));
+            });
+            let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            output.textures_delta.clear();
+            delay
+        };
+        frame(
+            &mut app,
+            1.0,
+            vec![
+                egui::Event::PointerMoved(down),
+                egui::Event::PointerButton {
+                    pos: down,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        frame(&mut app, 1.41, vec![]);
+        assert!(app.float_state.active(), "静止长按通过帧样本浮起");
+        frame(&mut app, 1.5, vec![egui::Event::PointerMoved(edge)]);
+        assert!(app.float_state.dragging);
+        let delay = frame(&mut app, 1.96, vec![]);
+        assert_eq!(app.pipeline.selected_week(), 1);
+        assert!(app.float_state.peek_progress > 0.0);
+        assert!(delay <= std::time::Duration::from_millis(50));
+        frame(&mut app, 2.0, vec![]);
+        assert_eq!(app.float_state.week, 2);
+        assert_eq!(app.pipeline.selected_week(), 2);
+        assert_eq!(app.schedule_week, 2);
+        assert!(app.float_handler.is_none());
+        assert_eq!(app.repo.get_courses(a.table_id), before);
+        assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+        assert!(!app.repo.undo().has_snapshot());
+    }
+
+    #[test]
+    fn float_delete_uses_origin_week_and_round_trips_undo_redo() {
+        let (mut app, a, b) = detail_app();
+        app.repo.undo_mut().clear();
+        let before = app.repo.get_courses(a.table_id);
+        let notifications = app.repo.refresh_widgets_requests();
+        app.float_state.course = Some(a.clone());
+        app.float_state.origin_week = 3;
+        app.float_state.week = 5;
+        app.handle_float_delete();
+        assert!(app.float_state.course.is_none(), "菜单动作先收浮卡");
+        let question = app
+            .float_handler
+            .as_ref()
+            .unwrap()
+            .dialogs
+            .question
+            .as_ref()
+            .unwrap();
+        assert_eq!(question.title, "删除本次课程");
+        assert_eq!(question.message, "高数\n2026-09-21 · 第1-2节");
+        assert_eq!(question.choices, vec![resolve_string("occurrence_delete")]);
+        assert!(question.destructive);
+        assert_eq!(app.repo.get_courses(a.table_id), before);
+        app.answer_float_dialog(Some(0));
+        assert!(app.float_handler.is_none());
+        let deleted = app.repo.get_courses(a.table_id);
+        for week in 1..=20 {
+            assert_eq!(
+                deleted
+                    .iter()
+                    .filter(|c| c.group_id == a.group_id && c.in_week(week))
+                    .count(),
+                usize::from(week != 3),
+                "仅删除起拖周, 第 {week} 周的次数"
+            );
+        }
+        assert!(deleted.contains(&b), "其他课程不变");
+        assert_eq!(app.repo.refresh_widgets_requests(), notifications + 1);
+        app.answer_float_dialog(Some(0));
+        assert_eq!(app.repo.get_courses(a.table_id), deleted, "重复回答不重删");
+        for _ in 0..2 {
+            assert!(app.repo.restore_last_snapshot());
+            assert_eq!(app.repo.get_courses(a.table_id), before);
+            assert!(app.repo.redo_last_undo());
+            assert_eq!(app.repo.get_courses(a.table_id), deleted);
+        }
+    }
+
+    #[test]
+    fn float_delete_cancel_or_interruption_can_retry_without_losing_courses() {
+        for interrupt in [false, true] {
+            let (mut app, a, _b) = detail_app();
+            app.repo.undo_mut().clear();
+            let before = app.repo.get_courses(a.table_id);
+            let notifications = app.repo.refresh_widgets_requests();
+            app.float_state.course = Some(a.clone());
+            app.float_state.origin_week = 3;
+            app.float_state.week = 5;
+            app.handle_float_delete();
+            if interrupt {
+                app.float_handler = None;
+            } else {
+                app.answer_float_dialog(None);
+            }
+            assert!(app.float_state.course.is_none());
+            assert_eq!(app.repo.get_courses(a.table_id), before);
+            assert!(!app.repo.undo().has_snapshot());
+            assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+            // 重新浮起后发起一次全新的删除, 不复用中断的预览快照。
+            app.float_state.course = Some(a.clone());
+            app.float_state.origin_week = 3;
+            app.float_state.week = 5;
+            app.handle_float_delete();
+            app.answer_float_dialog(Some(0));
+            let rows = app.repo.get_courses(a.table_id);
+            assert_eq!(
+                rows.iter()
+                    .filter(|c| c.group_id == a.group_id && c.in_week(3))
+                    .count(),
+                0
+            );
+            assert_eq!(
+                rows.iter()
+                    .filter(|c| c.group_id == a.group_id && c.in_week(5))
+                    .count(),
+                1
+            );
+            assert_eq!(app.repo.refresh_widgets_requests(), notifications + 1);
+            assert!(app.repo.restore_last_snapshot());
+            assert_eq!(app.repo.get_courses(a.table_id), before);
+        }
+    }
+
+    #[test]
+    fn float_delete_stale_confirmation_preserves_concurrent_change() {
+        let (mut app, a, _b) = detail_app();
+        app.repo.undo_mut().clear();
+        app.float_state.course = Some(a.clone());
+        app.float_state.origin_week = 3;
+        app.float_state.week = 5;
+        app.handle_float_delete();
+        let changed = Course {
+            room: "C303".into(),
+            ..a
+        };
+        CourseDao::insert_keep_id(&mut SqliteDaos::new(app.repo.connection()), changed);
+        let before = app.repo.get_courses(1);
+        let notifications = app.repo.refresh_widgets_requests();
+        app.answer_float_dialog(Some(0));
+        assert!(app.float_handler.is_none());
+        assert!(app.float_state.course.is_none());
+        assert_eq!(app.repo.get_courses(1), before);
+        assert!(!app.repo.undo().has_snapshot());
+        assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+        assert_eq!(app.schedule_toast, Some(resolve_string("occurrence_stale")));
     }
 
     #[test]

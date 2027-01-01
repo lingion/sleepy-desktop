@@ -32,6 +32,127 @@ fn lifted_state() -> CourseFloatState {
 }
 
 #[test]
+fn float_actions_delete_is_clickable_and_keeps_popup_press_out_of_outside_dismiss() {
+    use sleepy_app::host::float_gestures::{FloatGestureHost, PointerSample};
+    use sleepy_app::render::float_host::{show_float_actions, FloatAction};
+    use sleepy_app::render::strings::resolve_string;
+    for stacked in [false, true] {
+        let ctx = egui::Context::default();
+        sleepy_app::theme::fonts::install_fonts(&ctx);
+        let mut state = lifted_state();
+        let origin = egui::pos2(110.0, 70.0);
+        let input = |time, events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut positions = Vec::new();
+        for time in [0.0, 0.01] {
+            let mut output = ctx.run_ui(input(time, vec![]), |ui| {
+                assert_eq!(show_float_actions(ui, &mut state, origin, stacked), None);
+            });
+            if time > 0.0 {
+                positions = ["occurrence_adjust", "occurrence_delete"]
+                    .iter()
+                    .map(|key| {
+                        output
+                            .shapes
+                            .iter()
+                            .find_map(|s| match &s.shape {
+                                egui::Shape::Text(text)
+                                    if text.galley.job.text == resolve_string(key) =>
+                                {
+                                    Some(text.pos + text.galley.size() / 2.0)
+                                }
+                                _ => None,
+                            })
+                            .expect("菜单文案必须可见")
+                    })
+                    .collect();
+            }
+            output.textures_delta.clear();
+        }
+        let [adjust, delete] = positions.as_slice() else {
+            unreachable!()
+        };
+        if stacked {
+            assert!(adjust.y < delete.y, "末列先调整后删除竖排");
+        } else {
+            assert!(adjust.x < delete.x, "其余列先调整后删除横排");
+        }
+        let local = *delete - origin.to_vec2();
+        assert!(state.popup_bounds().unwrap().contains(local.x, local.y));
+        // 命中范围由菜单真实测量产生, 手势判空与绘制同一坐标域。
+        let days = [1, 2, 3, 4, 5, 6, 7];
+        let nodes = [1, 2];
+        let rows = [(1, 0), (2, 1)].into();
+        let geometry =
+            sleepy_app::screens::schedule::grid::GridGeometry::new(&[1.0; 2], &Default::default());
+        let grid = sleepy_app::screens::schedule::float_drag::FloatGridContext {
+            time_w: 0.0,
+            gap_w: 0.0,
+            col_w: 80.0,
+            anchor_root_left_px: 0.0,
+            max_width: 560.0,
+            density: 1.0,
+            sorted_days: &days,
+            visible_nodes: &nodes,
+            row_index_of: &rows,
+            geometry: &geometry,
+            row_h: 56.0,
+            meal_gap_extra: 0.0,
+            gap_h: 4.0,
+        };
+        let effects = FloatGestureHost::new().on_pointer(
+            &mut state,
+            &grid,
+            20,
+            PointerSample {
+                pos: local,
+                time_ms: 20.0,
+                pressed: true,
+                hit: None,
+            },
+        );
+        assert!(effects.is_empty());
+        assert!(state.course.is_some());
+        for (time, pressed) in [(0.02, true), (0.03, false)] {
+            let mut action = None;
+            let mut output = ctx.run_ui(
+                input(
+                    time,
+                    vec![
+                        egui::Event::PointerMoved(*delete),
+                        egui::Event::PointerButton {
+                            pos: *delete,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                ),
+                |ui| {
+                    action = show_float_actions(ui, &mut state, origin, stacked);
+                },
+            );
+            assert_eq!(
+                action,
+                if pressed {
+                    None
+                } else {
+                    Some(FloatAction::Delete)
+                }
+            );
+            output.textures_delta.clear();
+        }
+    }
+}
+
+#[test]
 fn spring_then_frames_interpolate_with_bezier_and_complete_at_origin() {
     let mut state = lifted_state();
     let mut host = FloatReturnHost::new();

@@ -125,6 +125,10 @@ impl FloatOccurrenceHandler {
         !matches!(self.phase, Phase::Idle | Phase::Done(_))
     }
 
+    pub fn deleting(&self) -> bool {
+        matches!(self.phase, Phase::AwaitDelete(_))
+    }
+
     fn finish(&mut self, outcome: Outcome) -> Outcome {
         self.phase = Phase::Done(outcome);
         outcome
