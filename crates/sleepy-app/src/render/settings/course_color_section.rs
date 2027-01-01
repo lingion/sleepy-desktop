@@ -46,6 +46,7 @@ struct SeedLocal {
     hue: f32,
     baseline: f32,
     seen_seed: f32,
+    last_pass: u64,
 }
 
 fn seed_local_id() -> egui::Id {
@@ -90,12 +91,15 @@ pub fn show_course_color_section(
 
             if seed_row_visible(state.colorless, state.mode) {
                 let id = seed_local_id();
+                let pass = ui.ctx().cumulative_pass_nr();
                 let mut local = ui
                     .data(|d| d.get_temp::<SeedLocal>(id))
+                    .filter(|stored| stored.last_pass + 1 >= pass)
                     .unwrap_or(SeedLocal {
                         hue: state.seed.max(0.0),
                         baseline: state.seed.max(0.0),
                         seen_seed: state.seed,
+                        last_pass: pass,
                     });
                 if local.seen_seed != state.seed {
                     local.seen_seed = state.seed;
@@ -153,12 +157,15 @@ pub fn show_course_color_section(
                     value,
                     scheme.on_surface,
                 );
+                local.last_pass = pass;
                 ui.data_mut(|d| d.insert_temp(id, local));
             } else {
                 ui.data_mut(|d| d.remove::<SeedLocal>(seed_local_id()));
             }
 
-            ui.add_space(4.0);
+            // 安卓 Column spacedBy(4) 下 Spacer 也占一项, 上下各一份 4; egui 的 add_space 不带
+            // item_spacing, 这里 8 加段内 item_spacing 的 4, 合计 12。
+            ui.add_space(8.0);
             styled_label(
                 ui,
                 "course_color_preview",
@@ -212,7 +219,8 @@ pub fn show_course_color_section(
                 });
 
             if preview_recalc_visible(state.colorless) {
-                ui.add_space(8.0);
+                // 同上换算: 12 加段内 item_spacing 的 4, 合计 16。
+                ui.add_space(12.0);
                 if action_button(
                     ui,
                     scheme.secondary_container,

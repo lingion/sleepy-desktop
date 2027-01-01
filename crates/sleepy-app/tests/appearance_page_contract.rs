@@ -493,3 +493,23 @@ fn course_color_recalc_click_returns_recalc_action() {
         );
     }
 }
+
+#[test]
+fn course_color_seed_reading_follows_the_seed_after_leaving_the_page() {
+    let scheme = light_scheme();
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let mut page = state("system", DOCK_THEME_CLASSIC);
+    page.course_color.mode = 2;
+    page.course_color.seed = 100.0;
+    let _ = paint(&ctx, raw_input(0.0), &scheme, CLASSIC, &page);
+    for time in [1.0, 2.0] {
+        let _ = ctx.run_ui(raw_input(time), |_| {});
+    }
+    page.course_color.seed = 200.0;
+    let (_, shapes) = paint(&ctx, raw_input(3.0), &scheme, CLASSIC, &page);
+    assert!(
+        text_rect(&shapes, "200°").is_some(),
+        "离开外观页后再进入应按当前种子 200 显示读数"
+    );
+}
