@@ -25,6 +25,7 @@
 //! 本机 GUI 禁跑: 执行体全部纯内存可测 (SepTransport trait 注入);
 //! 生产传输 = reqwest blocking + cookie_bridge::MirroredCookieJar。
 
+use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -36,6 +37,8 @@ use crate::jw_login::cookies::{
 
 /// 自定义 scheme (wry 注册名)。SEP 域初始/域内导航 URL 前缀替换用。
 pub const SEP_CUSTOM_SCHEME: &str = "sleepy-sep";
+/// 自定义协议需要把正文交给 wry；超过此界限拒绝，避免无界缓冲。
+pub const SEP_BODY_CAP_BYTES: usize = 8 * 1024 * 1024;
 
 /// 传输层接缝: 一次禁用自动重定向的 GET (HttpURLConnection 对位)。
 /// 测试 fake; 生产 reqwest blocking client (connect/read 超时, redirect none)。
@@ -303,12 +306,21 @@ pub struct ReqwestSepTransport {
 
 impl ReqwestSepTransport {
     pub fn new() -> Result<Self, String> {
+        Self::with_timeouts(
+            Duration::from_millis(SEP_CONNECT_TIMEOUT_MS),
+            Duration::from_millis(SEP_READ_TIMEOUT_MS),
+        )
+    }
+
+    fn with_timeouts(connect: Duration, read: Duration) -> Result<Self, String> {
         let client = reqwest::blocking::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_millis(SEP_CONNECT_TIMEOUT_MS))
-            .timeout(Duration::from_millis(SEP_READ_TIMEOUT_MS))
+            .connect_timeout(connect)
+            // blocking Client 的 timeout 存在响应上，每次 Read 都重新计时。
+            // 不在 Request 上设总期限，也不调用一次性收集正文的 bytes()。
+            .timeout(read)
             .build()
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| "SEP transport initialization failed".to_string())?;
         Ok(Self { client })
     }
 }
@@ -319,7 +331,7 @@ impl SepTransport for ReqwestSepTransport {
         for (k, v) in &request.headers {
             req = req.header(k.as_str(), v.as_str());
         }
-        let resp = req.send().map_err(|e| e.to_string())?;
+        let resp = req.send().map_err(|_| "SEP request failed".to_string())?;
         let status = resp.status().as_u16();
         let headers: Vec<(String, String)> = resp
             .headers()
@@ -330,12 +342,98 @@ impl SepTransport for ReqwestSepTransport {
                     .map(|v| (k.as_str().to_string(), v.to_string()))
             })
             .collect();
-        let body = resp.bytes().map_err(|e| e.to_string())?.to_vec();
+        let body = read_capped(resp, SEP_BODY_CAP_BYTES, true)?;
         Ok(SepTransportResponse {
             status,
             headers,
             body,
         })
+    }
+}
+
+/// Read 的空闲预算由底层响应维护。下载达到上限即停，SEP 超限则拒绝截断页。
+pub(crate) fn read_capped(
+    reader: impl Read,
+    cap: usize,
+    reject_overflow: bool,
+) -> Result<Vec<u8>, String> {
+    let limit = (cap as u64).saturating_add(u64::from(reject_overflow));
+    let mut body = Vec::new();
+    reader
+        .take(limit)
+        .read_to_end(&mut body)
+        .map_err(|_| "Response body read failed".to_string())?;
+    if reject_overflow && body.len() > cap {
+        return Err("Response body exceeds memory limit".to_string());
+    }
+    Ok(body)
+}
+
+#[cfg(test)]
+mod read_budget_tests {
+    use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
+
+    fn request(url: String) -> SepTransportRequest {
+        SepTransportRequest {
+            url,
+            headers: Vec::new(),
+            webview_user_agent: None,
+            connect_timeout: Duration::from_secs(1),
+            read_timeout: Duration::from_millis(300),
+            follow_redirects: false,
+        }
+    }
+
+    fn fragmented_server(gap: Duration) -> (String, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = [0; 4096];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\na")
+                .unwrap();
+            for byte in b"bcd" {
+                std::thread::sleep(gap);
+                if stream.write_all(&[*byte]).is_err() {
+                    return;
+                }
+            }
+        });
+        (url, worker)
+    }
+
+    #[test]
+    fn sep_continuous_chunks_can_outlive_one_read_budget() {
+        let transport =
+            ReqwestSepTransport::with_timeouts(Duration::from_secs(1), Duration::from_millis(300))
+                .unwrap();
+        let (url, worker) = fragmented_server(Duration::from_millis(150));
+        let response = transport.get(request(url)).unwrap();
+        worker.join().unwrap();
+        assert_eq!(response.body, b"abcd");
+    }
+
+    #[test]
+    fn sep_idle_gap_exhausts_read_budget() {
+        let transport =
+            ReqwestSepTransport::with_timeouts(Duration::from_secs(1), Duration::from_millis(100))
+                .unwrap();
+        let (url, worker) = fragmented_server(Duration::from_millis(300));
+        assert!(transport.get(request(url)).is_err());
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn sep_body_limit_accepts_boundary_and_rejects_overflow() {
+        assert_eq!(read_capped(&b"abcd"[..], 4, true).unwrap(), b"abcd");
+        assert!(read_capped(&b"abcde"[..], 4, true).is_err());
     }
 }
 
