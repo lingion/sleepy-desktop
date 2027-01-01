@@ -38,10 +38,10 @@ fn probe(width: f32, mut paint: impl FnMut(&mut egui::Ui)) -> Vec<Shape> {
         ..Default::default()
     };
     for t in 0..2 {
-        let mut warm = ctx.run_ui(input(t as f64), |ui| paint(ui));
+        let mut warm = ctx.run_ui(input(t as f64), &mut paint);
         warm.textures_delta.clear();
     }
-    let mut out = ctx.run_ui(input(2.0), |ui| paint(ui));
+    let mut out = ctx.run_ui(input(2.0), paint);
     out.textures_delta.clear();
     let mut flat = Vec::new();
     for clipped in &out.shapes {
@@ -1285,7 +1285,8 @@ fn format_card_compact_not_regular_combo_is_same_line_with_gap_4() {
     };
 
     let locales = ["zh-CN", "en", "es", "ja", "zh-TW"];
-    let mut window: Option<(f32, f32, f32, ImportFormat, &str, f32, f32, f32, f32)> = None;
+    type CompactWindow<'a> = (f32, f32, f32, ImportFormat, &'a str, f32, f32, f32, f32);
+    let mut window: Option<CompactWindow<'_>> = None;
     let mut probed = Vec::new();
     for locale in locales {
         for format in ImportFormat::ALL {
@@ -1774,10 +1775,10 @@ fn modal_probe(width: f32, height: f32, mut paint: impl FnMut(&mut egui::Ui)) ->
         ..Default::default()
     };
     for t in 0..3 {
-        let mut warm = ctx.run_ui(input(t as f64), |ui| paint(ui));
+        let mut warm = ctx.run_ui(input(t as f64), &mut paint);
         warm.textures_delta.clear();
     }
-    let mut out = ctx.run_ui(input(3.0), |ui| paint(ui));
+    let mut out = ctx.run_ui(input(3.0), paint);
     out.textures_delta.clear();
     let mut flat = Vec::new();
     for clipped in &out.shapes {
@@ -2337,13 +2338,12 @@ fn preview_diagnostics_row_click_trailing_blank_expands() {
     let diag_clip = out
         .shapes
         .iter()
-        .filter_map(|cl| match &cl.shape {
+        .find_map(|cl| match &cl.shape {
             Shape::Text(t) if t.galley.job.text == "导入成功但解析有问题？" => {
                 Some(cl.clip_rect)
             }
             _ => None,
         })
-        .next()
         .unwrap_or_else(|| panic!("诊断折叠行文字应上屏"));
     let scroll_pointer = diag_clip.center();
     let mut move_input = input();
@@ -2377,13 +2377,12 @@ fn preview_diagnostics_row_click_trailing_blank_expands() {
     let (toggle_pos, toggle_h, toggle_clip) = settled
         .shapes
         .iter()
-        .filter_map(|cl| match &cl.shape {
+        .find_map(|cl| match &cl.shape {
             Shape::Text(t) if t.galley.job.text == "导入成功但解析有问题？" => {
                 Some((t.pos, t.galley.size().y, cl.clip_rect))
             }
             _ => None,
         })
-        .next()
         .unwrap_or_else(|| panic!("滚到底后诊断折叠行文字应上屏"));
     let click_pos = egui::pos2(toggle_clip.max.x - 4.0, toggle_pos.y + toggle_h / 2.0);
     assert!(

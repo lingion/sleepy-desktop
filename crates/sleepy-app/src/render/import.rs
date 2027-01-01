@@ -413,7 +413,7 @@ fn paint_metric_cards_row(ui: &mut egui::Ui, scheme: &WakeUpColorScheme, preview
 
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        for (card, layout) in cards.iter().zip(layouts.into_iter()) {
+        for (card, layout) in cards.iter().zip(layouts) {
             // 占位按整行最高的一张分配(card_width × row_height), 保证横排
             // 不错位; 底色矩形只画这张卡自己的高度(card_width × card_height)
             // 并与占位顶边对齐, 矮的卡不跟着拉伸底色。
