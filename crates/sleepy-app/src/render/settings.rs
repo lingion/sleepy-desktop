@@ -1013,7 +1013,8 @@ fn settings_dropdown(
     use crate::render::choice_menu::{self, ChoiceViewport};
     let screen = ui.ctx().viewport_rect();
     let viewport = ChoiceViewport::new(screen.width(), screen.height());
-    let was_open = session.is_open();
+    let was_open = session.is_open() || session.is_closing();
+    let glass = style.is_glasmio();
     // 字段本身恒常画在原行序位置(两态都用), 展开态下方各行跟着
     // 照常绘制, 不再停帧吞没下方内容。
     let (field_rect, field_response) = if style.is_glasmio() {
@@ -1022,12 +1023,44 @@ fn settings_dropdown(
         choice_menu::paint_material_field(ui, scheme, title_text, label, true, was_open)
     };
     let mut picked = None;
+    let overlay_id = ui.scope_id().with(overlay);
+    let motion_id = overlay_id.with("motion");
     if was_open {
-        let overlay_id = ui.scope_id().with(overlay);
-        let item_ids: Vec<egui::Id> = options
-            .iter()
-            .map(|option| overlay_id.with(("item", option.id.as_str())))
-            .collect();
+        let mut motion = ui
+            .ctx()
+            .data(|d| d.get_temp::<choice_menu::ChoiceMotion>(motion_id))
+            .unwrap_or_default();
+        if session.is_closing() {
+            motion.close();
+        }
+        if glass {
+            motion.tick(ui.input(|i| i.stable_dt) as f64);
+        }
+        if glass && motion.can_remove() {
+            session.finish();
+            ui.ctx()
+                .data_mut(|d| d.remove::<choice_menu::ChoiceMotion>(motion_id));
+            return None;
+        }
+        if glass && motion.is_running() {
+            ui.ctx().request_repaint();
+        }
+        let menu_rect = if glass {
+            let height = choice_menu::glass_menu_estimated_height(options.len())
+                .min(choice_menu::glass_menu_max_height(viewport));
+            choice_menu::glass_menu_rect(field_rect, height, viewport)
+        } else {
+            choice_menu::place_material_menu(
+                field_rect,
+                egui::vec2(
+                    choice_menu::material_menu_width(field_rect.width()),
+                    choice_menu::material_menu_estimated_height(options.len()),
+                ),
+                viewport,
+            )
+            .rect
+        };
+        let accepts_input = session.is_open() && (!glass || motion.alpha() >= 254.0 / 255.0);
         egui::Area::new(overlay_id)
             .order(egui::Order::Foreground)
             .fixed_pos(egui::Pos2::ZERO)
@@ -1042,48 +1075,63 @@ fn settings_dropdown(
                     overlay_id.with("outside_catcher"),
                     egui::Sense::click(),
                 );
-                let item_rects: Vec<egui::Rect> = if style.is_glasmio() {
-                    let menu_height = choice_menu::glass_menu_estimated_height(options.len())
-                        .min(choice_menu::glass_menu_max_height(viewport));
-                    let menu_rect = choice_menu::glass_menu_rect(field_rect, menu_height, viewport);
-                    choice_menu::paint_glass_menu_with_alpha(
-                        area_ui, scheme, menu_rect, options, current, None, 1.0,
-                    )
+                let (scale, alpha) = if glass {
+                    choice_menu::glass_popup_layer(motion.progress.value)
                 } else {
-                    let width = choice_menu::material_menu_width(field_rect.width());
-                    let height = choice_menu::material_menu_estimated_height(options.len());
-                    let placement = choice_menu::place_material_menu(
-                        field_rect,
-                        egui::vec2(width, height),
-                        viewport,
-                    );
-                    choice_menu::paint_material_menu(
-                        area_ui,
-                        scheme,
-                        placement.rect,
-                        options,
-                        current,
-                        true,
-                    )
+                    (1.0, 1.0)
                 };
-                for ((rect, option), item_id) in
-                    item_rects.iter().zip(options.iter()).zip(item_ids.iter())
-                {
-                    let resp = area_ui.interact(*rect, *item_id, egui::Sense::click());
-                    if resp.clicked() {
-                        if let Some(chosen) = session.pick(&option.id, true, options) {
-                            session.finish();
-                            picked = Some(chosen);
-                        }
+                let origin = menu_rect.center_top();
+                let transform =
+                    egui::emath::TSTransform::new(origin.to_vec2() * (1.0 - scale), scale);
+                let output = area_ui
+                    .with_visual_transform(transform, |ui| {
+                        ui.multiply_opacity(alpha);
+                        choice_menu::show_scrollable_menu(
+                            ui,
+                            scheme,
+                            overlay_id,
+                            menu_rect,
+                            options,
+                            session.highlight_id(current),
+                            glass,
+                            accepts_input,
+                        )
+                    })
+                    .inner;
+                if let Some(id) = output.picked {
+                    picked = session.pick(&id, accepts_input, options);
+                    if !glass {
+                        session.finish();
                     }
                 }
-                if picked.is_none() && catcher.clicked() {
+                let outside = area_ui
+                    .input(|i| i.pointer.interact_pos())
+                    .is_none_or(|p| !menu_rect.contains(p));
+                let escape =
+                    area_ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+                if picked.is_none()
+                    && session.is_open()
+                    && ((catcher.clicked() && outside) || escape)
+                {
                     session.close(None);
-                    session.finish();
+                    if !glass {
+                        session.finish();
+                    }
                 }
             });
-    } else if field_response.clicked() {
-        session.open(true, options.len());
+        if glass {
+            if session.is_closing() {
+                motion.close();
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(motion_id, motion));
+            if session.is_closing() {
+                ui.ctx().request_repaint();
+            }
+        }
+    } else if field_response.clicked() && session.open(true, options.len()) {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(motion_id, choice_menu::ChoiceMotion::new()));
+        ui.ctx().request_repaint();
     }
     picked
 }

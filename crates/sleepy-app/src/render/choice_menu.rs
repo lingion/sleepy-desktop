@@ -2049,6 +2049,152 @@ pub fn paint_glass_menu_with_alpha(
     rows
 }
 
+pub struct ScrollableMenuOutput {
+    pub picked: Option<String>,
+    pub rows: Vec<Rect>,
+    pub scroll_offset: f32,
+}
+
+/// Shared live menu body. ScrollArea owns clipping and hit testing together.
+pub fn show_scrollable_menu(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    id: egui::Id,
+    rect: Rect,
+    options: &[ChoiceOption],
+    selected_id: &str,
+    glass: bool,
+    enabled: bool,
+) -> ScrollableMenuOutput {
+    if glass {
+        paint_glass_menu(ui, scheme, rect, &[], selected_id, None);
+    } else {
+        paint_material_menu(ui, scheme, rect, &[], selected_id, enabled);
+    }
+    let padding = if glass {
+        GLASS_MENU_PADDING_DP
+    } else {
+        MENU_VERTICAL_PADDING_DP + GROUP_PADDING_V_DP
+    };
+    let inner = rect.shrink2(egui::vec2(
+        if glass {
+            GLASS_MENU_PADDING_DP
+        } else {
+            ITEM_OUTER_PADDING_H_DP
+        },
+        padding,
+    ));
+    let mut picked = None;
+    let mut rows = Vec::new();
+    let output = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(inner));
+            ui.set_width(inner.width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            egui::ScrollArea::vertical()
+                .id_salt(id)
+                .auto_shrink([false, false])
+                .max_height(inner.height())
+                .show(ui, |ui| {
+                    for (index, option) in options.iter().enumerate() {
+                        let height = if glass {
+                            GLASS_ROW_MIN_HEIGHT_DP
+                        } else {
+                            ITEM_MIN_HEIGHT_DP
+                        };
+                        let (row, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), height),
+                            egui::Sense::hover(),
+                        );
+                        let response = ui.interact(
+                            row,
+                            id.with(("item", option.id.as_str())),
+                            if enabled {
+                                egui::Sense::click()
+                            } else {
+                                egui::Sense::hover()
+                            },
+                        );
+                        rows.push(row);
+                        response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::RadioButton,
+                                enabled,
+                                option.id == selected_id,
+                                &option.label,
+                            )
+                        });
+                        if glass {
+                            paint_live_glass_row(
+                                ui,
+                                scheme,
+                                row,
+                                option,
+                                option.id == selected_id,
+                                response.hovered(),
+                            );
+                        } else {
+                            paint_material_item(
+                                ui,
+                                scheme,
+                                row,
+                                &option.label,
+                                option.id == selected_id,
+                                enabled,
+                                material_item_corners(
+                                    option.id == selected_id,
+                                    index,
+                                    options.len(),
+                                ),
+                            );
+                        }
+                        if enabled && response.clicked() {
+                            picked = Some(option.id.clone());
+                        }
+                    }
+                })
+        })
+        .inner;
+    ScrollableMenuOutput {
+        picked,
+        rows,
+        scroll_offset: output.state.offset.y,
+    }
+}
+
+fn paint_live_glass_row(
+    ui: &egui::Ui,
+    scheme: &WakeUpColorScheme,
+    row: Rect,
+    option: &ChoiceOption,
+    selected: bool,
+    active: bool,
+) {
+    let painter = ui.painter();
+    if active {
+        painter.rect_filled(row, row.height() / 2.0, glass_hover_color(scheme));
+    }
+    let (check_slot, text_rect) = glass_row_slots(row);
+    if selected {
+        let check = Rect::from_center_size(
+            check_slot.center(),
+            egui::vec2(GLASS_CHECK_SIZE_DP, GLASS_CHECK_SIZE_DP),
+        );
+        paint_rotated_icon(
+            painter,
+            &icons::CHECK_OUTLINED,
+            check,
+            glass_check_color(scheme),
+            false,
+        );
+    }
+    let mut format = text_format(TypeToken::BodyLarge);
+    format.font_id.size = GLASS_ROW_FONT_SIZE;
+    format.line_height = Some(GLASS_ROW_LINE_HEIGHT);
+    format.color = glass_row_text_color(scheme);
+    paint_single_line(painter, text_rect, &option.label, format, 0.0);
+}
+
 // ---------------------------------------------------------------------------
 // 单元测试
 // ---------------------------------------------------------------------------
