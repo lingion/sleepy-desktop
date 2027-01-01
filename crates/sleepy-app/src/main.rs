@@ -6664,7 +6664,7 @@ impl ShellApp {
             return true;
         }
         if self.pending_selection_preview.is_some() {
-            self.pending_selection_preview = None;
+            self.dismiss_import_result();
             return true;
         }
         if self.import_preview.is_none() {
@@ -6675,7 +6675,7 @@ impl ShellApp {
             .as_ref()
             .is_some_and(|s| !s.dismiss_allowed());
         if !loading && self.preview_dialog_state.dismiss().is_some() {
-            self.import_preview = None;
+            self.dismiss_import_result();
         }
         true
     }
@@ -6799,6 +6799,7 @@ impl ShellApp {
     fn handle_jw_update_cancel(&mut self) {
         self.pending_jw_update_confirm = None;
         self.clear_jw_update_session();
+        self.close_import_entry_page();
     }
 
     /// ExistingTables 入口行点击(ImportSheet.kt:400-406 onClick): 打开弹窗。
@@ -6971,6 +6972,24 @@ impl ShellApp {
         self.import_target_table_id = 0;
         self.import_from_jw_activity = false;
         self.import_parsed = None;
+    }
+
+    /// 教务来源取消导入时结束会话(JwImportActivity.kt requestExit)。
+    fn close_import_entry_page(&mut self) {
+        if self.subpages.last() == Some(&Subpage::ImportEntry) {
+            self.close_subpage();
+        }
+    }
+
+    /// 关闭导入结果弹窗: 教务来源连同导入页一起关, 文件入口留在导入页。
+    fn dismiss_import_result(&mut self) {
+        self.import_preview = None;
+        self.pending_selection_preview = None;
+        // 取消导入清快照, 避免影响下一次导入。
+        self.jw_dated_rebase_state = None;
+        if self.import_from_jw_activity {
+            self.close_import_entry_page();
+        }
     }
 
     /// 纯作息命名框(:599-676): 画法在公共函数 show_pure_period_dialog, 这里分派确认与取消。
@@ -7254,14 +7273,7 @@ impl ShellApp {
                 sleepy_core::time_table::build_time_json_from_rows(&self.confirm_rows);
             self.handle_new_table_confirm();
         } else if dismiss {
-            self.import_preview = None;
-            // jw-shsmu-rebase 批: 取消导入清快照, 避免影响下一次导入。
-            self.jw_dated_rebase_state = None;
-            // JwImportActivity.kt:1081 requestExit：新教务会话直接结束。
-            // 普通文件入口只关闭确认框，继续留在 AddTableScreen。
-            if self.import_from_jw_activity {
-                self.close_subpage();
-            }
+            self.dismiss_import_result();
         }
     }
 
@@ -7342,7 +7354,7 @@ impl ShellApp {
             }
             Some(PreviewPaintAction::Cancel) => {
                 if self.preview_dialog_state.dismiss().is_some() {
-                    self.import_preview = None;
+                    self.dismiss_import_result();
                 }
             }
             Some(PreviewPaintAction::ToggleBackup(v)) => {
@@ -7575,7 +7587,7 @@ impl ShellApp {
             &mut self.selection_selected,
         ) {
             Some(ImportSelectionAction::Confirm) => self.handle_selection_confirm(),
-            Some(ImportSelectionAction::Dismiss) => self.pending_selection_preview = None,
+            Some(ImportSelectionAction::Dismiss) => self.dismiss_import_result(),
             None => {}
         }
     }
@@ -11536,6 +11548,10 @@ mod host_tables_wiring {
             "解析成功应落待确认态"
         );
         app.handle_jw_update_cancel();
+        assert!(
+            app.subpages.last() != Some(&Subpage::ImportEntry),
+            "取消应关掉导入页"
+        );
         assert!(app.pending_jw_update_confirm.is_none(), "取消应清弹窗态");
         assert_eq!(app.import_target_table_id, 0, "取消应清更新目标");
         assert!(!app.import_from_jw_activity, "取消应清教务直连来源标记");
@@ -16912,6 +16928,27 @@ mod host_import_preview_wiring {
             "不弹子页"
         );
         assert!(!app.dismiss_import_dialog_on_back());
+    }
+
+    #[test]
+    fn jw_import_dismiss_closes_import_page() {
+        for pending_selection in [false, true] {
+            let mut app = import_app();
+            app.push_import_entry(false);
+            app.import_from_jw_activity = true;
+            app.import_text = NEW_TABLE_JSON.to_owned();
+            app.run_import_parse(&NoNet);
+            assert!(app.import_preview.is_some(), "教务解析须已装配预览");
+            if pending_selection {
+                app.pending_selection_preview = app.import_preview.take();
+                assert!(app.dismiss_import_dialog_on_back(), "选课界面 Esc 应处理");
+                assert!(app.pending_selection_preview.is_none(), "选课界面应被关闭");
+            } else {
+                assert!(app.dismiss_import_dialog_on_back(), "预览弹窗 Esc 应处理");
+                assert!(app.import_preview.is_none(), "预览弹窗应被关闭");
+            }
+            assert!(app.subpages.is_empty(), "教务来源关弹窗应连同导入页一起关");
+        }
     }
 }
 
