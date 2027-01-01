@@ -9,6 +9,20 @@ use std::collections::BTreeSet;
 use targets::{golden_targets, GoldenFamily, ThemeVariant, WidgetForm};
 
 #[test]
+fn p10_scenes_cover_live_controls_and_page_insets_in_four_themes() {
+    let scenes: Vec<_> = golden_targets()
+        .into_iter()
+        .filter(|target| target.id.starts_with("component/p10_"))
+        .collect();
+    assert_eq!(scenes.len(), 56);
+    for target in scenes {
+        let mut frame = targets::compose_target_frame(&target);
+        assert!(frame.primitives.iter().any(|primitive| matches!(&primitive.primitive, egui::epaint::Primitive::Mesh(mesh) if !mesh.indices.is_empty())), "{} must paint production content", target.id);
+        frame.textures_delta.clear();
+    }
+}
+
+#[test]
 fn lifted_float_card_targets_include_a_real_blur_callback() {
     let targets: Vec<_> = golden_targets()
         .into_iter()

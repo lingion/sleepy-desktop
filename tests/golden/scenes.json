@@ -496,6 +496,18 @@
       "note": "作息表页六个场景: 列表整页(两张作息表, 其中一张正在使用/已绑定课表)、编辑整页(12 节, 含上午/下午/晚上)、保存预览弹窗、删除确认弹窗、复制命名弹窗、分享面板。全部复用已有的独立绘制入口(render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,draw_period_preview_dialog,draw_period_delete_dialog,draw_period_copy_dialog,draw_period_share_sheet}), 画布复用单栏壳尺寸。固定种子夹具在 targets.rs 的 paint_period_page_frame 构造, 不取当前时间。"
     },
     {
+      "id": "p10_settings_controls",
+      "batch": "P10",
+      "enabled": true,
+      "kind": "component",
+      "width": 412,
+      "height": 800,
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": ["p10_display_modes", "p10_slider_dragged", "p10_segmented_held", "p10_menu_held", "p10_menu_scrolled", "p10_menu_opening", "p10_menu_closing", "p10_action_held", "p10_actions_disabled", "p10_period_held", "p10_days_expanded", "p10_about_page", "p10_appearance_page", "p10_reminder_page"],
+      "fixture": "golden",
+      "note": "P10 production renderers. Pointer press, movement and wheel events create live states. No baseline images are modified."
+    },
+    {
       "id": "settings_editors",
       "batch": "P1",
       "enabled": false,
