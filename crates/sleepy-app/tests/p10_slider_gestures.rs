@@ -54,3 +54,49 @@ fn near_thumb_press_preserves_value_and_drag_uses_relative_delta() {
     assert!((state.value - 1.05).abs() < 0.0001);
     assert_eq!(state.baseline, 1.0);
 }
+
+#[test]
+fn far_press_then_pure_vertical_drag_out_keeps_original_value() {
+    let ctx = egui::Context::default();
+    let mut state = state();
+    let rect = frame(&ctx, &mut state, vec![]).0;
+    let down = egui::pos2(rect.right() - 12.0, rect.center().y);
+    frame(
+        &ctx,
+        &mut state,
+        vec![Event::PointerMoved(down), button(down, true)],
+    );
+    assert_eq!(state.value, 1.0, "far press is only a pending tap");
+    let outside = down + egui::vec2(0.0, 100.0);
+    frame(&ctx, &mut state, vec![Event::PointerMoved(outside)]);
+    assert_eq!(state.value, 1.0);
+    assert!(frame(&ctx, &mut state, vec![button(outside, false)]).1);
+    assert_eq!(state.value, 1.0, "vertical detour must not become a click");
+    assert!(!state.ghost_visible());
+}
+
+#[test]
+fn far_tap_commits_on_release_and_a_new_gesture_does_not_reuse_the_previous_origin() {
+    let ctx = egui::Context::default();
+    let mut state = state();
+    let rect = frame(&ctx, &mut state, vec![]).0;
+    let down = egui::pos2(rect.right() - 12.0, rect.center().y);
+    frame(
+        &ctx,
+        &mut state,
+        vec![Event::PointerMoved(down), button(down, true)],
+    );
+    assert_eq!(state.value, 1.0);
+    assert!(frame(&ctx, &mut state, vec![button(down, false)]).1);
+    assert!(state.value > 1.2);
+    let committed = state.value;
+    frame(
+        &ctx,
+        &mut state,
+        vec![Event::PointerMoved(down), button(down, true)],
+    );
+    let outside = down + egui::vec2(0.0, 80.0);
+    frame(&ctx, &mut state, vec![Event::PointerMoved(outside)]);
+    frame(&ctx, &mut state, vec![button(outside, false)]);
+    assert_eq!(state.value, committed);
+}
