@@ -36,8 +36,7 @@ use sleepy_app::render::icons::{
 use sleepy_app::render::period_edit::{paint_item_row, EntryText, PeriodTableExportEntry};
 use sleepy_app::render::strings::{format_string, resolve_string};
 use sleepy_app::screens::today::share::{
-    share_file_name, share_payload, share_stamp, ShareError, ShareFormat, ShareLinkEncoder,
-    SharePayload,
+    share_file_name, share_payload, share_stamp, ShareError, ShareFormat, SharePayload,
 };
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_app::theme::type_scale::TypeToken;
@@ -267,16 +266,6 @@ fn store_state(ctx: &egui::Context, state: ExportPageState) {
     ctx.data_mut(|d| d.insert_temp(state_id(), state));
 }
 
-/// core::share::encode_link 注入接缝实现(main.rs::run_share 同款单点,
-/// 本页独立持有一份避免跨文件依赖 main.rs 私有项)。
-struct CoreLinkEncoder;
-impl ShareLinkEncoder for CoreLinkEncoder {
-    fn encode_link(&self, raw_body: &str) -> Result<String, String> {
-        sleepy_core::share::encode_link(raw_body, sleepy_core::share::SHARE_LINK_BASE_URL)
-            .map_err(|e| e.to_string())
-    }
-}
-
 pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorScheme) {
     let mut state = load_state(ui.ctx());
 
@@ -469,21 +458,32 @@ fn paint_schedule_groups(
         }
         match entry {
             ScheduleExportEntry::WebLink => {
-                match share_payload(
-                    ShareFormat::WebLink,
-                    table,
+                // ExportScreen.kt:295-314：整页带目标绑定作息，快捷面板不传。
+                let target = table.hydrated_with(bound_period, now_local.date());
+                let period =
+                    bound_period.map(
+                        |p| sleepy_core::format::native_exporter::PeriodTableExport {
+                            id: p.id,
+                            name: p.name.clone(),
+                            nodes_per_day: p.nodes_per_day,
+                            time_json: p.time_json.clone(),
+                        },
+                    );
+                match sleepy_core::share::encode_schedule_link(
+                    &target.name,
+                    &target.start_date,
+                    target.max_week,
+                    target.nodes_per_day,
+                    &target.time_json,
                     courses,
-                    &[],
-                    now_local,
-                    now_utc,
-                    Some(&CoreLinkEncoder),
+                    period.as_ref(),
+                    sleepy_core::share::SHARE_LINK_BASE_URL,
                 ) {
-                    Ok(SharePayload::Text { content, .. }) => {
+                    Ok(content) => {
                         state.pending = Some(PendingExport::Text { content });
                         state.status = None;
                     }
-                    Ok(SharePayload::File { .. }) => {}
-                    Err(err) => state.status = Some(format_share_error(&err)),
+                    Err(err) => state.status = Some(err.to_string()),
                 }
             }
             ScheduleExportEntry::NativeFile => {

@@ -48,6 +48,9 @@ fn frame(ctx: &egui::Context, app: &mut ShellApp, events: Vec<Event>) -> egui::F
                 &scheme,
                 sleepy_app::screens::mine::settings::layout::SettingsStyle::resolve(false, false),
             );
+        } else if app.host.session().selected() == Tab::Schedule {
+            let neutral = crate::course_neutral_argb(&scheme);
+            app.paint_schedule(ui, &scheme, false, neutral);
         } else {
             app.paint_manage(ui, &scheme, UiStyle::Classic);
         }
@@ -75,6 +78,10 @@ fn click(ctx: &egui::Context, app: &mut ShellApp, text: &str) {
     frame(ctx, app, Vec::new());
     let output = frame(ctx, app, Vec::new());
     let pos = text_position(&output, text);
+    click_position(ctx, app, pos);
+}
+
+fn click_position(ctx: &egui::Context, app: &mut ShellApp, pos: Pos2) {
     frame(
         ctx,
         app,
@@ -142,6 +149,109 @@ fn select_target(ctx: &egui::Context, app: &mut ShellApp, id: i64) {
     click(ctx, app, "⌄");
     click(ctx, app, &name);
     assert_eq!(load_state(ctx).export_table_id, Some(id));
+}
+
+fn bind_period(app: &mut ShellApp, table_id: i64, name: &str, start: &str) -> PeriodTable {
+    let id = app.repo.insert_period_table_stamped(PeriodTable {
+        id: 0,
+        name: name.to_owned(),
+        nodes_per_day: 1,
+        time_json: serde_json::json!([{
+            "node": 1, "start": start, "end": "11:05"
+        }])
+        .to_string(),
+        smart_config_json: String::new(),
+        combo_schedule_json: String::new(),
+        created_at: 0,
+        updated_at: 0,
+    });
+    let mut table = app.repo.get_table(table_id).unwrap();
+    table.period_table_id = Some(id);
+    app.repo.update_table_row_for_test(&table);
+    app.repo.get_period(id).unwrap()
+}
+
+fn decode_link(link: &str) -> String {
+    let token = sleepy_core::share::extract_token(link).expect("真实链接应带分享 token");
+    sleepy_core::share::decode_token(token).expect("生成的链接应可解码")
+}
+
+fn open_topbar_share(ctx: &egui::Context, app: &mut ShellApp) {
+    app.host.session_mut().select(Tab::Schedule);
+    frame(ctx, app, Vec::new());
+    let output = frame(ctx, app, Vec::new());
+    let scheme = sleepy_app::theme::palette::light_scheme();
+    let pos = crate::host_topbar_icon_wiring::find_icon_center(
+        &output,
+        &sleepy_app::render::icons::IOS_SHARE_OUTLINED,
+        20.0,
+        scheme.on_surface_variant,
+    )
+    .expect("顶栏应绘制分享图标");
+    click_position(ctx, app, pos);
+    assert!(app.show_share_sheet);
+}
+
+#[test]
+fn full_export_link_decodes_with_targets_bound_period_and_effective_times() {
+    let mut app = app();
+    let current = add_table(&mut app, "主页课表");
+    let target = add_table(&mut app, "导出目标");
+    bind_period(&mut app, current, "主页作息", "09:10");
+    let period = bind_period(&mut app, target, "目标作息", "10:20");
+    add_monday_course(&mut app, target, "目标课程");
+    app.repo.prefs_mut().set_current_table_id(current);
+    app.reload_data();
+    let ctx = context();
+    enter_export(&ctx, &mut app);
+    select_target(&ctx, &mut app, target);
+    click(&ctx, &mut app, &ScheduleExportEntry::WebLink.text().title);
+    let Some(PendingExport::Text { content }) = load_state(&ctx).pending else {
+        panic!("整页网页链接应产生文本");
+    };
+    let body = decode_link(&content);
+    let period_header = format!("P目标作息|{}|1", period.id);
+    assert!(body.lines().any(|line| line == period_header), "{body}");
+    assert!(body.contains("Pn1|10:20|11:05"), "绑定作息 P 区块: {body}");
+    assert!(body.contains("\nN1|10:20|11:05"), "有效兼容作息: {body}");
+    assert!(!body.contains("主页作息"));
+    assert!(!body.contains("09:10"));
+    assert!(body.contains("目标课程"));
+    assert_eq!(app.pipeline.selected_table_id(), Some(current));
+}
+
+#[test]
+fn topbar_link_keeps_android_quick_share_without_period_block() {
+    let mut app = app();
+    let id = add_table(&mut app, "顶栏课表");
+    bind_period(&mut app, id, "绑定作息", "10:20");
+    add_monday_course(&mut app, id, "顶栏课程");
+    app.repo.prefs_mut().set_current_table_id(id);
+    app.reload_data();
+    let ctx = context();
+    open_topbar_share(&ctx, &mut app);
+    click(&ctx, &mut app, "分享网页预览链接");
+    let Some(SharePayload::Text { content, .. }) = app.last_share_payload.as_ref() else {
+        panic!("快捷网页链接应为文本");
+    };
+    let body = decode_link(content);
+    assert!(
+        !body.lines().any(|line| line.starts_with('P')),
+        "快捷入口不传作息表: {body}"
+    );
+    let table = app.repo.get_table(id).unwrap();
+    assert_eq!(
+        body,
+        sleepy_core::format::native_exporter::export_raw_body(
+            &table.name,
+            &table.start_date,
+            table.max_week,
+            table.nodes_per_day,
+            &table.time_json,
+            &app.repo.get_courses(id),
+            None,
+        )
+    );
 }
 
 #[test]

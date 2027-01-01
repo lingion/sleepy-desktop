@@ -149,7 +149,8 @@ pub fn share_payload(
     match format {
         ShareFormat::WebLink => {
             let encoder = link_encoder.ok_or(ShareError::EncoderMissing)?;
-            // :75-82 encodeScheduleLink 内部 = exportRawBody(无来源元数据, periodTable 未传)
+            // ShareScheduleSheet.kt:75-82 快捷入口不传 periodTable；
+            // ExportScreen 的整页入口另带绑定作息，不复用此分支。
             let raw = export_raw_body(
                 &table.name,
                 &table.start_date,
