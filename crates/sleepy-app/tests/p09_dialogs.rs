@@ -349,3 +349,23 @@ fn m200_candidate_picker_uses_shared_glass_shell() {
         &sleepy_app::render::strings::resolve_string("irregular_node_pick"),
     );
 }
+
+#[test]
+fn m201_new_slot_uses_shared_shell_and_preserves_entered_times() {
+    let mut editor =
+        sleepy_app::screens::edit::course_editor::CourseEditor::new(None, None, None, 12);
+    let candidate = editor
+        .edge_candidates(Some(sleepy_core::time_table::DEFAULT_TIME_JSON))
+        .into_iter()
+        .find(|candidate| !candidate.exists)
+        .unwrap();
+    let node = candidate.node;
+    editor.new_slot_target = Some((editor.blocks[0].id, candidate));
+    editor.new_slot_target.as_mut().unwrap().1.start = "07:00".into();
+    editor.new_slot_target.as_mut().unwrap().1.end = "07:45".into();
+    let title = sleepy_app::render::strings::resolve_string("irregular_node_new_title")
+        .replace("%1$d", &node.to_string());
+    assert_glass_editor_panel(&context(), &mut editor, &title);
+    assert_eq!(editor.new_slot_target.as_ref().unwrap().1.start, "07:00");
+    assert_eq!(editor.new_slot_target.as_ref().unwrap().1.end, "07:45");
+}

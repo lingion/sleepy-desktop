@@ -1383,59 +1383,71 @@ pub fn show_course_editor(
     // 写回, 用户输入到下一帧就丢失, 这里一并修掉。
     if let Some((_, candidate)) = editor.new_slot_target.as_mut() {
         let node = candidate.node;
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_new_slot").with(node),
-            &fill("irregular_node_new_title", &[&node.to_string()]),
-            |ui, content_width| {
-                time_field_with_dialog(
-                    ui,
-                    scheme,
-                    egui::Id::unique("course_edit_new_slot_start").with(node),
-                    &mut candidate.start,
-                    &resolve_string("edge_insert_start_label"),
-                    content_width,
-                    false,
-                );
-                ui.add_space(12.0);
-                time_field_with_dialog(
-                    ui,
-                    scheme,
-                    egui::Id::unique("course_edit_new_slot_end").with(node),
-                    &mut candidate.end,
-                    &resolve_string("edge_insert_end_label"),
-                    content_width,
-                    false,
-                );
-                let valid = parse_ok(&candidate.start) && parse_ok(&candidate.end);
-                course_edit_modal_buttons(ui, content_width, |ui| {
-                    if ui
-                        .add_enabled(
-                            valid,
-                            primary_dialog_button(scheme, &resolve_string("edge_insert_ok")),
-                        )
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::ConfirmNewSlot(
-                            candidate.start.clone(),
-                            candidate.end.clone(),
-                        ));
-                    }
-                    if ui
-                        .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
-                        .clicked()
-                    {
-                        answer = Some(CourseEditAction::CancelNewSlot);
-                    }
-                });
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelNewSlot);
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            actions.extend(show_glass_slot_dialog(
+                ui,
+                scheme,
+                theme,
+                node,
+                &mut candidate.start,
+                &mut candidate.end,
+                true,
+            ));
+        } else {
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_new_slot").with(node),
+                &fill("irregular_node_new_title", &[&node.to_string()]),
+                |ui, content_width| {
+                    time_field_with_dialog(
+                        ui,
+                        scheme,
+                        egui::Id::unique("course_edit_new_slot_start").with(node),
+                        &mut candidate.start,
+                        &resolve_string("edge_insert_start_label"),
+                        content_width,
+                        false,
+                    );
+                    ui.add_space(12.0);
+                    time_field_with_dialog(
+                        ui,
+                        scheme,
+                        egui::Id::unique("course_edit_new_slot_end").with(node),
+                        &mut candidate.end,
+                        &resolve_string("edge_insert_end_label"),
+                        content_width,
+                        false,
+                    );
+                    let valid = parse_ok(&candidate.start) && parse_ok(&candidate.end);
+                    course_edit_modal_buttons(ui, content_width, |ui| {
+                        if ui
+                            .add_enabled(
+                                valid,
+                                primary_dialog_button(scheme, &resolve_string("edge_insert_ok")),
+                            )
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::ConfirmNewSlot(
+                                candidate.start.clone(),
+                                candidate.end.clone(),
+                            ));
+                        }
+                        if ui
+                            .add(secondary_dialog_button(scheme, &resolve_string("cancel")))
+                            .clicked()
+                        {
+                            answer = Some(CourseEditAction::CancelNewSlot);
+                        }
+                    });
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelNewSlot);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     // 槽位默认时间编辑对话框(SlotEditDialog :2087-2134)。
     if let Some((node, start, end)) = editor.slot_edit_target.as_mut() {
@@ -1508,6 +1520,91 @@ fn editor_glass_theme(ui: &Ui, glass: bool) -> Option<crate::render::dialog_shel
             },
         )
     })
+}
+
+fn show_glass_slot_dialog(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    node: i32,
+    start: &mut String,
+    end: &mut String,
+    new_slot: bool,
+) -> Option<CourseEditAction> {
+    let id = egui::Id::unique(if new_slot {
+        "course_edit_new_slot"
+    } else {
+        "course_edit_slot_edit"
+    })
+    .with(node);
+    let title = fill(
+        if new_slot {
+            "irregular_node_new_title"
+        } else {
+            "irregular_slot_edit_title"
+        },
+        &[&node.to_string()],
+    );
+    let cancel = if new_slot {
+        CourseEditAction::CancelNewSlot
+    } else {
+        CourseEditAction::CancelSlotEdit
+    };
+    glass_editor_dialog(
+        ui,
+        scheme,
+        theme,
+        id,
+        &title,
+        |ui, width| {
+            time_field_with_dialog(
+                ui,
+                scheme,
+                id.with("start"),
+                start,
+                &resolve_string("edge_insert_start_label"),
+                width,
+                false,
+            );
+            ui.add_space(12.0);
+            time_field_with_dialog(
+                ui,
+                scheme,
+                id.with("end"),
+                end,
+                &resolve_string("edge_insert_end_label"),
+                width,
+                false,
+            );
+            (parse_ok(start) && parse_ok(end), start.clone(), end.clone())
+        },
+        |ui, width, (valid, start, end)| {
+            let dismiss = resolve_string("cancel");
+            let confirm = resolve_string("edge_insert_ok");
+            crate::render::dialog_actions::show_glass_dialog_actions(
+                ui,
+                scheme,
+                &DialogActionSpec {
+                    dismiss: Some(&dismiss),
+                    third: None,
+                    confirm: &confirm,
+                    destructive: false,
+                    third_destructive: false,
+                },
+                width,
+                valid,
+            )
+            .map(|choice| match choice {
+                DialogActionChoice::Confirm if new_slot => {
+                    CourseEditAction::ConfirmNewSlot(start, end)
+                }
+                DialogActionChoice::Confirm => CourseEditAction::ConfirmSlotEdit(node, start, end),
+                _ if new_slot => CourseEditAction::CancelNewSlot,
+                _ => CourseEditAction::CancelSlotEdit,
+            })
+        },
+        cancel,
+    )
 }
 
 fn glass_editor_dialog<B>(
