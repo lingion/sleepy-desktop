@@ -1417,6 +1417,8 @@ const FORMAT_CARD_TITLE_GAP: f32 = 8.0;
 const FORMAT_ROW_PAD_V: f32 = 3.0;
 const FORMAT_ROW_BUTTON: f32 = 48.0;
 const FORMAT_ROW_ICON_SIZE: f32 = 20.0;
+const GLASS_FORMAT_BUTTON: f32 = 44.0;
+const GLASS_FORMAT_ICON_SIZE: f32 = 22.0;
 const GLASS_FORMAT_TITLE_PAD_H: f32 = 16.0;
 const GLASS_FORMAT_TITLE_PAD_B: f32 = 8.0;
 /// regular 态名称列宽预留(按钮 48 + 右侧两道间距的近似折算)。
@@ -1614,16 +1616,16 @@ fn paint_format_row_glass(
     let desc_line_h = text_format(TypeToken::BodySmall)
         .line_height
         .unwrap_or(16.0);
-    let row_h = (line_h + desc_line_h + 2.0).max(FORMAT_ROW_BUTTON) + FORMAT_ROW_PAD_V * 2.0;
+    let row_h = (line_h + desc_line_h + 2.0).max(GLASS_FORMAT_BUTTON) + FORMAT_ROW_PAD_V * 2.0;
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, row_h), egui::Sense::hover());
     let text_left = rect.left() + GLASS_FORMAT_TITLE_PAD_H;
     let button_rect = egui::Rect::from_center_size(
         egui::pos2(
-            rect.right() - GLASS_FORMAT_TITLE_PAD_H - FORMAT_ROW_BUTTON / 2.0,
+            rect.right() - GLASS_FORMAT_TITLE_PAD_H - GLASS_FORMAT_BUTTON / 2.0,
             rect.center().y,
         ),
-        egui::vec2(FORMAT_ROW_BUTTON, FORMAT_ROW_BUTTON),
+        egui::vec2(GLASS_FORMAT_BUTTON, GLASS_FORMAT_BUTTON),
     );
     ui.painter().text(
         egui::pos2(text_left, rect.center().y - line_h / 2.0),
@@ -1645,14 +1647,31 @@ fn paint_format_row_glass(
             .with(("format_detail_glass", format.dbg_name())),
         egui::Sense::click(),
     );
-    crate::render::icons::paint_icon(
-        ui.painter(),
-        &crate::render::icons::INFO_OUTLINED,
-        egui::Rect::from_center_size(
-            button_rect.center(),
-            egui::vec2(FORMAT_ROW_ICON_SIZE, FORMAT_ROW_ICON_SIZE),
-        ),
-        scheme.on_surface_variant,
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            crate::render::strings::resolve_string("format_detail_content_desc"),
+        )
+    });
+    // GlasmioChromeBridge.kt:344-362 的 info.circle，22图形居中于44触达区。
+    let center = button_rect.center();
+    let tint = if ui.is_enabled() {
+        scheme.primary
+    } else {
+        with_alpha(scheme.primary, 0.38)
+    };
+    let radius = GLASS_FORMAT_ICON_SIZE * 0.5 - 1.0;
+    let stroke = egui::Stroke::new(1.5, tint);
+    ui.painter().circle_stroke(center, radius, stroke);
+    ui.painter()
+        .circle_filled(center + egui::vec2(0.0, -4.3), 1.1, tint);
+    ui.painter().line_segment(
+        [
+            center + egui::vec2(0.0, -0.8),
+            center + egui::vec2(0.0, 5.2),
+        ],
+        stroke,
     );
     if response.clicked() {
         Some(format)

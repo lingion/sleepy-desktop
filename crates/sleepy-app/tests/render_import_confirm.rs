@@ -642,3 +642,56 @@ fn p05_38_entry_page_has_one_title_twenty_side_insets_and_routes_back_and_rows()
         }
     }
 }
+
+#[test]
+fn g11_128_glass_info_uses_primary_circle_and_exact_forty_four_hit_area() {
+    use sleepy_app::render::import::show_supported_formats_card;
+    use sleepy_app::screens::import::format_card::ImportFormat;
+    let ctx = context();
+    let scheme = light_scheme();
+    let mut paint = |ui: &mut egui::Ui| show_supported_formats_card(ui, &scheme, true);
+    let output = warm(&ctx, &mut paint);
+    fn info_circle(shape: &Shape, tint: egui::Color32) -> Option<Pos2> {
+        match shape {
+            Shape::Circle(circle)
+                if (circle.radius - 10.0).abs() < 0.1 && circle.stroke.color == tint =>
+            {
+                Some(circle.center)
+            }
+            Shape::Vec(shapes) => shapes.iter().find_map(|shape| info_circle(shape, tint)),
+            _ => None,
+        }
+    }
+    let center = output
+        .shapes
+        .iter()
+        .find_map(|shape| info_circle(&shape.shape, scheme.primary))
+        .expect("22pt info.circle outline");
+    for (offset, expected) in [(22.5, None), (21.5, Some(ImportFormat::ALL[0]))] {
+        let pos = center + egui::vec2(offset, 0.0);
+        frame(
+            &ctx,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                },
+            ],
+            &mut paint,
+        );
+        let (_, action) = frame(
+            &ctx,
+            vec![Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            }],
+            &mut paint,
+        );
+        assert_eq!(action, expected);
+    }
+}
