@@ -2355,6 +2355,22 @@ fn int_range_slider(
     let start_x = thumb_x(start);
     let end_x = thumb_x(end);
     let thumb_key = resp.id.with("active_thumb");
+    if glass
+        && resp.is_pointer_button_down_on()
+        && ui
+            .ctx()
+            .data(|d| d.get_temp::<ActiveThumb>(thumb_key))
+            .is_none()
+    {
+        if let Some(position) = ui.input(|input| input.pointer.press_origin()) {
+            let thumb = if (position.x - start_x).abs() <= (position.x - end_x).abs() {
+                ActiveThumb::Start
+            } else {
+                ActiveThumb::End
+            };
+            ui.ctx().data_mut(|d| d.insert_temp(thumb_key, thumb));
+        }
+    }
 
     if glass {
         paint_glass_slider(
@@ -2516,7 +2532,7 @@ fn int_range_slider(
             }
         }
     }
-    if resp.drag_stopped() {
+    if resp.drag_stopped() || (glass && !resp.is_pointer_button_down_on() && !resp.dragged()) {
         ui.ctx().data_mut(|d| d.remove::<ActiveThumb>(thumb_key));
     }
 }
@@ -2527,7 +2543,8 @@ fn int_range_slider(
 /// 18%, 不避让拇指)→原值幽灵(两端之间 primary 25% 横条 + 两端静止尺寸胶囊,
 /// 白 40% 填充 + 1pt primary 30% 内描边)→拇指(白胶囊+淡阴影, 按住那只按
 /// `ctx.animate_bool_with_time` 平滑放大到 1.55 倍)。控件禁用时整体透明度
-/// 乘 0.38。真正的背景折射不做。参数共 12 个, 未超限(`&dyn Fn` 复用同一
+/// 乘 0.38。抬升拇指经 SeatFrameExecutor 的 RangeSlider 材质采样当前轨道
+/// 与其下场景；快照在绘制两只拇指前录制，避免自身进入采样图。参数共 12 个(`&dyn Fn` 复用同一
 /// 坐标闭包, 不额外拆分出需要更多参数的小函数)。
 fn paint_glass_slider(
     ui: &mut Ui,
@@ -2638,14 +2655,40 @@ fn paint_glass_slider(
     // `ui.style().animation_time` 这个已有的 egui 动画常量, 不新开一个)。
     let active_thumb = ui.ctx().data(|d| d.get_temp::<ActiveThumb>(thumb_key));
     let anim_secs = ui.style().animation_time;
-    let dark = ui.visuals().dark_mode;
+    let theme = editor_glass_theme(ui, true).unwrap_or(crate::render::dialog_shell::DialogTheme {
+        style: crate::shell::nav::UiStyle::LiquidGlass,
+        dark: ui.visuals().dark_mode,
+        tier: None,
+    });
+    let resolution = crate::theme::mode::ThemeResolution {
+        scheme: *scheme,
+        dark: theme.dark,
+        ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+    };
+    let mut layers = vec![egui::LayerId::background()];
+    for layer in ui
+        .ctx()
+        .memory(|memory| memory.layer_ids().collect::<Vec<_>>())
+    {
+        if !layers.contains(&layer)
+            && !matches!(layer.order, egui::Order::Tooltip | egui::Order::Debug)
+        {
+            layers.push(layer);
+        }
+    }
+    if !layers.contains(&ui.layer_id()) {
+        layers.push(ui.layer_id());
+    }
+    let scene =
+        crate::glass_host::dock_frame::scene_capture_shapes(ui.ctx(), &layers, egui::Pos2::ZERO);
     for (x, is_start) in [(start_x, true), (end_x, false)] {
         let this_thumb = if is_start {
             ActiveThumb::Start
         } else {
             ActiveThumb::End
         };
-        let pressed = resp.dragged() && active_thumb == Some(this_thumb);
+        let pressed =
+            is_enabled && resp.is_pointer_button_down_on() && active_thumb == Some(this_thumb);
         let lift_id = thumb_key.with(if is_start {
             "glass_lift_start"
         } else {
@@ -2667,22 +2710,34 @@ fn paint_glass_slider(
             mul(Color32::BLACK.gamma_multiply(0.12)),
         );
         let thumb_rect = egui::Rect::from_center_size(center, size);
+        let local_scene = scene
+            .iter()
+            .cloned()
+            .map(|mut entry| {
+                entry.shape.translate(-thumb_rect.min.to_vec2());
+                entry.clip_rect = entry.clip_rect.translate(-thumb_rect.min.to_vec2());
+                entry
+            })
+            .collect();
+        let material = crate::glass_host::seat_frame::SeatFrameExecutor::for_component(
+            ui.ctx().clone(),
+            thumb_rect,
+            &resolution,
+            theme.tier,
+            crate::glass_host::component::Backdrop::Host,
+            sleepy_glass::control::Component::RangeSlider { lift },
+            [size.y / 2.0; 4],
+            true,
+            local_scene,
+        );
+        let has_material = material.is_some();
+        if let Some(material) = material {
+            painter.add(material.into_shape());
+        }
         painter.rect_filled(
             thumb_rect,
             radius,
-            mul(Color32::WHITE.gamma_multiply(1.0 - lift)),
-        );
-        painter.rect_filled(
-            thumb_rect,
-            radius,
-            mul(Color32::from_rgb(197, 197, 195).gamma_multiply(0.13 * lift)),
-        );
-        let border_alpha = (if dark { 0.3 } else { 0.6 }) * lift;
-        painter.rect_stroke(
-            thumb_rect,
-            radius,
-            egui::Stroke::new(1.1, mul(Color32::WHITE.gamma_multiply(border_alpha))),
-            egui::StrokeKind::Inside,
+            mul(Color32::WHITE.gamma_multiply(if has_material { 1.0 - lift } else { 1.0 })),
         );
     }
 }
@@ -3803,6 +3858,90 @@ mod range_thumb_x_tests {
 #[cfg(test)]
 mod glass_slider_geometry_tests {
     use super::*;
+
+    #[test]
+    fn m198_range_thumb_material_follows_real_press_drag_release_and_fixed_time() {
+        use crate::render::dialog_shell::{with_dialog_theme, DialogTheme};
+        use egui::{Event, Modifiers, PointerButton};
+        let ctx = egui::Context::default();
+        crate::theme::fonts::install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.2);
+        let scheme = crate::theme::palette::light_scheme();
+        let mut value = (2, 8);
+        let mut frame = |time, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(400.0, 240.0),
+                    )),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    with_dialog_theme(
+                        &ui.ctx().clone(),
+                        DialogTheme {
+                            style: crate::shell::nav::UiStyle::LiquidGlass,
+                            dark: false,
+                            tier: Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+                        },
+                        || {
+                            int_range_slider(
+                                ui,
+                                &scheme,
+                                "range",
+                                value,
+                                (1, 10),
+                                None,
+                                true,
+                                |start, end| value = (start, end),
+                            );
+                        },
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let rest = frame(0.0, vec![]);
+        let thumb = rest
+            .shapes
+            .iter()
+            .find_map(|entry| match &entry.shape {
+                egui::Shape::Rect(rect) if rect.fill == Color32::WHITE => Some(rect.rect),
+                _ => None,
+            })
+            .unwrap();
+        let pos = thumb.center();
+        let count = |output: &egui::FullOutput| {
+            output
+                .shapes
+                .iter()
+                .filter(|entry| matches!(entry.shape, egui::Shape::Callback(_)))
+                .count()
+        };
+        assert_eq!(count(&rest), 0);
+        let button = |pressed, pos| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        };
+        let _ = frame(0.1, vec![Event::PointerMoved(pos), button(true, pos)]);
+        let moved = pos + egui::vec2(25.0, 0.0);
+        let middle = frame(0.2, vec![Event::PointerMoved(moved)]);
+        assert_eq!(count(&middle), 1);
+        let held = frame(0.4, vec![]);
+        assert_eq!(count(&held), 1);
+        let release = frame(0.5, vec![button(false, moved)]);
+        assert_eq!(count(&release), 1);
+        let end = frame(0.9, vec![]);
+        assert_eq!(count(&end), 0);
+        assert!(value.0 > 2);
+        assert_eq!(value.1, 8);
+    }
 
     /// 两端档位分别落在 左边+inset 和 右边-inset(右边 = 左边 + width)。
     #[test]
