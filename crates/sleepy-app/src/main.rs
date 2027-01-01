@@ -5359,7 +5359,7 @@ impl ShellApp {
         }
     }
 
-    /// 子页全屏覆盖: 背景 + 返回行 + 滚动内容区。
+    /// 子页全屏覆盖: 固定标题栏 + 滚动内容区。
     /// app-closeout 义务 8d contentDescription 逐点对位(编辑/全部课表域):
     /// - SleepySubpageScaffold.kt:51/:75/:83 返回键 backLabel=R.string.back
     ///   → 本函数返回键 widget_info(已接, 全部子页共用);
@@ -5389,10 +5389,7 @@ impl ShellApp {
         ui_style: sleepy_app::shell::nav::UiStyle,
         dark: bool,
     ) {
-        // school-select-look 批: 选校页列表自带独立竖向滚动区(搜索框/计数行
-        // 固定、列表单独滚, 见 `render::school_select::show_school_select`),
-        // 这里不能再套一层整页 `ScrollArea`——两层嵌套会让索引栏的跳转
-        // 偏移失去统一的滚动坐标系。自绘完整外壳的设置页也在外层滚动前分派。
+        // 自绘完整外壳的设置页在固定标题栏之前分派。
         if page == Subpage::CustomThemeEditor {
             return route_seam::custom_theme_editor::paint(self, ui, scheme, settings_style);
         }
@@ -5401,6 +5398,10 @@ impl ShellApp {
         }
         let tier = self.glass_tier;
         let title_key = self.subpage_header_title_key(page);
+        // school-select-look 批: 选校页列表自带独立竖向滚动区(搜索框/计数行
+        // 固定、列表单独滚, 见 `render::school_select::show_school_select`),
+        // 这里不能再套一层整页 `ScrollArea`——两层嵌套会让索引栏的跳转
+        // 偏移失去统一的滚动坐标系。
         if matches!(page, Subpage::SchoolSelect | Subpage::JwWebViewLogin) {
             if should_paint_generic_subpage_header(page, self.jw_login_host.is_some()) {
                 let back = sleepy_app::render::subpage_shell::show_subpage_header_material(

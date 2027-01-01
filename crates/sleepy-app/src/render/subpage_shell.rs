@@ -1122,7 +1122,7 @@ mod tests {
             SettingsStyle::resolve(true, true),
             "glass header click probe",
             Some(sleepy_glass::pipeline::decide::PipelineTier::TintOnly),
-            egui::Id::new("glass-header-click"),
+            egui::Id::unique("glass-header-click"),
             PinnedSubpageOptions::default(),
             |ui| {
                 let button = ui.add_sized([300.0, 40.0], egui::Button::new("按钮"));
