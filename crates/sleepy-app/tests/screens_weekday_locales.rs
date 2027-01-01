@@ -116,3 +116,94 @@ fn management_arrangements_paint_android_short_weekdays() {
     );
     assert_eq!(groups[0].rows[0], row, "界面语言不改课程数据");
 }
+
+fn edit_fixture() -> (
+    sleepy_app::host::repo::Repo<
+        sleepy_core::prefs::store::JsonFilePrefs,
+        impl Fn() -> i64 + Clone,
+    >,
+    sleepy_core::model::TimeTable,
+    Course,
+) {
+    use sleepy_app::host::repo::Repo;
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    use sleepy_core::model::TimeTable;
+    use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
+    let mut repo = Repo::new(
+        sleepy_core::db::open_memory().unwrap(),
+        AppPrefs::new(JsonFilePrefs::in_memory()),
+        || 1_760_000_000_000,
+    );
+    let table = TimeTable {
+        id: 1,
+        start_date: "2026-09-07".into(),
+        max_week: 1,
+        ..Default::default()
+    };
+    assert_eq!(repo.insert_table(table.clone()).unwrap(), 1);
+    let stored = Course {
+        id: 1,
+        table_id: 1,
+        group_id: "stored".into(),
+        course_name: "Stored".into(),
+        day: 3,
+        start_node: 1,
+        step: 2,
+        start_week: 1,
+        end_week: 1,
+        ..Default::default()
+    };
+    CourseDao::insert_keep_id(&mut SqliteDaos::new(repo.connection()), stored.clone());
+    (repo, table, stored)
+}
+
+#[test]
+fn course_editor_summary_and_conflict_dialog_use_array_weekdays() {
+    use sleepy_app::render::edit_paint::show_save_dialog;
+    use sleepy_app::screens::edit::course_editor::{CourseEditor, InitialCourseSlot};
+    let (mut repo, table, stored) = edit_fixture();
+    let mut editor = CourseEditor::new(
+        None,
+        Some(InitialCourseSlot {
+            table_id: 1,
+            week: 1,
+            day: 3,
+            node: 1,
+            step: 2,
+        }),
+        None,
+        12,
+    );
+    editor.course_name = "Draft".into();
+    assert_painted_roundtrip(
+        &["2026-09-09 · 周三 · 第1-2节", "周三"],
+        &["2026-09-09 · Wed · Period 1-2", "Wed"],
+        &["day_names", "course_node_format", "conflict_detail_"],
+        |ui| {
+            ui.label(editor.schedule_summary(&table));
+            // 每种语言重新发起审批，检查真正交给对话框的冲突消息。
+            let mut pending = CourseEditor::new(None, editor.initial_slot, None, 12);
+            pending.course_name = editor.course_name.clone();
+            pending.perform_save(
+                &mut repo,
+                Some(1),
+                Some(&table),
+                "draft",
+                None,
+                chrono::NaiveDate::from_ymd_opt(2026, 9, 9).unwrap(),
+            );
+            let question = pending
+                .dialogs
+                .question
+                .as_ref()
+                .expect("conflict approval");
+            assert!(question.message.contains(&current_day_name(3)));
+            let _ = show_save_dialog(ui, &light_scheme(), question);
+            assert_eq!(
+                repo.get_courses(1),
+                vec![stored.clone()],
+                "审批前不改数据库"
+            );
+        },
+    );
+}
