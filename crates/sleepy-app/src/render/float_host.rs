@@ -19,6 +19,53 @@ use crate::screens::schedule::grid::GRID_BG_CORNER_DP;
 /// 时长, 取 0.35s 对位 M3 spatial 默认档; 列入 CI 标定清单。
 pub const RETURN_ANIM_SECONDS: f32 = 0.35;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloatAction {
+    Adjust,
+    Delete,
+}
+
+/// 菜单命中范围写回网格本地域, 防止下一帧按下被判作空白收层。
+pub fn show_float_actions(
+    ui: &mut egui::Ui,
+    state: &mut CourseFloatState,
+    origin: egui::Pos2,
+    stacked: bool,
+) -> Option<FloatAction> {
+    use crate::render::strings::resolve_string;
+    use crate::screens::schedule::float_drag::FloatRect;
+    let mut action = None;
+    let layout = if stacked {
+        egui::Layout::top_down(egui::Align::Center)
+    } else {
+        egui::Layout::left_to_right(egui::Align::Center)
+    };
+    let response = egui::Area::new(egui::Id::unique("float_adjust_entry"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(egui::pos2(
+            state.x + origin.x,
+            state.y + origin.y + state.height + 4.0,
+        ))
+        .show(ui.ctx(), |ui| {
+            ui.with_layout(layout, |ui| {
+                if ui.button(resolve_string("occurrence_adjust")).clicked() {
+                    action = Some(FloatAction::Adjust);
+                }
+                if ui.button(resolve_string("occurrence_delete")).clicked() {
+                    action = Some(FloatAction::Delete);
+                }
+            });
+        });
+    let rect = response.response.rect.translate(-origin.to_vec2());
+    state.popup_row_bounds = Some(FloatRect::new(
+        rect.left(),
+        rect.top(),
+        rect.right(),
+        rect.bottom(),
+    ));
+    action
+}
+
 /// 在途动画: 凭据 + 起点快照 + 已播秒数。
 #[derive(Debug, Clone)]
 struct Running {

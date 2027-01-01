@@ -1,0 +1,19 @@
+# 浮动课卡剩余行为核对
+
+桌面起点为远端 `int/wave23` 的 `76f1ccac45f3fe8df87743408f9e2abe4fa4d5be`。安卓固定为 `b356e2349f2faa35fb760a9d76a66e573ba207dc`，以下安卓文件均通过该提交的 GitHub contents API 读取，没有使用本机安卓仓库。
+
+## 一、跨周浮卡删除
+
+旧差异仍在。基线 `FloatOccurrenceHandler::start_delete` 和 `resume_delete` 只有测试调用，浮卡只有调整入口。现在增加删除按钮和生产回答分派，菜单测量结果回写本地坐标的命中范围，防止按钮按下被当成空白点击。普通列按调整、删除横排，最右可见列按同一顺序竖排。
+
+安卓依据：
+
+- `app/src/main/java/com/lingion/sleepy/ui/screen/schedule/ScheduleScreen.kt:497-500` 使用 `originWeek` 删除起拖的那一次，`192-215` 在挂起期间串行处理，过期只提示。
+- `app/src/main/java/com/lingion/sleepy/ui/component/CourseTableView.kt:1484-1517` 规定按钮顺序、末列竖排，以及删除菜单先 `dismiss` 再调用删除。取消确认后浮卡保持收起。
+- `app/src/main/java/com/lingion/sleepy/ui/screen/schedule/FloatOccurrenceHandler.kt:135-150` 先读取快照并解析本次日期，确认后以空 replacement 删除。
+- `app/src/main/res/values/occurrence_strings.xml:4-6,19` 提供“调整本次”“删除本次”“删除本次课程”和过期提示；`FloatOccurrenceHandler.kt:144-148` 提供课程名、显示日期和节次组成的确认正文与危险按钮。
+- `app/src/main/java/com/lingion/sleepy/data/repository/ScheduleRepository.kt:786-818` 在事务内比较预期课程、课表、调休，捕获撤销后只移除来源日期那一次。
+
+新测试使用真实内存 SQLite 和宿主入口，断言源周第三周删除后为零次、目标第五周仍为一次，其他周及其他课程不变。覆盖确认前零写入、取消或丢弃挂起状态后重新删除、并发修改拒绝、重复回答不重删，以及两轮撤销重做后不丢不重。egui 菜单测试回放真实按下和松开，并核对按钮顺序与命中坐标。
+
+测试已编写，尚未执行；本机只运行格式化和静态差异检查，编译、clippy 和测试结果由 PR 的线上 CI 确认。
