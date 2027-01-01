@@ -322,6 +322,59 @@ impl IconMotion {
     }
 }
 
+#[derive(Clone)]
+struct IconHost {
+    motion: IconMotion,
+    frame: Option<u64>,
+}
+
+pub(super) struct IconFrame {
+    host: IconHost,
+    id: egui::Id,
+}
+
+impl IconFrame {
+    pub fn begin(ui: &egui::Ui, selected: Tab, form: crate::shell::nav::NavForm) -> Self {
+        let frame = ui.ctx().cumulative_frame_nr();
+        let id = ui.scope_id().with(("nav-icon-motion", form as u8));
+        let mut host = ui
+            .ctx()
+            .data_mut(|data| data.get_temp::<IconHost>(id))
+            .filter(|host| {
+                host.frame
+                    .is_none_or(|last| last.saturating_add(1) >= frame)
+            })
+            .unwrap_or_else(|| IconHost {
+                motion: IconMotion::new(selected),
+                frame: None,
+            });
+        if host.frame != Some(frame) {
+            host.motion.advance(
+                selected,
+                ui.input(|i| i.stable_dt),
+                ui.style().animation_time > 0.0,
+            );
+            host.frame = Some(frame);
+        }
+        Self { host, id }
+    }
+
+    pub fn observe(&mut self, ui: &egui::Ui, tab: Tab, pressed: bool) -> IconPhase {
+        self.host
+            .motion
+            .set_pressed(tab, pressed && ui.input(|i| i.focused));
+        self.host.motion.phase(tab)
+    }
+
+    pub fn finish(self, ui: &egui::Ui) {
+        if self.host.motion.needs_frame() {
+            ui.ctx().request_repaint();
+        }
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(self.id, self.host));
+    }
+}
+
 /// NavIconParts.kt:36-43。缩放和旋转围绕部件自己的 pivot。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PartTransform {

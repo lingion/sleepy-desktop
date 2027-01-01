@@ -702,10 +702,13 @@ mod lens_motion {
 
 mod icon_motion {
     use super::*;
-    use egui::Shape;
+    use egui::{Context, RawInput, Shape, ViewportId};
     use sleepy_app::render::nav::motion::{
         animated_icon_shape, fast_out_slow_in, part_transform, IconMotion, IconPhase, PartTransform,
     };
+    use sleepy_app::render::nav::{show_bottom_nav, show_rail, NavStyle};
+    use sleepy_app::theme::{fonts::install_fonts, palette::light_scheme};
+    use std::time::Duration;
 
     #[test]
     fn icon_keyframes_have_numeric_midpoints_and_exact_150ms_terminals() {
@@ -878,5 +881,144 @@ mod icon_motion {
             stopped.spin_rad + std::f32::consts::FRAC_PI_6
         );
         assert!(!motion.needs_frame());
+    }
+
+    fn draw(ctx: &Context, form: NavForm, tab: Tab, frame: usize) -> egui::FullOutput {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 800.0))),
+            time: Some(frame as f64 * 0.025),
+            ..Default::default()
+        };
+        let style = NavStyle {
+            scheme: light_scheme(),
+            tier: Some(PipelineTier::Full),
+            locale: "zh",
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            if form == NavForm::Rail {
+                show_rail(
+                    ui,
+                    Rect::from_min_size(Pos2::ZERO, egui::vec2(96.0, 800.0)),
+                    tab,
+                    false,
+                    &style,
+                );
+            } else {
+                show_bottom_nav(
+                    ui,
+                    Rect::from_min_size(egui::pos2(0.0, 600.0), egui::vec2(420.0, 80.0)),
+                    form,
+                    tab,
+                    false,
+                    false,
+                    &style,
+                );
+            }
+        });
+        output.textures_delta.clear();
+        output
+    }
+
+    fn parts(output: &egui::FullOutput) -> usize {
+        output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                Shape::Vec(parts) => Some(parts.len()),
+                _ => None,
+            })
+            .sum()
+    }
+
+    fn visual_shapes(output: &egui::FullOutput) -> Vec<&Shape> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|s| (!matches!(s.shape, Shape::Callback(_))).then_some(&s.shape))
+            .collect()
+    }
+
+    #[test]
+    fn all_nav_forms_paint_actual_icon_motion_and_stop_requesting_frames() {
+        for form in [
+            NavForm::NavigationBar,
+            NavForm::GlassAttachedNavigationBar,
+            NavForm::PillNavigationBar,
+            NavForm::GlassDock,
+            NavForm::Rail,
+        ] {
+            for target in [Tab::Schedule, Tab::Today, Tab::Manage, Tab::Mine] {
+                let ctx = Context::default();
+                install_fonts(&ctx);
+                let initial = if target == Tab::Schedule {
+                    Tab::Today
+                } else {
+                    Tab::Schedule
+                };
+                assert_eq!(
+                    parts(&draw(&ctx, form, initial, 0)),
+                    0,
+                    "冷启动静置图标不变"
+                );
+                let _ = draw(&ctx, form, target, 1);
+                let middle = draw(&ctx, form, target, 2);
+                let expected = if form == NavForm::Rail && target == Tab::Schedule {
+                    0
+                } else if target == Tab::Schedule {
+                    7
+                } else {
+                    2
+                };
+                assert_eq!(
+                    parts(&middle),
+                    expected,
+                    "{form:?}/{target:?} 必须消费真实部件动效"
+                );
+                let mut settled = draw(&ctx, form, target, 3);
+                for frame in 4..20 {
+                    settled = draw(&ctx, form, target, frame);
+                }
+                assert_eq!(parts(&settled), if target == Tab::Manage { 2 } else { 0 });
+                assert!(
+                    settled.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO,
+                    "{form:?}/{target:?} 结束后不得请求重绘"
+                );
+                let next = draw(&ctx, form, target, 20);
+                assert_eq!(
+                    visual_shapes(&settled),
+                    visual_shapes(&next),
+                    "{form:?}/{target:?} 终态不得漂移"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn all_nav_forms_with_zero_animation_reach_terminal_in_the_selection_frame() {
+        for form in [
+            NavForm::NavigationBar,
+            NavForm::GlassAttachedNavigationBar,
+            NavForm::PillNavigationBar,
+            NavForm::GlassDock,
+            NavForm::Rail,
+        ] {
+            let ctx = Context::default();
+            install_fonts(&ctx);
+            ctx.all_styles_mut(|s| s.animation_time = 0.0);
+            let _ = draw(&ctx, form, Tab::Schedule, 0);
+            for (frame, tab) in [Tab::Today, Tab::Mine, Tab::Schedule]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(parts(&draw(&ctx, form, tab, frame + 1)), 0);
+            }
+            let terminal = draw(&ctx, form, Tab::Manage, 4);
+            assert_eq!(parts(&terminal), 2, "零时长仍须提交齿轮 90 度终值");
+            let mut settled = draw(&ctx, form, Tab::Manage, 5);
+            for frame in 6..10 {
+                settled = draw(&ctx, form, Tab::Manage, frame);
+            }
+            assert!(settled.viewport_output[&ViewportId::ROOT].repaint_delay > Duration::ZERO);
+        }
     }
 }
