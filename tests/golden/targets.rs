@@ -1359,11 +1359,14 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
             | "p07_action_held"
             | "p07_manage_held"
             | "p07_subpage_scrolled"
+            | "p07_subpage_color_middle"
     ) {
         let mut warmup_input = make_input();
         warmup_input.time = Some(0.0);
         final_input.time = Some(if target.header_variant == "p07_switch_middle" {
             0.04
+        } else if target.header_variant == "p07_subpage_color_middle" {
+            0.06
         } else {
             1.0
         });
@@ -1423,7 +1426,10 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
         ));
         final_input.time = Some(1.5);
     }
-    if target.header_variant == "p07_subpage_scrolled" {
+    if matches!(
+        target.header_variant,
+        "p07_subpage_scrolled" | "p07_subpage_color_middle"
+    ) {
         let mut scroll = make_input();
         scroll.time = Some(0.01);
         scroll.events = vec![
@@ -1507,7 +1513,10 @@ fn paint_shell_frame(
     nav_dock: bool,
     header_variant: &'static str,
 ) {
-    if header_variant == "p07_subpage_scrolled" {
+    if matches!(
+        header_variant,
+        "p07_subpage_scrolled" | "p07_subpage_color_middle"
+    ) {
         use sleepy_app::render::subpage_shell::show_pinned_subpage;
         use sleepy_app::screens::mine::settings::layout::SettingsStyle;
         let glass = ui_style == UiStyle::LiquidGlass;

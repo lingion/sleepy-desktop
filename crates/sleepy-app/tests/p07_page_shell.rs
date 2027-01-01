@@ -150,6 +150,22 @@ fn pointer(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn p07_topbar_color_fixed_time_has_start_middle_end_and_continuous_reversal() {
+    use sleepy_app::render::subpage_shell::TopbarColorMotion;
+    let start = egui::Color32::TRANSPARENT;
+    let end = sleepy_app::render::theme::with_alpha(light_scheme().surface_container, 0.65);
+    let mut motion = TopbarColorMotion::new(start, 0.0);
+    assert_eq!(motion.sample(end, 0.0), start);
+    let middle = motion.sample(end, 0.05);
+    assert!(middle.a() > start.a() && middle.a() < end.a());
+    assert_eq!(motion.sample(end, 1.0), end);
+    assert_eq!(motion.sample(start, 1.0), end);
+    let reverse = motion.sample(start, 1.05);
+    assert!(reverse.a() > 0 && reverse.a() < end.a());
+    assert_eq!(motion.sample(start, 2.0), start);
+}
+
+#[test]
 fn p07_topbar_fade_has_android_three_vertical_stops() {
     let rect = Rect::from_min_size(egui::pos2(16.0, 24.0), egui::vec2(300.0, 100.0));
     let color = egui::Color32::from_rgba_unmultiplied(80, 100, 120, 200);

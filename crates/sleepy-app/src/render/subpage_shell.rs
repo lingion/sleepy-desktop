@@ -150,6 +150,44 @@ pub fn topbar_backing_target(
     }
 }
 
+#[derive(Clone)]
+pub struct TopbarColorMotion {
+    from: egui::Color32,
+    target: egui::Color32,
+    progress: sleepy_glass::physics::SpringState,
+    time: f64,
+}
+
+impl TopbarColorMotion {
+    pub fn new(color: egui::Color32, now: f64) -> Self {
+        Self {
+            from: color,
+            target: color,
+            progress: sleepy_glass::physics::SpringState::new(1.0),
+            time: now,
+        }
+    }
+
+    pub fn sample(&mut self, target: egui::Color32, now: f64) -> egui::Color32 {
+        self.progress.tick_delta((now - self.time).max(0.0));
+        self.time = now;
+        let current =
+            crate::render::segmented::lerp_color(self.from, self.target, self.progress.value);
+        if target != self.target {
+            self.from = current;
+            self.target = target;
+            self.progress.jump_to(0.0);
+            // MotionScheme.expressive defaultEffectsSpec: critical damping, k=1600.
+            self.progress.spring_to(
+                1.0,
+                sleepy_glass::physics::SpringDescription::with_damping_ratio(1.0, 1600.0, 1.0)
+                    .expect("constant effects spring"),
+            );
+        }
+        crate::render::segmented::lerp_color(self.from, self.target, self.progress.value)
+    }
+}
+
 pub fn paint_topbar_backing(
     ui: &egui::Ui,
     rect: egui::Rect,
@@ -161,7 +199,22 @@ pub fn paint_topbar_backing(
     if glass {
         paint_chrome_material(ui, rect, scheme, tier, [0.0; 4]);
     }
-    let color = topbar_backing_target(scheme, glass, ui.visuals().dark_mode, offset);
+    let target = topbar_backing_target(scheme, glass, ui.visuals().dark_mode, offset);
+    let id = ui.scope_id().with("topbar-backing-color");
+    let now = ui.input(|i| i.time);
+    let mut motion = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<TopbarColorMotion>(id))
+        .unwrap_or_else(|| TopbarColorMotion::new(target, now));
+    let color = if ui.style().animation_time == 0.0 {
+        target
+    } else {
+        motion.sample(target, now)
+    };
+    if motion.progress.is_running {
+        ui.ctx().request_repaint();
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(id, motion));
     if glass {
         ui.painter().add(topbar_fade_mesh(rect, color));
     } else {
