@@ -28,6 +28,43 @@ use crate::screens::edit::validation::{
 use crate::screens::today::model::{current_day_name, current_day_names};
 use crate::theme::course_color::{group_source_color_hex, has_custom_color_hex};
 
+/// AddCourseScreen.kt:1922-1959: 最后编辑起止时间时重新派生分钟数。
+pub fn sync_irregular_duration(block: &mut MeetingBlockDraft) {
+    block.duration_text =
+        crate::screens::edit::validation::minutes_between(&block.start_time, &block.end_time)
+            .map(|minutes| minutes.to_string())
+            .unwrap_or_default();
+}
+
+/// NumberField(:2468-2483) 的回调语义。输入中的原文由控件保存，非法
+/// 整数不改模型，空输入回调最小值。跨午夜清空两项，保留保存前校验。
+pub fn set_irregular_duration(block: &mut MeetingBlockDraft, input: &str) {
+    use crate::screens::edit::validation::{minutes_between, parse_hm};
+    use chrono::{Duration, Timelike};
+
+    let minutes = if input.is_empty() {
+        1
+    } else if let Some(value) = sleepy_core::format::kotlin_to_int(input) {
+        value.clamp(1, 1440)
+    } else {
+        return;
+    };
+    block.duration_text = minutes.to_string();
+    if let Some(start) = parse_hm(&block.start_time) {
+        let end = start + Duration::minutes(i64::from(minutes));
+        // LocalTime.toString() 省略零秒，非零秒则保留。
+        block.end_time = if end.second() == 0 {
+            end.format("%H:%M").to_string()
+        } else {
+            end.format("%H:%M:%S").to_string()
+        };
+    }
+    if minutes_between(&block.start_time, &block.end_time).is_some_and(|diff| diff != minutes) {
+        block.end_time.clear();
+        block.duration_text.clear();
+    }
+}
+
 /// InitialCourseSlot(:237): 从空格子点进来的单次课入口。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InitialCourseSlot {

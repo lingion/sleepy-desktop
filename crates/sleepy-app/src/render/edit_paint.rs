@@ -815,7 +815,7 @@ pub fn show_course_editor(
                             if block.is_irregular_time {
                                 ui.horizontal(|ui| {
                                     // B04/G07-011 接线: 起止时间改走 TimePickerField(弹 24h 表盘)。
-                                    crate::render::time_picker_field::time_field_with_dialog(
+                                    let start_changed = crate::render::time_picker_field::time_field_with_dialog(
                                         ui,
                                         scheme,
                                         egui::Id::unique(("block_start_time", id)),
@@ -824,7 +824,7 @@ pub fn show_course_editor(
                                         60.0,
                                         false,
                                     );
-                                    crate::render::time_picker_field::time_field_with_dialog(
+                                    let end_changed = crate::render::time_picker_field::time_field_with_dialog(
                                         ui,
                                         scheme,
                                         egui::Id::unique(("block_end_time", id)),
@@ -833,14 +833,31 @@ pub fn show_course_editor(
                                         60.0,
                                         false,
                                     );
+                                    if start_changed || end_changed {
+                                        crate::screens::edit::course_editor::sync_irregular_duration(block);
+                                    }
                                 });
+                                // NumberField 的输入原文独立于最后一次合法模型值。
+                                let input_id = ui.scope_id().with(("irregular_duration_input", id));
+                                let model = sleepy_core::format::kotlin_to_int(&block.duration_text).unwrap_or(0);
+                                let (last_model, mut input) = ui.ctx().data_mut(|data| {
+                                    data.get_temp::<(i32, String)>(input_id)
+                                }).unwrap_or_else(|| (model, model.to_string()));
+                                if model != last_model && !input.is_empty() {
+                                    input = model.to_string();
+                                }
+                                let previous = input.clone();
                                 field(
                                     ui,
                                     scheme,
                                     "irregular_duration_label",
-                                    &mut block.duration_text,
+                                    &mut input,
                                     true,
                                 );
+                                if input != previous {
+                                    crate::screens::edit::course_editor::set_irregular_duration(block, &input);
+                                }
+                                ui.ctx().data_mut(|data| data.insert_temp(input_id, (model, input)));
                             }
                         }
                         // ---- 每卡周次(:1566-1584): 按周次(3)时隐藏滑杆改多选 ----
