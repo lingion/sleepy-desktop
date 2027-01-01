@@ -99,6 +99,15 @@ fn text_rect(shapes: &[ClippedShape], text: &str) -> Option<Rect> {
     None
 }
 
+fn whole_text_rect(shapes: &[ClippedShape], text: &str) -> Option<Rect> {
+    shapes.iter().find_map(|c| match &c.shape {
+        Shape::Text(t) if t.galley.job.text == text => {
+            Some(t.galley.rect.translate(t.pos.to_vec2()))
+        }
+        _ => None,
+    })
+}
+
 #[test]
 fn mode_nav_and_material_labels_are_painted_in_both_styles() {
     let scheme = light_scheme();
@@ -264,7 +273,8 @@ fn system_theme_card_texts_sit_above_the_first_preset_in_both_styles() {
         install_fonts(&ctx);
         let page = state("system", DOCK_THEME_CLASSIC);
         let (_, shapes) = paint(&ctx, raw_input(0.0), &scheme, style, &page);
-        let title = text_rect(&shapes, &resolve_string("theme_system")).expect("系统主题卡标题");
+        let title =
+            whole_text_rect(&shapes, &resolve_string("theme_system")).expect("系统主题卡标题");
         let description =
             text_rect(&shapes, &resolve_string("theme_system_desc")).expect("系统主题卡说明");
         let preset = text_rect(&shapes, &preset_name).expect("第一行预设主题名");
@@ -288,7 +298,8 @@ fn system_theme_card_center_click_returns_apply_system() {
     install_fonts(&ctx);
     let page = state("system", DOCK_THEME_CLASSIC);
     let picked = click_at(&ctx, &scheme, CLASSIC, &page, |shapes| {
-        let title = text_rect(shapes, &resolve_string("theme_system")).expect("系统主题卡标题");
+        let title =
+            whole_text_rect(shapes, &resolve_string("theme_system")).expect("系统主题卡标题");
         shapes
             .iter()
             .find_map(|c| match &c.shape {
