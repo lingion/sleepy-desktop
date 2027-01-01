@@ -79,7 +79,7 @@ pub fn user_agent_for(desktop_ua: bool) -> Option<&'static str> {
     }
 }
 
-/// 页面加载事件处理决策 (纯函数, 可测): Finished 且 URL 非空 →
+/// 页面加载事件处理决策 (纯函数, 可测): Finished 的非 null URL（含空串）→
 /// 立即注入 viewport JS (桌面模式) + 300ms 重注入; Started → 无注入。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageLoadAction {
@@ -93,8 +93,7 @@ pub enum PageLoadAction {
 }
 
 pub fn page_load_action(finished: bool, url: &str, desktop_ua: bool) -> PageLoadAction {
-    let url_opt = if url.is_empty() { None } else { Some(url) };
-    if finished && should_inject_viewport(desktop_ua, url_opt) {
+    if finished && should_inject_viewport(desktop_ua, Some(url)) {
         PageLoadAction::InjectViewportTwice {
             js: DESKTOP_VIEWPORT_JS,
             reinject_delay: Duration::from_millis(VIEWPORT_REINJECT_DELAY_MS),
