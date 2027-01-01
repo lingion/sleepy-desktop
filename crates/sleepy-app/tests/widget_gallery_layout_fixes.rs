@@ -1,4 +1,4 @@
-//! 修复这一步新增契约: 画廊卡片标题(含箭头时连箭头一起)的可见范围中心
+//! 修复这一步新增契约: 画廊卡片标题(含箭头时连箭头一起)的布局范围中心
 //! 对齐卡片中心; 展开组标题到第一行 10dp、行与行之间 12dp, 不被外层
 //! item_spacing 叠加。
 //!
@@ -87,7 +87,31 @@ fn y_overlaps(a: &egui::Rect, b: &egui::Rect) -> bool {
     a.min.y < b.max.y && b.min.y < a.max.y
 }
 
-/// 不带箭头的单尺寸组折叠卡: 标题文字的可见范围中心应与卡片中心对齐,
+fn single_card_rect(ctx: &Context) -> egui::Rect {
+    let cards = ctx.interactive_rects_last_pass();
+    assert_eq!(cards.len(), 1, "夹具应恰好画出一张可点击卡片");
+    cards[0]
+}
+
+fn title_layout_rect(out: &egui::FullOutput) -> egui::Rect {
+    let titles: Vec<_> = out
+        .shapes
+        .iter()
+        .filter_map(|c| match &c.shape {
+            Shape::Text(text) => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles.len(), 1, "夹具应恰好画出一个卡片标题");
+    let title = titles[0];
+    assert!(title.galley.mesh_bounds.is_positive(), "标题必须画出字形");
+    // Android WidgetGalleryScreen.kt:392-413 居中的是 Text 布局盒, 不是墨迹。
+    // epaint 0.38 TextShape::visual_bounding_rect 用 mesh_bounds, 全角右括号
+    // 等字形的左右留白并不对称; 排版边界应使用 galley.rect 再平移到绘制位置。
+    title.galley.rect.translate(title.pos.to_vec2())
+}
+
+/// 不带箭头的单尺寸组折叠卡: 标题文字的布局范围中心应与卡片中心对齐,
 /// 相差不超过 1 像素(job.halign=Center 的绘制锚点是行中心, 不是行左)。
 #[test]
 fn gallery_card_title_without_chevron_centers_on_card() {
@@ -95,18 +119,11 @@ fn gallery_card_title_without_chevron_centers_on_card() {
     let group = widget_gallery_fixture::single_size_group(find_group(|g| g.is_multi_size));
     let out = paint_single_collapsed_group(&ctx, &group);
 
-    let text_rect = out
-        .shapes
-        .iter()
-        .find_map(|c| match &c.shape {
-            Shape::Text(_) => Some(c.shape.visual_bounding_rect()),
-            _ => None,
-        })
-        .expect("应能画出标题文字");
+    let text_rect = title_layout_rect(&out);
+    let card_rect = single_card_rect(&ctx);
 
     // 卡片图区: 本组无箭头, 标题行只有文字, 文字之外的其余形状(图纹理网格
-    // 或兜底矩形)都属于图区, 它们的并集横向范围 = 整张卡的横向范围
-    // (图占满卡宽)。
+    // 或兜底矩形)都属于图区。Fit 图片可能小于卡片, 仍须与实际卡片中心对齐。
     let image_rect = out
         .shapes
         .iter()
@@ -116,14 +133,20 @@ fn gallery_card_title_without_chevron_centers_on_card() {
         .expect("应能画出预览图区域");
 
     assert!(
-        (text_rect.center().x - image_rect.center().x).abs() <= 1.0,
+        (image_rect.center().x - card_rect.center().x).abs() <= 1.0,
+        "预览图中心应与卡片中心对齐: {} vs {}",
+        image_rect.center().x,
+        card_rect.center().x
+    );
+    assert!(
+        (text_rect.center().x - card_rect.center().x).abs() <= 1.0,
         "标题中心应与卡片中心对齐: {} vs {}",
         text_rect.center().x,
-        image_rect.center().x
+        card_rect.center().x
     );
 }
 
-/// 带箭头的多尺寸组折叠卡: 「文字+箭头」整块的可见范围中心应与卡片中心
+/// 带箭头的多尺寸组折叠卡: 「文字+箭头」整块的布局范围中心应与卡片中心
 /// 对齐, 相差不超过 1 像素。
 #[test]
 fn gallery_card_title_with_chevron_centers_whole_block_on_card() {
@@ -131,14 +154,8 @@ fn gallery_card_title_with_chevron_centers_whole_block_on_card() {
     let group = find_group(|g| g.is_multi_size);
     let out = paint_single_collapsed_group(&ctx, &group);
 
-    let text_rect = out
-        .shapes
-        .iter()
-        .find_map(|c| match &c.shape {
-            Shape::Text(_) => Some(c.shape.visual_bounding_rect()),
-            _ => None,
-        })
-        .expect("应能画出标题文字");
+    let text_rect = title_layout_rect(&out);
+    let card_rect = single_card_rect(&ctx);
 
     let non_text: Vec<egui::Rect> = out
         .shapes
@@ -167,12 +184,36 @@ fn gallery_card_title_with_chevron_centers_whole_block_on_card() {
         .reduce(|a, b| a.union(b))
         .expect("应能画出预览图区域");
 
-    let block = text_rect.union(chevron_rect);
+    // Android AccordionControls.kt:88 的箭头占 24dp 图标盒, 路径不铺满盒子。
+    // 用原点处的同尺寸图标网格反推实际图标盒的位置, 保留路径留白和抗锯齿羽化。
+    // 同时检查网格尺寸, 防止把缩小的图标也当成完整的 24dp 图标。
+    let icon_box = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(24.0, 24.0));
+    let icon_bounds = sleepy_app::render::icons::icon_mesh_scaled(
+        &sleepy_app::render::icons::EXPAND_MORE_OUTLINED,
+        icon_box,
+        egui::Color32::WHITE,
+        ctx.pixels_per_point(),
+    )
+    .calc_bounds();
+    assert!((chevron_rect.width() - icon_bounds.width()).abs() <= 1.0);
+    assert!((chevron_rect.height() - icon_bounds.height()).abs() <= 1.0);
+    let chevron_layout = icon_box.translate(chevron_rect.min - icon_bounds.min);
     assert!(
-        (block.center().x - image_rect.center().x).abs() <= 1.0,
+        (chevron_layout.min.x - text_rect.max.x - 8.0).abs() <= 1.0,
+        "标题与箭头图标盒之间应为 8dp"
+    );
+    assert!(
+        (image_rect.center().x - card_rect.center().x).abs() <= 1.0,
+        "预览图中心应与卡片中心对齐: {} vs {}",
+        image_rect.center().x,
+        card_rect.center().x
+    );
+    let block = text_rect.union(chevron_layout);
+    assert!(
+        (block.center().x - card_rect.center().x).abs() <= 1.0,
         "文字+箭头整块中心应与卡片中心对齐: {} vs {}",
         block.center().x,
-        image_rect.center().x
+        card_rect.center().x
     );
 }
 
