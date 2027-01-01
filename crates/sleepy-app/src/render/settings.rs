@@ -164,7 +164,15 @@ pub fn settings_material_shape(
     control: GlassControl,
     mut scene: Vec<egui::epaint::ClippedShape>,
 ) -> egui::Shape {
-    let tier = settings_material_tier(ui);
+    let reported_tier = settings_material_tier(ui);
+    // egui transforms callback viewports but cannot fade a custom shader's
+    // output. The shared CPU material supports the popup's transient opacity;
+    // settled carriers use the reported optical tier.
+    let tier = if ui.opacity() < 1.0 {
+        PipelineTier::TintOnly
+    } else {
+        reported_tier
+    };
     for entry in &mut scene {
         entry.clip_rect = entry.clip_rect.translate(-rect.min.to_vec2());
         entry.shape.translate(-rect.min.to_vec2());
@@ -1357,29 +1365,30 @@ fn settings_dropdown(
                     overlay_id.with("outside_catcher"),
                     egui::Sense::click(),
                 );
-                let (scale, alpha) = if glass {
-                    choice_menu::glass_popup_layer(motion.progress.value)
+                let output = if glass {
+                    choice_menu::show_animated_glass_menu(
+                        area_ui,
+                        scheme,
+                        overlay_id,
+                        field_rect,
+                        menu_rect,
+                        options,
+                        session.highlight_id(current),
+                        motion.progress.value,
+                        accepts_input,
+                    )
                 } else {
-                    (1.0, 1.0)
+                    choice_menu::show_scrollable_menu(
+                        area_ui,
+                        scheme,
+                        overlay_id,
+                        menu_rect,
+                        options,
+                        session.highlight_id(current),
+                        false,
+                        accepts_input,
+                    )
                 };
-                let origin = menu_rect.center_top();
-                let transform =
-                    egui::emath::TSTransform::new(origin.to_vec2() * (1.0 - scale), scale);
-                let output = area_ui
-                    .with_visual_transform(transform, |ui| {
-                        ui.multiply_opacity(alpha);
-                        choice_menu::show_scrollable_menu(
-                            ui,
-                            scheme,
-                            overlay_id,
-                            menu_rect,
-                            options,
-                            session.highlight_id(current),
-                            glass,
-                            accepts_input,
-                        )
-                    })
-                    .inner;
                 if let Some(id) = output.picked {
                     picked = session.pick(&id, accepts_input, options);
                     if !glass {

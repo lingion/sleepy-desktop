@@ -68,3 +68,33 @@ fn classic_menu_does_not_register_optical_callbacks() {
         .iter()
         .all(|shape| !matches!(shape.shape, egui::Shape::Callback(_))));
 }
+
+#[test]
+fn transient_popup_carrier_fades_through_the_shared_cpu_material() {
+    let ctx = egui::Context::default();
+    set_settings_material_tier(&ctx, Some(PipelineTier::Full));
+    let rect = egui::Rect::from_min_size(egui::pos2(25.0, 40.0), egui::vec2(250.0, 160.0));
+    let output = p10::run_ui(&ctx, Default::default(), |ui| {
+        ui.multiply_opacity(0.5);
+        paint_glass_menu(
+            ui,
+            &sleepy_app::theme::palette::light_scheme(),
+            rect,
+            &[],
+            "",
+            None,
+        );
+    });
+    assert_eq!(
+        output
+            .shapes
+            .iter()
+            .map(|shape| callbacks_for(&shape.shape, rect))
+            .sum::<usize>(),
+        0
+    );
+    assert!(output
+        .shapes
+        .iter()
+        .any(|shape| !matches!(shape.shape, egui::Shape::Callback(_) | egui::Shape::Noop)));
+}

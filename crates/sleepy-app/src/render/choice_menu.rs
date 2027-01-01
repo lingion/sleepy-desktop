@@ -2055,6 +2055,38 @@ pub struct ScrollableMenuOutput {
     pub scroll_offset: f32,
 }
 
+/// The same spring layer is used by live settings and screenshot states.
+pub fn show_animated_glass_menu(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    id: egui::Id,
+    anchor: Rect,
+    rect: Rect,
+    options: &[ChoiceOption],
+    selected_id: &str,
+    progress: f64,
+    enabled: bool,
+) -> ScrollableMenuOutput {
+    let (scale, alpha) = glass_popup_layer(progress);
+    let (origin_x, origin_y) = glass_popup_origin(anchor, rect);
+    let origin = rect.min + rect.size() * egui::vec2(origin_x, origin_y);
+    let transform = egui::emath::TSTransform::new(origin.to_vec2() * (1.0 - scale), scale);
+    ui.with_visual_transform(transform, |ui| {
+        ui.multiply_opacity(alpha);
+        show_scrollable_menu(
+            ui,
+            scheme,
+            id,
+            rect,
+            options,
+            selected_id,
+            true,
+            enabled && alpha >= 254.0 / 255.0,
+        )
+    })
+    .inner
+}
+
 fn paint_menu_carrier(ui: &egui::Ui, scheme: &WakeUpColorScheme, rect: Rect) {
     let scene = super::settings::settings_backdrop(ui);
     let shape = super::settings::settings_material_shape(
