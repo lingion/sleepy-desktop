@@ -115,13 +115,105 @@ pub fn show_import_preview(
     parser_warning: Option<&str>,
     has_export_hook: bool,
 ) -> Option<PreviewPaintAction> {
+    let content = ImportPreviewContent {
+        preview,
+        target_table_name,
+        parser_warning,
+        has_export_hook,
+    };
+    let body = paint_import_preview_body(ui, scheme, &content, state, true);
+    paint_import_preview_actions(ui, scheme, preview.target_table_id, state, false).or(body)
+}
+
+/// 同一份内容供旧嵌入式入口和公共弹窗入口消费。
+pub struct ImportPreviewContent<'a> {
+    pub preview: &'a ImportPreview,
+    pub target_table_name: &'a str,
+    pub parser_warning: Option<&'a str>,
+    pub has_export_hook: bool,
+}
+
+/// ImportSheet.kt:1660-1699。玻璃动作槽的四周16内缩由公共外壳独占。
+pub fn show_import_preview_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    content: &ImportPreviewContent<'_>,
+    state: &mut PreviewDialogState,
+) -> Option<PreviewPaintAction> {
+    use crate::render::dialog_shell::{dismiss_requested, themed_dialog};
+    let glass = theme.style == crate::shell::nav::UiStyle::LiquidGlass;
+    let (response, action) = themed_dialog(
+        ctx,
+        scheme,
+        theme,
+        egui::Id::unique("p05_conflict_preview"),
+        &preview_title(),
+        |ui, _| paint_import_preview_body(ui, scheme, content, state, false),
+        |ui, _, body| {
+            paint_import_preview_actions(ui, scheme, content.preview.target_table_id, state, glass)
+                .or(body)
+        },
+    );
+    action.or_else(|| {
+        (state.dismiss().is_some() && dismiss_requested(&response))
+            .then_some(PreviewPaintAction::Cancel)
+    })
+}
+
+/// 同步落库宿主使用此入口：点击只宣布忙态，隔一帧再返回唯一一次 Apply。
+/// 宿主处理 Apply 后调用 state.set_applying(false)，错误时保留预览与选项。
+pub fn show_staged_import_preview_dialog(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    content: &ImportPreviewContent<'_>,
+    state: &mut PreviewDialogState,
+) -> Option<PreviewPaintAction> {
+    let frame = ctx.cumulative_frame_nr();
+    let ready = state.take_ready_apply(frame);
+    let action = show_import_preview_dialog(ctx, scheme, theme, content, state);
+    let action = if matches!(action, Some(PreviewPaintAction::Apply { .. })) {
+        state.announce_apply(frame);
+        None
+    } else {
+        action
+    };
+    if state.is_applying() {
+        ctx.request_repaint();
+    }
+    ready
+        .map(
+            |(backup_original, append_conflicts)| PreviewPaintAction::Apply {
+                backup_original,
+                append_conflicts,
+            },
+        )
+        .or(action)
+}
+
+fn paint_import_preview_body(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    content: &ImportPreviewContent<'_>,
+    state: &PreviewDialogState,
+    show_title: bool,
+) -> Option<PreviewPaintAction> {
+    let ImportPreviewContent {
+        preview,
+        target_table_name,
+        parser_warning,
+        has_export_hook,
+    } = *content;
     let mut action = None;
     // 标题列(ImportSheet.kt:1388-1803 新量): preview_title + subtitle,
     // 标题字阶改 TitleLarge, 列后间距改 16。
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = LAYOUT.title_spacing_dp;
-        let title = preview_title();
-        styled_label(ui, &title, TypeToken::TitleLarge, scheme.on_surface);
+        if show_title {
+            let title = preview_title();
+            styled_label(ui, &title, TypeToken::TitleLarge, scheme.on_surface);
+        }
         let (subtitle, is_new) = preview_subtitle(preview.target_table_id, target_table_name);
         let subtitle_color = if is_new {
             scheme.primary
@@ -185,60 +277,112 @@ pub fn show_import_preview(
                 });
             }
         });
+    action
+}
+
+fn paint_import_preview_actions(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    target_table_id: i64,
+    state: &PreviewDialogState,
+    glass: bool,
+) -> Option<PreviewPaintAction> {
+    let mut action = None;
+    let pinned = state.pinned_actions(target_table_id);
     // P2-4 (b): 基线 ImportPreviewDialog(ImportSheet.kt:1388)无 dumpProgress 入参, 导出经
     // onExportDiagnostics 回到 Activity, 进度卡只在 Activity 级弹窗内
     // (JwImportActivity.kt:1426-1442/:1508-1551); 本弹窗不画进度卡。
     // 钉住动作区(L1657-1743): 恒在滚动区外, 开关组 + 取消/确认; 正文滚动区
     // 之后、动作区之前的间距改 24。
-    ui.add_space(PREVIEW_ACTIONS_TOP_DP);
+    if !glass {
+        ui.add_space(PREVIEW_ACTIONS_TOP_DP);
+    }
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = LAYOUT.action_column_gap_dp;
         for switch in &pinned.switches {
             paint_option_switch_row(ui, scheme, switch, &mut action);
         }
-        ui.horizontal(|ui| {
+        if glass {
+            use crate::render::dialog_actions::{
+                show_glass_dialog_actions, DialogActionChoice, DialogActionSpec,
+            };
             use crate::render::strings::resolve_string;
-            ui.spacing_mut().item_spacing.x = DECISION_BUTTON_GAP_DP;
-            let available = ui.available_width();
-            let button_width = ((available - DECISION_BUTTON_GAP_DP) / 2.0).max(0.0);
-            for button in &pinned.buttons {
-                match button {
-                    PreviewAction::Cancel => {
-                        let label = resolve_string("cancel");
-                        if paint_decision_block_button(
-                            ui,
-                            scheme,
-                            button_width,
-                            &label,
-                            None,
-                            scheme.on_surface_variant,
-                            pinned.cancel_enabled,
-                        ) {
-                            action = Some(PreviewPaintAction::Cancel);
-                        }
+            let cancel = resolve_string("cancel");
+            let confirm = resolve_string("import_confirm");
+            let choice = ui
+                .add_enabled_ui(pinned.cancel_enabled, |ui| {
+                    show_glass_dialog_actions(
+                        ui,
+                        scheme,
+                        &DialogActionSpec {
+                            dismiss: Some(&cancel),
+                            third: None,
+                            confirm: &confirm,
+                            destructive: false,
+                            third_destructive: false,
+                        },
+                        ui.available_width(),
+                        pinned.apply_enabled,
+                    )
+                })
+                .inner;
+            match choice {
+                Some(DialogActionChoice::Dismiss) => action = Some(PreviewPaintAction::Cancel),
+                Some(DialogActionChoice::Confirm) => {
+                    if let Some((backup_original, append_conflicts)) = state.apply() {
+                        action = Some(PreviewPaintAction::Apply {
+                            backup_original,
+                            append_conflicts,
+                        });
                     }
-                    PreviewAction::Apply => {
-                        let label = resolve_string("import_confirm");
-                        if paint_decision_block_button(
-                            ui,
-                            scheme,
-                            button_width,
-                            &label,
-                            Some(scheme.primary),
-                            scheme.on_primary,
-                            pinned.apply_enabled,
-                        ) {
-                            if let Some((backup, append)) = state.apply() {
-                                action = Some(PreviewPaintAction::Apply {
-                                    backup_original: backup,
-                                    append_conflicts: append,
-                                });
+                }
+                _ => {}
+            }
+        } else {
+            ui.horizontal(|ui| {
+                use crate::render::strings::resolve_string;
+                ui.spacing_mut().item_spacing.x = DECISION_BUTTON_GAP_DP;
+                let available = ui.available_width();
+                let button_width = ((available - DECISION_BUTTON_GAP_DP) / 2.0).max(0.0);
+                for button in &pinned.buttons {
+                    match button {
+                        PreviewAction::Cancel => {
+                            let label = resolve_string("cancel");
+                            if paint_decision_block_button(
+                                ui,
+                                scheme,
+                                button_width,
+                                &label,
+                                None,
+                                scheme.on_surface_variant,
+                                pinned.cancel_enabled,
+                            ) {
+                                action = Some(PreviewPaintAction::Cancel);
+                            }
+                        }
+                        PreviewAction::Apply => {
+                            let label = resolve_string("import_confirm");
+                            if paint_decision_block_button(
+                                ui,
+                                scheme,
+                                button_width,
+                                &label,
+                                Some(scheme.primary),
+                                scheme.on_primary,
+                                pinned.apply_enabled,
+                            ) {
+                                if let Some((backup, append)) = state.apply() {
+                                    action = Some(PreviewPaintAction::Apply {
+                                        backup_original: backup,
+                                        append_conflicts: append,
+                                    });
+                                }
                             }
                         }
                     }
                 }
-            }
-        });
+            });
+        }
     });
     action
 }
@@ -674,6 +818,114 @@ pub enum EntryPaintAction {
     ParseText,
     /// 支持格式卡行尾信息按钮(:1103/1143-1164): 宿主只需存一下, 本步不画弹窗。
     FormatDetail(crate::screens::import::format_card::ImportFormat),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportEntryPageAction {
+    Back,
+    Entry(EntryPaintAction),
+}
+
+/// ImportSheet.kt:310-347。完整入口页只画一个标题；正文继续消费已有20侧边距。
+pub fn show_import_entry_page(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    state: &mut ImportEntryState,
+    input_text: &mut String,
+    adding_courses: bool,
+    inline_error: bool,
+) -> Option<ImportEntryPageAction> {
+    let glass = theme.style == crate::shell::nav::UiStyle::LiquidGlass;
+    let mut action = None;
+    ui.painter()
+        .rect_filled(ui.max_rect(), 0.0, scheme.background);
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (bar, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 64.0), egui::Sense::hover());
+        let target = if glass { 44.0 } else { 48.0 };
+        let back = egui::Rect::from_center_size(
+            egui::pos2(bar.left() + 4.0 + target * 0.5, bar.center().y),
+            egui::Vec2::splat(target),
+        );
+        if glass {
+            crate::render::import_selection::paint_import_chrome(ui, scheme, theme, back);
+        }
+        let icon = if glass {
+            &crate::render::icons::ARROW_BACK_ROUNDED
+        } else {
+            &crate::render::icons::ARROW_BACK_OUTLINED
+        };
+        crate::render::icons::paint_icon(
+            ui.painter(),
+            icon,
+            egui::Rect::from_center_size(
+                back.center(),
+                egui::Vec2::splat(if glass { 20.0 } else { 24.0 }),
+            ),
+            if glass {
+                scheme.on_surface_variant
+            } else {
+                scheme.on_background
+            },
+        );
+        let response = ui.interact(
+            back,
+            ui.scope_id().with("import_page_back"),
+            egui::Sense::click(),
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::render::strings::resolve_string("back"),
+            )
+        });
+        if response.clicked() {
+            action = Some(ImportEntryPageAction::Back);
+        }
+        let title_rect = egui::Rect::from_min_max(
+            egui::pos2(back.right() + 16.0, bar.top()),
+            bar.right_bottom(),
+        );
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(title_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                let title = crate::render::strings::resolve_string(if adding_courses {
+                    "add_course_title"
+                } else {
+                    "create_table_title"
+                });
+                let mut format = text_format(TypeToken::TitleLarge);
+                format.color = scheme.on_background;
+                ui.add(
+                    egui::Label::new(egui::text::LayoutJob::single_section(title, format))
+                        .truncate(),
+                );
+            },
+        );
+        let core_style = if glass {
+            sleepy_core::prefs::store::UiStyle::LiquidGlass
+        } else {
+            sleepy_core::prefs::store::UiStyle::Classic
+        };
+        let entry = show_import_entry(
+            ui,
+            scheme,
+            state,
+            input_text,
+            adding_courses,
+            inline_error,
+            core_style,
+        );
+        if action.is_none() {
+            action = entry.map(ImportEntryPageAction::Entry);
+        }
+    });
+    action
 }
 
 /// 入口行视觉常量(ImportMethodRow/ImportMethodIcon, ImportSheet.kt:1003-1064)。
@@ -1162,6 +1414,8 @@ const FORMAT_CARD_TITLE_GAP: f32 = 8.0;
 const FORMAT_ROW_PAD_V: f32 = 3.0;
 const FORMAT_ROW_BUTTON: f32 = 48.0;
 const FORMAT_ROW_ICON_SIZE: f32 = 20.0;
+const GLASS_FORMAT_BUTTON: f32 = 44.0;
+const GLASS_FORMAT_ICON_SIZE: f32 = 22.0;
 const GLASS_FORMAT_TITLE_PAD_H: f32 = 16.0;
 const GLASS_FORMAT_TITLE_PAD_B: f32 = 8.0;
 /// regular 态名称列宽预留(按钮 48 + 右侧两道间距的近似折算)。
@@ -1359,16 +1613,16 @@ fn paint_format_row_glass(
     let desc_line_h = text_format(TypeToken::BodySmall)
         .line_height
         .unwrap_or(16.0);
-    let row_h = (line_h + desc_line_h + 2.0).max(FORMAT_ROW_BUTTON) + FORMAT_ROW_PAD_V * 2.0;
+    let row_h = (line_h + desc_line_h + 2.0).max(GLASS_FORMAT_BUTTON) + FORMAT_ROW_PAD_V * 2.0;
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, row_h), egui::Sense::hover());
     let text_left = rect.left() + GLASS_FORMAT_TITLE_PAD_H;
     let button_rect = egui::Rect::from_center_size(
         egui::pos2(
-            rect.right() - GLASS_FORMAT_TITLE_PAD_H - FORMAT_ROW_BUTTON / 2.0,
+            rect.right() - GLASS_FORMAT_TITLE_PAD_H - GLASS_FORMAT_BUTTON / 2.0,
             rect.center().y,
         ),
-        egui::vec2(FORMAT_ROW_BUTTON, FORMAT_ROW_BUTTON),
+        egui::vec2(GLASS_FORMAT_BUTTON, GLASS_FORMAT_BUTTON),
     );
     ui.painter().text(
         egui::pos2(text_left, rect.center().y - line_h / 2.0),
@@ -1390,14 +1644,31 @@ fn paint_format_row_glass(
             .with(("format_detail_glass", format.dbg_name())),
         egui::Sense::click(),
     );
-    crate::render::icons::paint_icon(
-        ui.painter(),
-        &crate::render::icons::INFO_OUTLINED,
-        egui::Rect::from_center_size(
-            button_rect.center(),
-            egui::vec2(FORMAT_ROW_ICON_SIZE, FORMAT_ROW_ICON_SIZE),
-        ),
-        scheme.on_surface_variant,
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            crate::render::strings::resolve_string("format_detail_content_desc"),
+        )
+    });
+    // GlasmioChromeBridge.kt:344-362 的 info.circle，22图形居中于44触达区。
+    let center = button_rect.center();
+    let tint = if ui.is_enabled() {
+        scheme.primary
+    } else {
+        with_alpha(scheme.primary, 0.38)
+    };
+    let radius = GLASS_FORMAT_ICON_SIZE * 0.5 - 1.0;
+    let stroke = egui::Stroke::new(1.5, tint);
+    ui.painter().circle_stroke(center, radius, stroke);
+    ui.painter()
+        .circle_filled(center + egui::vec2(0.0, -4.3), 1.1, tint);
+    ui.painter().line_segment(
+        [
+            center + egui::vec2(0.0, -0.8),
+            center + egui::vec2(0.0, 5.2),
+        ],
+        stroke,
     );
     if response.clicked() {
         Some(format)
@@ -1860,9 +2131,7 @@ const DIALOG_TEXT_BOTTOM_DP: f32 = 24.0;
 /// verticalScroll, onSurfaceVariant :1494-1501) → 经典动作路 Spacer 20 +
 /// DialogActionButtons(confirm「知道了」/ third「导出排查全量包」:1481-1487)
 /// → dumpProgress 非空时 Spacer 12 + 进度卡单点(:1508-1551)。
-/// nativeActions(:137 LiquidGlass 且有 glassHost)玻璃动作槽与 scrim/点外关闭
-/// 窗口层按桌面导入弹窗同款经典 Area+Frame 折算(paint_import_dialogs 先例),
-/// 玻璃光学分支归 CI。返回键(onDismissRequest)由宿主 Esc 链承接。
+/// 主题由页面公共作用域提供；无作用域时使用经典后备。
 pub fn show_jw_error_dialog(
     ctx: &egui::Context,
     scheme: &WakeUpColorScheme,
@@ -1870,60 +2139,111 @@ pub fn show_jw_error_dialog(
     dump_progress: Option<DiagDumpProgress>,
     locale: &str,
 ) -> Option<JwErrorDialogAction> {
+    let theme = crate::render::dialog_shell::current_dialog_theme(ctx).unwrap_or(
+        crate::render::dialog_shell::DialogTheme {
+            style: crate::shell::nav::UiStyle::Classic,
+            dark: ctx.global_style().visuals.dark_mode,
+            tier: None,
+        },
+    );
+    show_jw_error_dialog_themed(ctx, scheme, theme, message, dump_progress, locale)
+}
+
+fn jw_error_actions(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    glass: bool,
+    width: f32,
+    locale: &str,
+) -> Option<JwErrorDialogAction> {
+    use crate::render::dialog_actions::{
+        show_dialog_actions, show_glass_dialog_actions, DialogActionChoice, DialogActionSpec,
+    };
     use crate::render::strings::resolve_string_locale;
-    let mut action = None;
-    let dialog_width = ctx
-        .viewport_rect()
-        .width()
-        .clamp(DIALOG_MIN_WIDTH_DP, DIALOG_MAX_WIDTH_DP);
-    let content_width = dialog_width - 2.0 * DIALOG_PADDING_DP;
-    egui::Area::new(egui::Id::unique("jw_error_dialog"))
-        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-        .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(scheme.surface_container_high)
-                .corner_radius(corner_radius(ShapeToken::ExtraLarge))
-                .inner_margin(egui::Margin::same(DIALOG_PADDING_DP as i8))
+    let third = resolve_string_locale("jw_diag_export_btn", locale);
+    let confirm = resolve_string_locale("jw_err_dismiss", locale);
+    let spec = DialogActionSpec {
+        dismiss: None,
+        third: Some(&third),
+        confirm: &confirm,
+        destructive: false,
+        third_destructive: false,
+    };
+    let choice = if glass {
+        show_glass_dialog_actions(ui, scheme, &spec, width, true)
+    } else {
+        show_dialog_actions(ui, scheme, &spec, width)
+    };
+    match choice {
+        Some(DialogActionChoice::Third) => Some(JwErrorDialogAction::ExportDiagnostics),
+        Some(DialogActionChoice::Confirm | DialogActionChoice::Dismiss) => {
+            Some(JwErrorDialogAction::Dismiss)
+        }
+        None => None,
+    }
+}
+
+/// JwImportActivity.kt:1494-1555。经典动作在正文后20，玻璃动作独立；导出进度始终属于正文。
+pub fn show_jw_error_dialog_themed(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    message: &str,
+    dump_progress: Option<DiagDumpProgress>,
+    locale: &str,
+) -> Option<JwErrorDialogAction> {
+    use crate::render::dialog_shell::{dismiss_requested, themed_dialog};
+    let glass = theme.style == crate::shell::nav::UiStyle::LiquidGlass;
+    let (response, action) = themed_dialog(
+        ctx,
+        scheme,
+        theme,
+        egui::Id::unique("jw_error_dialog"),
+        &crate::render::strings::resolve_string_locale("jw_error_dialog_title", locale),
+        |ui, width| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let limit = crate::render::scroll_limit::scroll_area_height_limit(
+                320.0,
+                ctx.content_rect().height(),
+                if dump_progress.is_some() {
+                    360.0
+                } else {
+                    220.0
+                },
+            );
+            egui::ScrollArea::vertical()
+                .id_salt("jw_error_dialog_message")
+                .max_height(limit)
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    ui.set_width(content_width);
-                    ui.spacing_mut().item_spacing.y = 0.0;
                     styled_label(
                         ui,
-                        &resolve_string_locale("jw_error_dialog_title", locale),
-                        TypeToken::HeadlineSmall,
-                        scheme.on_surface,
+                        message,
+                        TypeToken::BodyMedium,
+                        scheme.on_surface_variant,
                     );
-                    ui.add_space(DIALOG_TITLE_BOTTOM_DP);
-                    egui::ScrollArea::vertical()
-                        .id_salt("jw_error_dialog_message")
-                        .max_height(320.0)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            styled_label(
-                                ui,
-                                message,
-                                TypeToken::BodyMedium,
-                                scheme.on_surface_variant,
-                            );
-                        });
-                    ui.add_space(20.0);
-                    let third = resolve_string_locale("jw_diag_export_btn", locale);
-                    let confirm = resolve_string_locale("jw_err_dismiss", locale);
-                    match dialog_action_buttons(ui, scheme, &third, &confirm, content_width) {
-                        Some(DialogButton::Third) => {
-                            action = Some(JwErrorDialogAction::ExportDiagnostics);
-                        }
-                        Some(DialogButton::Confirm) => action = Some(JwErrorDialogAction::Dismiss),
-                        None => {}
-                    }
-                    if let Some(progress) = dump_progress {
-                        ui.add_space(12.0);
-                        paint_diag_progress_card(ui, scheme, progress, locale);
-                    }
-                    ui.add_space(DIALOG_TEXT_BOTTOM_DP);
                 });
-        });
-    action
+            let classic = if glass {
+                None
+            } else {
+                ui.add_space(20.0);
+                jw_error_actions(ui, scheme, false, width, locale)
+            };
+            if let Some(progress) = dump_progress {
+                ui.add_space(12.0);
+                paint_diag_progress_card(ui, scheme, progress, locale);
+            }
+            classic
+        },
+        |ui, width, classic| {
+            if glass {
+                jw_error_actions(ui, scheme, true, width, locale)
+            } else {
+                classic
+            }
+        },
+    );
+    action.or_else(|| dismiss_requested(&response).then_some(JwErrorDialogAction::Dismiss))
 }
 
 // jw-outcomes 批: 跨弹窗复用(jw_catalog_notice 的「仍要尝试/关闭」两键布局

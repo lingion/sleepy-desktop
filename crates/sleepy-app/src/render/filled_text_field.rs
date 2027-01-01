@@ -78,6 +78,9 @@ pub struct FilledTextFieldOptions<'a> {
     pub lines: Option<(usize, usize)>,
     /// 稳定 id 来源,多实例同屏复用时用于区分持久状态。
     pub id_salt: Option<&'a str>,
+    /// 紧凑样式(安卓 DateTimePickers.kt TimePickerField compact): 标签恒在顶部居中,
+    /// 输入文字居中; 框内边距随宽度收窄。默认 false, 此时尺寸与原样一致。
+    pub compact: bool,
 }
 
 impl<'a> Default for FilledTextFieldOptions<'a> {
@@ -94,6 +97,7 @@ impl<'a> Default for FilledTextFieldOptions<'a> {
             width: None,
             lines: None,
             id_salt: None,
+            compact: false,
         }
     }
 }
@@ -126,6 +130,15 @@ pub fn filled_text_field(
     options: FilledTextFieldOptions<'_>,
 ) -> FilledTextFieldResponse {
     let width = options.width.unwrap_or_else(|| ui.available_width());
+    let pad = if options.compact {
+        if width < 68.0 {
+            2.0
+        } else {
+            4.0
+        }
+    } else {
+        HORIZONTAL_PADDING
+    };
     let trailing_width = if options.trailing_icon.is_some() {
         TRAILING_TOUCH_TARGET
     } else {
@@ -145,8 +158,7 @@ pub fn filled_text_field(
         .unwrap_or(0.0);
 
     let response = ui.vertical(|ui| {
-        let input_horizontal_span =
-            (width - 2.0 * HORIZONTAL_PADDING - trailing_width - suffix_width).max(1.0);
+        let input_horizontal_span = (width - 2.0 * pad - trailing_width - suffix_width).max(1.0);
         let has_label_for_sizing = options.label.map(|l| !l.is_empty()).unwrap_or(false);
 
         // 多行模式先按当前文字实际排版行数算框高(夹在最少/最多行之间);
@@ -194,9 +206,27 @@ pub fn filled_text_field(
 
         let has_label = options.label.map(|l| !l.is_empty()).unwrap_or(false);
         let value_empty = value.is_empty();
+        let input_token = if options.compact {
+            let medium_width = ui
+                .painter()
+                .layout_no_wrap(
+                    value.to_string(),
+                    text_format(TypeToken::BodyMedium).font_id,
+                    scheme.on_surface,
+                )
+                .size()
+                .x;
+            if medium_width + 2.0 * pad > width {
+                TypeToken::BodySmall
+            } else {
+                TypeToken::BodyMedium
+            }
+        } else {
+            TypeToken::BodyLarge
+        };
 
-        let input_right = rect.right() - HORIZONTAL_PADDING - trailing_width - suffix_width;
-        let input_left = rect.left() + HORIZONTAL_PADDING;
+        let input_right = rect.right() - pad - trailing_width - suffix_width;
+        let input_left = rect.left() + pad;
 
         // 先定出本输入框的稳定 id:有 id_salt 用持久 id,没有则走 egui
         // TextEdit 内部同款的 next_auto_id + skip_ahead_auto_ids(1) 回退,
@@ -214,9 +244,20 @@ pub fn filled_text_field(
         // 焦点或非空任一成立就走浮动布局,与下方标签绘制共用同一个判断,
         // 避免"标签已浮到顶部、输入区仍按居中布局"的错位。
         let focused_before_layout = options.enabled && ui.ctx().memory(|m| m.has_focus(field_id));
-        let is_floating = focused_before_layout || !value_empty;
+        let is_floating = options.compact || focused_before_layout || !value_empty;
 
-        let input_rect = if has_label {
+        let input_rect = if options.compact {
+            Rect::from_min_max(
+                Pos2::new(
+                    input_left,
+                    rect.top() + LABEL_FLOAT_TOP_PADDING + line_height(TypeToken::LabelSmall) + 2.0,
+                ),
+                Pos2::new(
+                    input_right,
+                    rect.bottom() - CONTENT_VERTICAL_PADDING_WITH_LABEL,
+                ),
+            )
+        } else if has_label {
             if is_floating {
                 let input_top = rect.top() + LABEL_FLOAT_TOP_PADDING + LABEL_SMALL_LINE_HEIGHT;
                 Rect::from_min_max(
@@ -246,7 +287,7 @@ pub fn filled_text_field(
             egui::TextEdit::multiline(value)
                 .id(field_id)
                 .frame(egui::Frame::NONE)
-                .font(text_format(TypeToken::BodyLarge).font_id)
+                .font(text_format(input_token).font_id)
                 .text_color(scheme.on_surface)
                 .interactive(options.enabled)
                 .desired_rows(1)
@@ -254,7 +295,7 @@ pub fn filled_text_field(
             egui::TextEdit::singleline(value)
                 .id(field_id)
                 .frame(egui::Frame::NONE)
-                .font(text_format(TypeToken::BodyLarge).font_id)
+                .font(text_format(input_token).font_id)
                 .text_color(scheme.on_surface)
                 .interactive(options.enabled)
         };
@@ -263,6 +304,9 @@ pub fn filled_text_field(
         }
         if options.password {
             text_edit = text_edit.password(true);
+        }
+        if options.compact {
+            text_edit = text_edit.align(egui::Align2::CENTER_CENTER);
         }
 
         // 光标颜色只在本组件局部样式里设置(聚焦 primary、出错 error),
@@ -305,7 +349,15 @@ pub fn filled_text_field(
 
         if let Some(label) = options.label.filter(|l| !l.is_empty()) {
             let label_color = descriptor_color(scheme, focused, options.error);
-            if is_floating {
+            if options.compact {
+                let font_id: FontId = text_format(TypeToken::LabelSmall).font_id;
+                let galley = painter.layout_no_wrap(label.to_string(), font_id, label_color);
+                let label_pos = Pos2::new(
+                    rect.center().x - galley.size().x / 2.0,
+                    rect.top() + LABEL_FLOAT_TOP_PADDING,
+                );
+                painter.galley(label_pos, galley, label_color);
+            } else if is_floating {
                 let font_id: FontId = text_format(TypeToken::BodySmall).font_id;
                 let galley = painter.layout_no_wrap(label.to_string(), font_id, label_color);
                 let label_pos = Pos2::new(input_left, rect.top() + LABEL_FLOAT_TOP_PADDING);

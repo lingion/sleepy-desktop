@@ -12487,7 +12487,7 @@ mod host_tables_wiring {
     }
 
     /// sheet_shell 外壳用 Rect(fill=surfaceContainerLow) 回标弹层外框,
-    /// 与 host_share_wiring::share_sheet_outer_rect 同口径。
+    /// 编辑页背后有同色大卡片, 所以取最后画的那个, 不能按面积取。
     fn period_share_sheet_outer_rect(out: &egui::FullOutput) -> egui::Rect {
         let scheme = sleepy_app::theme::palette::light_scheme();
         let shapes = host_topbar_icon_wiring::topbar_shapes(out);
@@ -12506,12 +12506,11 @@ mod host_tables_wiring {
                 egui::Shape::Rect(r)
                     if r.fill == scheme.surface_container_low && r.rect.contains(text_center) =>
                 {
-                    Some((r.rect.area(), r.rect))
+                    Some(r.rect)
                 }
                 _ => None,
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, rect)| rect)
+            .next_back()
             .expect("分享面板外框矩形")
     }
 

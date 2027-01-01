@@ -537,6 +537,7 @@ pub struct PreviewDialogState {
     append_conflicts: bool,
     diagnostics_expanded: bool,
     is_applying: bool,
+    pending_apply: Option<(u64, bool, bool)>,
 }
 
 impl PreviewDialogState {
@@ -547,6 +548,7 @@ impl PreviewDialogState {
             append_conflicts: false,     // L1401 mutableStateOf(false)
             diagnostics_expanded: false, // L1402 mutableStateOf(false)
             is_applying: false,
+            pending_apply: None,
         }
     }
 
@@ -574,15 +576,41 @@ impl PreviewDialogState {
     }
 
     pub fn set_backup_original(&mut self, value: bool) {
-        self.backup_original = value;
+        if !self.is_applying {
+            self.backup_original = value;
+        }
     }
 
     pub fn set_append_conflicts(&mut self, value: bool) {
-        self.append_conflicts = value;
+        if !self.is_applying {
+            self.append_conflicts = value;
+        }
     }
 
     pub fn set_applying(&mut self, value: bool) {
         self.is_applying = value;
+        if !value {
+            self.pending_apply = None;
+        }
+    }
+
+    /// 锁定一次决定；先让下一帧真实绘制禁用态，再允许同步提交。
+    pub fn announce_apply(&mut self, frame: u64) -> bool {
+        let Some((backup, append)) = self.apply() else {
+            return false;
+        };
+        self.is_applying = true;
+        self.pending_apply = Some((frame, backup, append));
+        true
+    }
+
+    pub fn take_ready_apply(&mut self, frame: u64) -> Option<(bool, bool)> {
+        let (announced, backup, append) = self.pending_apply?;
+        if frame <= announced.saturating_add(1) {
+            return None;
+        }
+        self.pending_apply = None;
+        Some((backup, append))
     }
 
     pub fn toggle_diagnostics(&mut self) {
