@@ -17,8 +17,23 @@ fn p10_scenes_cover_live_controls_and_page_insets_in_four_themes() {
     assert_eq!(scenes.len(), 56);
     for target in scenes {
         let mut frame = targets::compose_target_frame(&target);
-        assert!(frame.primitives.iter().any(|primitive| matches!(&primitive.primitive, egui::epaint::Primitive::Mesh(mesh) if !mesh.indices.is_empty())), "{} must paint production content", target.id);
+        let has_visible_text = frame.primitives.iter().any(|primitive| {
+            if let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive {
+                mesh.vertices.iter().any(|vertex| {
+                    vertex.uv != egui::epaint::WHITE_UV
+                        && vertex.color.a() > 0
+                        && primitive.clip_rect.contains(vertex.pos)
+                })
+            } else {
+                false
+            }
+        });
         frame.textures_delta.clear();
+        assert!(
+            has_visible_text,
+            "{} must paint visible production text",
+            target.id
+        );
     }
 }
 
