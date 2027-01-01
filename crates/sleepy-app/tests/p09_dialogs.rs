@@ -273,3 +273,67 @@ fn g101_drawing_halo_reserves_scaled_edges_inside_narrow_viewport() {
         assert!(visual.right() <= viewport - 16.0);
     }
 }
+
+fn editor_frame(
+    ctx: &Context,
+    time: f64,
+    editor: &mut sleepy_app::screens::edit::course_editor::CourseEditor,
+) -> egui::FullOutput {
+    use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
+    ctx.run_ui(input(time), |ui| {
+        let dialog_ctx = ui.ctx().clone();
+        with_dialog_theme(
+            &dialog_ctx,
+            DialogTheme {
+                style: UiStyle::LiquidGlass,
+                dark: false,
+                tier: None,
+            },
+            || {
+                sleepy_app::render::edit_paint::show_course_editor(
+                    ui,
+                    &light_scheme(),
+                    editor,
+                    false,
+                    false,
+                    "",
+                    sleepy_core::time_table::DEFAULT_TIME_JSON,
+                    16,
+                    true,
+                );
+            },
+        );
+    })
+}
+
+fn assert_glass_editor_panel(
+    ctx: &Context,
+    editor: &mut sleepy_app::screens::edit::course_editor::CourseEditor,
+    title: &str,
+) {
+    let _ = editor_frame(ctx, 0.0, editor);
+    let _ = editor_frame(ctx, 0.1, editor);
+    let out = editor_frame(ctx, 0.2, editor);
+    assert!(out.shapes.iter().any(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.corner_radius.nw == 34 && (rect.rect.width() - 320.0).abs() < 0.5)));
+    let title = out
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(t) if t.galley.job.text == title => Some(t),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(title.galley.job.sections[0].format.font_id.size, 17.0);
+}
+
+#[test]
+fn m208_delete_course_uses_shared_glass_shell() {
+    let mut editor =
+        sleepy_app::screens::edit::course_editor::CourseEditor::new(None, None, None, 12);
+    editor.delete_confirm = true;
+    assert_glass_editor_panel(
+        &context(),
+        &mut editor,
+        &sleepy_app::render::strings::resolve_string("confirm_delete"),
+    );
+}

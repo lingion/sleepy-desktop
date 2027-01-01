@@ -1090,49 +1090,95 @@ pub fn show_course_editor(
     }
     // 删除课程确认弹窗。
     if editor.delete_confirm {
-        let name = editor
-            .editing_course
-            .as_ref()
-            .map(|c| c.course_name.clone())
-            .unwrap_or_default();
-        let mut answer = None;
-        let should_close = course_edit_modal(
-            ui,
-            scheme,
-            egui::Id::unique("course_edit_delete_confirm"),
-            &resolve_string("confirm_delete"),
-            |ui, content_width| {
-                styled_label(
-                    ui,
-                    &fill("delete_course_confirm", &[&name]),
-                    TypeToken::BodyMedium,
-                    scheme.on_surface_variant,
-                );
-                ui.add_space(28.0);
-                let confirm_label = resolve_string("delete");
-                let dismiss_label = resolve_string("cancel");
-                let spec = DialogActionSpec {
-                    dismiss: Some(dismiss_label.as_str()),
-                    third: None,
-                    confirm: &confirm_label,
-                    destructive: true,
-                    third_destructive: false,
-                };
-                if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
-                    answer = Some(match choice {
-                        DialogActionChoice::Confirm => CourseEditAction::ConfirmDeleteCourse,
-                        DialogActionChoice::Dismiss | DialogActionChoice::Third => {
+        if let Some(theme) = editor_glass_theme(ui, glass) {
+            let name = editor
+                .editing_course
+                .as_ref()
+                .map(|course| course.course_name.as_str())
+                .unwrap_or_default();
+            actions.extend(glass_editor_dialog(
+                ui,
+                scheme,
+                theme,
+                egui::Id::unique("course_edit_delete_confirm"),
+                &resolve_string("confirm_delete"),
+                |ui, _| {
+                    crate::render::dialog_shell::glass_body_label(
+                        ui,
+                        &fill("delete_course_confirm", &[name]),
+                        scheme.on_surface_variant,
+                    )
+                },
+                |ui, width, ()| {
+                    let dismiss = resolve_string("cancel");
+                    let confirm = resolve_string("delete");
+                    show_dialog_actions(
+                        ui,
+                        scheme,
+                        &DialogActionSpec {
+                            dismiss: Some(&dismiss),
+                            third: None,
+                            confirm: &confirm,
+                            destructive: true,
+                            third_destructive: false,
+                        },
+                        width,
+                    )
+                    .map(|choice| {
+                        if choice == DialogActionChoice::Confirm {
+                            CourseEditAction::ConfirmDeleteCourse
+                        } else {
                             CourseEditAction::CancelDeleteCourse
                         }
-                    });
-                }
-                ui.add_space(24.0);
-            },
-        );
-        if should_close && answer.is_none() {
-            answer = Some(CourseEditAction::CancelDeleteCourse);
+                    })
+                },
+                CourseEditAction::CancelDeleteCourse,
+            ));
+        } else {
+            let name = editor
+                .editing_course
+                .as_ref()
+                .map(|c| c.course_name.clone())
+                .unwrap_or_default();
+            let mut answer = None;
+            let should_close = course_edit_modal(
+                ui,
+                scheme,
+                egui::Id::unique("course_edit_delete_confirm"),
+                &resolve_string("confirm_delete"),
+                |ui, content_width| {
+                    styled_label(
+                        ui,
+                        &fill("delete_course_confirm", &[&name]),
+                        TypeToken::BodyMedium,
+                        scheme.on_surface_variant,
+                    );
+                    ui.add_space(28.0);
+                    let confirm_label = resolve_string("delete");
+                    let dismiss_label = resolve_string("cancel");
+                    let spec = DialogActionSpec {
+                        dismiss: Some(dismiss_label.as_str()),
+                        third: None,
+                        confirm: &confirm_label,
+                        destructive: true,
+                        third_destructive: false,
+                    };
+                    if let Some(choice) = show_dialog_actions(ui, scheme, &spec, content_width) {
+                        answer = Some(match choice {
+                            DialogActionChoice::Confirm => CourseEditAction::ConfirmDeleteCourse,
+                            DialogActionChoice::Dismiss | DialogActionChoice::Third => {
+                                CourseEditAction::CancelDeleteCourse
+                            }
+                        });
+                    }
+                    ui.add_space(24.0);
+                },
+            );
+            if should_close && answer.is_none() {
+                answer = Some(CourseEditAction::CancelDeleteCourse);
+            }
+            actions.extend(answer);
         }
-        actions.extend(answer);
     }
     // 改组色确认弹窗。
     if let Some(hex) = editor.pending_group_color_hex.clone() {
@@ -1393,6 +1439,40 @@ pub fn show_course_editor(
         actions.extend(answer);
     }
     actions
+}
+
+fn editor_glass_theme(ui: &Ui, glass: bool) -> Option<crate::render::dialog_shell::DialogTheme> {
+    glass.then(|| {
+        crate::render::dialog_shell::current_dialog_theme(ui.ctx()).unwrap_or(
+            crate::render::dialog_shell::DialogTheme {
+                style: crate::shell::nav::UiStyle::LiquidGlass,
+                dark: ui.visuals().dark_mode,
+                tier: None,
+            },
+        )
+    })
+}
+
+fn glass_editor_dialog<B>(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    theme: crate::render::dialog_shell::DialogTheme,
+    id: egui::Id,
+    title: &str,
+    body: impl FnOnce(&mut Ui, f32) -> B,
+    buttons: impl FnOnce(&mut Ui, f32, B) -> Option<CourseEditAction>,
+    cancel: CourseEditAction,
+) -> Option<CourseEditAction> {
+    let (response, action) = crate::render::dialog_shell::themed_dialog(
+        ui.ctx(),
+        scheme,
+        theme,
+        id,
+        title,
+        body,
+        buttons,
+    );
+    action.or_else(|| crate::render::dialog_shell::dismiss_requested(&response).then_some(cancel))
 }
 
 fn parse_ok(v: &str) -> bool {
