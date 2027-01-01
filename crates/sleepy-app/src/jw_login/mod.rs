@@ -10,6 +10,7 @@
 
 pub mod bridge_script;
 pub mod capture_bridge;
+pub mod capture_feedback;
 pub mod config;
 pub mod cookie_bridge;
 pub mod cookies;

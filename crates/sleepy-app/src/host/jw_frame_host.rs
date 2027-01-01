@@ -110,6 +110,7 @@ pub fn route_capture_result(
 /// captureWithRetry 宿主状态机。时钟闭包 = epoch 毫秒 (与 JwFetchRuntime
 /// 同款假时钟测试面); locale 决定 hint 文案 zh/en。
 pub struct JwFrameHost<F: Fn() -> i64 + Clone> {
+    completed_result: Option<FrameCaptureResult>,
     now: F,
     locale: String,
     declared_type: Option<String>,
@@ -124,6 +125,7 @@ pub struct JwFrameHost<F: Fn() -> i64 + Clone> {
 impl<F: Fn() -> i64 + Clone> JwFrameHost<F> {
     pub fn new(now: F, locale: &str) -> Self {
         Self {
+            completed_result: None,
             now,
             locale: locale.to_owned(),
             declared_type: None,
@@ -136,6 +138,7 @@ impl<F: Fn() -> i64 + Clone> JwFrameHost<F> {
 
     /// onCapturePage T7 入口 (:816): retry 从 0 计, 返回待注入脚本。
     pub fn request_capture(&mut self, declared_type: Option<&str>, current_url: &str) -> String {
+        self.completed_result = None;
         self.declared_type = declared_type.map(str::to_owned);
         self.current_url = current_url.to_owned();
         self.retry_count = 0;
@@ -165,17 +168,25 @@ impl<F: Fn() -> i64 + Clone> JwFrameHost<F> {
             ),
         };
         match capture_with_retry_step(&result, self.retry_count) {
-            RetryAction::Done(done) => route_capture_result(
-                done,
-                self.declared_type.as_deref(),
-                &self.current_url,
-                &self.locale,
-            ),
+            RetryAction::Done(done) => {
+                self.completed_result = Some(done.clone());
+                route_capture_result(
+                    done,
+                    self.declared_type.as_deref(),
+                    &self.current_url,
+                    &self.locale,
+                )
+            }
             RetryAction::RetryAfterMs(ms) => {
                 self.retry_due_ms = Some((self.now)() + ms as i64);
                 FrameHostOutcome::RetryScheduled(ms)
             }
         }
+    }
+
+    /// 成功交付也保留完整帧结果，供宿主的内存诊断快照消费。
+    pub fn take_capture_result(&mut self) -> Option<FrameCaptureResult> {
+        self.completed_result.take()
     }
 
     /// 宿主每帧驱动: 到期 → retry_count+1 并重发脚本 (基线 :2981
