@@ -165,3 +165,54 @@ fn entity_mapper_must_reject_invalid_coordinates_rather_than_move_courses() {
     assert_eq!(ok[0].color, "#FF123456");
     assert!(!ok[0].own_time);
 }
+
+#[test]
+fn actual_time_import_does_not_mark_regular_nodes_as_edge_nodes() {
+    // Android b356e2349 JwImportViewModel.kt:660-680 只给 ownTime 与
+    // isIrregularTime 赋 hasActualTime, isIrregularNode 沿用 CourseEntity.kt:104
+    // 的 false 默认值。两种导入都保留原节次和跨度。
+    for (start, end, expected_actual) in [("", "", false), ("08:15", "09:50", true)] {
+        let jw = Course {
+            start_time: start.into(),
+            end_time: end.into(),
+            ..Course::new("实验", "A101", "王老师", 3, 5, 6, 2, 8)
+        };
+        let entities = to_course_entities(&[jw], 9, "#FF6750A4").unwrap();
+        assert_eq!(entities.len(), 1);
+        let entity = &entities[0];
+        assert_eq!(entity.own_time, expected_actual);
+        assert_eq!(entity.is_irregular_time(), expected_actual);
+        assert!(!entity.is_irregular_node);
+        assert_eq!((entity.start_node, entity.step), (5, 2));
+        assert_eq!(entity.start_time, start);
+        assert_eq!(entity.end_time, end);
+    }
+}
+
+#[test]
+fn existing_course_edge_flags_stay_readable_in_database_and_entity_json() {
+    // 映射器只影响新导入。旧记录的边缘标志仍由原列和原 JSON 字段读取,
+    // 不因 ownTime=true 被重算、清零或触发 schema 迁移。
+    let conn = sleepy_core::db::open_memory().unwrap();
+    let table_id =
+        sleepy_core::db::insert_time_table(&conn, &sleepy_core::model::TimeTable::default())
+            .unwrap();
+    for edge in [true, false] {
+        let existing = sleepy_core::model::Course {
+            table_id,
+            group_id: "legacy".into(),
+            course_name: "旧课".into(),
+            own_time: true,
+            is_irregular_node: edge,
+            start_time: "08:15".into(),
+            end_time: "09:50".into(),
+            ..sleepy_core::model::Course::default()
+        };
+        let id = sleepy_core::db::insert_course(&conn, &existing).unwrap();
+        let expected = sleepy_core::model::Course { id, ..existing };
+        assert_eq!(sleepy_core::db::get_course(&conn, id).unwrap(), expected);
+        let json = serde_json::to_string(&expected).unwrap();
+        let restored: sleepy_core::model::Course = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored, expected);
+    }
+}
