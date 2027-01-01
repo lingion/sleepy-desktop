@@ -2713,7 +2713,8 @@ fn format_help_uses_glass_shell_in_glass_style() {
         },
     ];
     let _ = run_frame(press);
-    let mut release = base(5.0);
+    // egui 按下超过 0.8 秒不算单击。
+    let mut release = base(4.1);
     release.events = vec![egui::Event::PointerButton {
         pos: close_center,
         button: egui::PointerButton::Primary,
