@@ -111,25 +111,26 @@ fn mine_page_keeps_resource_keys_until_paint() {
         update_notice_visible: true,
         ..MineInput::default()
     });
-    assert_locale_roundtrip(
-        &[],
-        &[
-            "我的",
-            "管理你的课表与设置",
-            "液态玻璃",
-            "周视图",
-            "已开启",
-            "有新版本",
-        ],
-        |ui| {
-            let _ = show_mine_page(
-                ui,
-                &light_scheme(),
-                SettingsStyle::resolve(false, false),
-                &view,
-            );
-        },
-    );
+    for style in [
+        SettingsStyle::resolve(false, false),
+        SettingsStyle::resolve(true, false),
+        SettingsStyle::resolve(true, true),
+    ] {
+        assert_locale_roundtrip(
+            &[],
+            &[
+                "我的",
+                "管理你的课表与设置",
+                "液态玻璃",
+                "周视图",
+                "已开启",
+                "有新版本",
+            ],
+            |ui| {
+                let _ = show_mine_page(ui, &light_scheme(), style, &view);
+            },
+        );
+    }
 }
 
 #[test]
