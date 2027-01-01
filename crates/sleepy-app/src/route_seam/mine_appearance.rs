@@ -39,13 +39,10 @@ pub(crate) fn paint(
                 app.repo.prefs_mut().set_theme_mode(effect.new_mode);
                 // :193 onThemeModeChange(mode) — 宿主会话态同步回调对位。
                 app.appearance_mode = effect.new_mode.to_owned();
-                app.pipeline.request_widgets_refresh();
                 if effect.recalc_courses {
-                    // TODO(G10-016 后续批次): :199 recalcAllCourses() 在桌面尚无对位管线
-                    // (跨课程持久化色相重算落在 host/repo.rs, 不在本批文件范围 `appearance.rs`
-                    // 内), 此处先完成可调用+可测的换档决策与持久化, 重算接线留给对应批次补齐,
-                    // 不在此处臆造行为。
+                    app.repo.recalc_all_course_hues();
                 }
+                app.pipeline.request_widgets_refresh();
             }
         }
         Some(AppearancePageAction::Grid(grid)) => {

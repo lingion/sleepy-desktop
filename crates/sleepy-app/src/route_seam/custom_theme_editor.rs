@@ -12,6 +12,7 @@ use sleepy_app::theme::custom::{
     ROLE_TERTIARY,
 };
 use sleepy_app::theme::palette::WakeUpColorScheme;
+use sleepy_core::prefs::keys::COURSE_COLOR_MODE_FOLLOW_THEME;
 
 pub(crate) struct PageState {
     session_id: egui::Id,
@@ -25,7 +26,11 @@ pub(crate) struct PageState {
 pub(crate) fn dispatch_grid(app: &mut ShellApp, action: GridAction) {
     match action {
         GridAction::Apply(key) => {
+            let previous = app.repo.prefs().get_theme_key();
             app.repo.prefs_mut().set_theme_key(&key);
+            if previous != key {
+                recalc_hues_if_following_theme(app);
+            }
             app.pipeline.request_widgets_refresh();
         }
         GridAction::New => open(app, None),
@@ -34,6 +39,13 @@ pub(crate) fn dispatch_grid(app: &mut ShellApp, action: GridAction) {
                 open(app, Some(theme));
             }
         }
+    }
+}
+
+/// 主题主色变化后, 跟随主题档要整体重排课程色相 (AppearanceScreen.kt:161-163)。
+fn recalc_hues_if_following_theme(app: &mut ShellApp) {
+    if app.repo.prefs().get_course_color_mode() == COURSE_COLOR_MODE_FOLLOW_THEME {
+        app.repo.recalc_all_course_hues();
     }
 }
 
@@ -140,6 +152,7 @@ pub(crate) fn paint(
                 let key = editor_saved_key(&saved.id);
                 CustomThemeStore::save(app.repo.prefs_mut().store_mut(), saved);
                 app.repo.prefs_mut().set_theme_key(&key);
+                recalc_hues_if_following_theme(app);
                 app.custom_theme_editor = None;
                 app.close_subpage();
                 return;
@@ -216,6 +229,7 @@ fn paint_dialog(
             CustomThemeStore::delete(app.repo.prefs_mut().store_mut(), &id);
             if let Some(key) = fallback {
                 app.repo.prefs_mut().set_theme_key(key);
+                recalc_hues_if_following_theme(app);
             }
             app.custom_theme_editor = None;
             app.close_subpage();
