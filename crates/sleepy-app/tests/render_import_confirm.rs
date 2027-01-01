@@ -1,0 +1,143 @@
+//! P05 真实帧与指针回归；执行由 CI 完成。
+use egui::{Context, Event, FullOutput, Pos2, RawInput, Rect, Shape};
+use sleepy_app::render::dialog_shell::DialogTheme;
+use sleepy_app::render::import_confirm::{show_pure_period_dialog, ImportConfirmAction};
+use sleepy_app::render::strings::resolve_string;
+use sleepy_app::shell::nav::UiStyle;
+use sleepy_app::theme::palette::light_scheme;
+
+fn context() -> Context {
+    let ctx = Context::default();
+    sleepy_app::theme::fonts::install_fonts(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
+    ctx
+}
+
+fn theme(style: UiStyle) -> DialogTheme {
+    DialogTheme {
+        style,
+        dark: false,
+        tier: None,
+    }
+}
+
+fn frame<T>(
+    ctx: &Context,
+    events: Vec<Event>,
+    mut paint: impl FnMut(&mut egui::Ui) -> T,
+) -> (FullOutput, T) {
+    let mut value = None;
+    let mut output = ctx.run_ui(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 960.0))),
+            time: Some(ctx.cumulative_frame_nr() as f64),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            value = Some(paint(ui));
+        },
+    );
+    output.textures_delta.clear();
+    (output, value.expect("frame rendered"))
+}
+
+fn texts(output: &FullOutput) -> Vec<(String, Rect)> {
+    fn walk(shape: &Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            Shape::Text(text) => out.push((
+                text.galley.job.text.clone(),
+                Rect::from_min_size(text.pos, text.galley.size()),
+            )),
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for shape in &output.shapes {
+        walk(&shape.shape, &mut out);
+    }
+    out
+}
+
+fn warm<T>(ctx: &Context, mut paint: impl FnMut(&mut egui::Ui) -> T) -> FullOutput {
+    let mut output = FullOutput::default();
+    for _ in 0..3 {
+        output = frame(ctx, vec![], &mut paint).0;
+    }
+    output
+}
+
+fn click<T>(
+    ctx: &Context,
+    output: &FullOutput,
+    label: &str,
+    mut paint: impl FnMut(&mut egui::Ui) -> T,
+) -> (FullOutput, T) {
+    let pos = texts(output)
+        .into_iter()
+        .find(|(text, _)| text == label)
+        .unwrap_or_else(|| panic!("missing {label}"))
+        .1
+        .center();
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    frame(
+        ctx,
+        vec![Event::PointerMoved(pos), button(true)],
+        &mut paint,
+    );
+    frame(ctx, vec![button(false)], paint)
+}
+
+#[test]
+fn g05_014_pure_period_validates_name_and_keeps_cancel_reachable_in_both_themes() {
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        let ctx = context();
+        let scheme = light_scheme();
+        let names = vec!["Existing".to_owned()];
+        let mut name = " Existing ".to_owned();
+        let mut paint = |ui: &mut egui::Ui| {
+            show_pure_period_dialog(ui.ctx(), &scheme, theme(style), &mut name, &names, false)
+        };
+        let output = warm(&ctx, &mut paint);
+        assert!(texts(&output)
+            .iter()
+            .any(|(text, _)| text == &resolve_string("period_table_name_taken")));
+        let (output, action) = click(
+            &ctx,
+            &output,
+            &resolve_string("period_table_import_confirm"),
+            &mut paint,
+        );
+        assert_eq!(action, None, "duplicate name cannot confirm");
+        let (_, action) = click(&ctx, &output, &resolve_string("cancel"), paint);
+        assert_eq!(action, Some(ImportConfirmAction::Dismiss));
+    }
+}
+
+#[test]
+fn g05_014_pure_period_confirms_once_and_busy_blocks_actions() {
+    for style in [UiStyle::Classic, UiStyle::LiquidGlass] {
+        for busy in [false, true] {
+            let ctx = context();
+            let scheme = light_scheme();
+            let mut name = "New period".to_owned();
+            let mut paint = |ui: &mut egui::Ui| {
+                show_pure_period_dialog(ui.ctx(), &scheme, theme(style), &mut name, &[], busy)
+            };
+            let output = warm(&ctx, &mut paint);
+            let (_, action) = click(
+                &ctx,
+                &output,
+                &resolve_string("period_table_import_confirm"),
+                &mut paint,
+            );
+            assert_eq!(action, (!busy).then_some(ImportConfirmAction::Confirm));
+        }
+    }
+}

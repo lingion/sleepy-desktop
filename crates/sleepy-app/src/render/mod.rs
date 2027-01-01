@@ -17,6 +17,7 @@ pub mod golden_meta;
 pub mod grid_card_paint;
 pub mod icons;
 pub mod import;
+pub mod import_confirm;
 pub mod jw_catalog_notice;
 pub mod jw_glass;
 pub mod jw_glass_interaction;
