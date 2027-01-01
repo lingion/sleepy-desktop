@@ -6,6 +6,7 @@
 use egui::epaint::ClippedShape;
 use egui::{pos2, vec2, Context, RawInput, Rect, Shape};
 use sleepy_app::render::settings::{show_appearance_sections, show_mine_page};
+use sleepy_app::render::strings::resolve_string;
 use sleepy_app::screens::mine::model::{build_mine_view_model, MineInput};
 use sleepy_app::screens::mine::settings::layout::SettingsStyle;
 use sleepy_app::theme::fonts::install_fonts;
@@ -69,7 +70,7 @@ fn mine_title_and_card(style: SettingsStyle) -> (Rect, Rect) {
     let shapes = run_in_pane(|ui| {
         let _ = show_mine_page(ui, &scheme, style, &view);
     });
-    let title = text_rect(&shapes, &view.sections[0].title).expect("title");
+    let title = text_rect(&shapes, &resolve_string(&view.sections[0].title)).expect("title");
     let card = card_below(&shapes, &scheme, title.min.y);
     (title, card)
 }

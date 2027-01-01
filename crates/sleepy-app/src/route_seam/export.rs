@@ -311,7 +311,12 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
         _ => Vec::new(),
     };
 
-    styled_label(ui, EXPORT_TITLE, TypeToken::TitleMedium, scheme.on_surface);
+    styled_label(
+        ui,
+        &resolve_string(EXPORT_TITLE),
+        TypeToken::TitleMedium,
+        scheme.on_surface,
+    );
     ui.add_space(8.0);
 
     if is_empty_state(&target, &period_tables) {
@@ -319,7 +324,7 @@ pub(crate) fn paint(app: &mut ShellApp, ui: &mut egui::Ui, scheme: &WakeUpColorS
             ui.add_space(48.0);
             styled_label(
                 ui,
-                EXPORT_NO_TABLE,
+                &resolve_string(EXPORT_NO_TABLE),
                 TypeToken::BodyMedium,
                 scheme.on_surface_variant,
             );
@@ -461,7 +466,12 @@ fn paint_schedule_groups(
     for entry in ScheduleExportEntry::ORDER {
         if let Some(title) = entry.group_title() {
             ui.add_space(4.0);
-            styled_label(ui, title, TypeToken::LabelSmall, scheme.on_surface_variant);
+            styled_label(
+                ui,
+                &resolve_string(title),
+                TypeToken::LabelSmall,
+                scheme.on_surface_variant,
+            );
             ui.add_space(4.0);
         }
         let text = entry.text();
@@ -885,7 +895,7 @@ fn paint_picker_row(
                     if let Some(subtitle) = subtitle {
                         styled_label(
                             ui,
-                            subtitle,
+                            &resolve_string(subtitle),
                             TypeToken::LabelSmall,
                             if is_selected {
                                 scheme.on_primary_container
@@ -998,7 +1008,33 @@ mod tests {
             let mut texts = export_painted_text(&mut empty, 0);
             texts.extend(export_painted_text(&mut app, 1));
             texts.extend(export_painted_text(&mut app, 2));
+            for key in [
+                EXPORT_TITLE,
+                EXPORT_NO_TABLE,
+                EXPORT_PICK_TABLE,
+                EXPORT_CURRENT_TABLE_BADGE,
+                PERIOD_TABLES_TITLE,
+                SETTINGS_EXPORT_SHARING,
+                SETTINGS_EXPORT_CALENDAR_ASSISTANTS,
+            ] {
+                assert!(!texts.iter().any(|text| text == key), "unresolved {key}");
+            }
             if locale == "en" {
+                for expected in [
+                    "Export Timetable/Bell Schedule",
+                    "No schedule available to export",
+                    "Choose a timetable to export",
+                    "Current timetable",
+                    "0 courses · Term starts 2026-09-07",
+                    "Bell schedule · 8 periods/day",
+                    "Sharing",
+                    "Calendar and assistants",
+                ] {
+                    assert!(
+                        texts.iter().any(|text| text == expected),
+                        "missing {expected}: {texts:?}"
+                    );
+                }
                 for text in &texts {
                     let fixed = text.replace("用户课表", "").replace("用户作息", "");
                     assert!(
