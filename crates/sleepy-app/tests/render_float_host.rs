@@ -51,15 +51,16 @@ fn float_actions_delete_is_clickable_and_keeps_popup_press_out_of_outside_dismis
             ..Default::default()
         };
         let mut positions = Vec::new();
+        let mut recorded = egui::FullOutput::default();
         for time in [0.0, 0.01] {
-            let mut output = ctx.run_ui(input(time, vec![]), |ui| {
+            recorded.append(ctx.run_ui(input(time, vec![]), |ui| {
                 assert_eq!(show_float_actions(ui, &mut state, origin, stacked), None);
-            });
+            }));
             if time > 0.0 {
                 positions = ["occurrence_adjust", "occurrence_delete"]
                     .iter()
                     .map(|key| {
-                        output
+                        recorded
                             .shapes
                             .iter()
                             .find_map(|s| match &s.shape {
@@ -74,7 +75,6 @@ fn float_actions_delete_is_clickable_and_keeps_popup_press_out_of_outside_dismis
                     })
                     .collect();
             }
-            output.textures_delta.clear();
         }
         let [adjust, delete] = positions.as_slice() else {
             unreachable!()
@@ -122,7 +122,7 @@ fn float_actions_delete_is_clickable_and_keeps_popup_press_out_of_outside_dismis
         assert!(state.course.is_some());
         for (time, pressed) in [(0.02, true), (0.03, false)] {
             let mut action = None;
-            let mut output = ctx.run_ui(
+            recorded.append(ctx.run_ui(
                 input(
                     time,
                     vec![
@@ -138,7 +138,7 @@ fn float_actions_delete_is_clickable_and_keeps_popup_press_out_of_outside_dismis
                 |ui| {
                     action = show_float_actions(ui, &mut state, origin, stacked);
                 },
-            );
+            ));
             assert_eq!(
                 action,
                 if pressed {
@@ -147,7 +147,271 @@ fn float_actions_delete_is_clickable_and_keeps_popup_press_out_of_outside_dismis
                     Some(FloatAction::Delete)
                 }
             );
-            output.textures_delta.clear();
+        }
+        recorded.textures_delta.clear();
+    }
+}
+
+fn action_appearance(
+    glass: bool,
+    dark: bool,
+    tier: Option<sleepy_glass::pipeline::decide::PipelineTier>,
+    scale: f32,
+) -> sleepy_app::render::float_host::FloatActionAppearance {
+    sleepy_app::render::float_host::FloatActionAppearance {
+        theme: sleepy_app::theme::mode::ThemeResolution {
+            scheme: if dark {
+                sleepy_app::theme::palette::dark_scheme()
+            } else {
+                sleepy_app::theme::palette::light_scheme()
+            },
+            dark,
+            ui_style: if glass {
+                sleepy_core::prefs::store::UiStyle::LiquidGlass
+            } else {
+                sleepy_core::prefs::store::UiStyle::Classic
+            },
+        },
+        tier,
+        scale,
+    }
+}
+
+fn action_input(time: f64, events: Vec<egui::Event>) -> egui::RawInput {
+    egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800.0, 600.0),
+        )),
+        time: Some(time),
+        events,
+        ..Default::default()
+    }
+}
+
+fn action_frame(
+    ctx: &egui::Context,
+    state: &mut CourseFloatState,
+    appearance: &sleepy_app::render::float_host::FloatActionAppearance,
+    stacked: bool,
+    input: egui::RawInput,
+) -> (
+    egui::FullOutput,
+    Option<sleepy_app::render::float_host::FloatAction>,
+) {
+    let mut action = None;
+    let output = ctx.run_ui(input, |ui| {
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0, egui::Color32::BLUE);
+        action = sleepy_app::render::float_host::show_float_actions_with_material(
+            ui,
+            state,
+            egui::pos2(220.0, 180.0),
+            stacked,
+            appearance,
+        );
+    });
+    (output, action)
+}
+
+fn settled_actions(
+    ctx: &egui::Context,
+    state: &mut CourseFloatState,
+    appearance: &sleepy_app::render::float_host::FloatActionAppearance,
+    stacked: bool,
+) -> egui::FullOutput {
+    let mut output = egui::FullOutput::default();
+    for time in [0.0, 1.0, 2.0] {
+        output.append(action_frame(ctx, state, appearance, stacked, action_input(time, vec![])).0);
+    }
+    output
+}
+
+#[test]
+fn float_capsules_use_shared_material_only_with_glass_theme_and_capability() {
+    use sleepy_glass::pipeline::decide::PipelineTier;
+    for dark in [false, true] {
+        for stacked in [false, true] {
+            for (glass, tier, callbacks) in [
+                (false, Some(PipelineTier::Full), 0),
+                (true, None, 0),
+                (true, Some(PipelineTier::TintOnly), 0),
+                (true, Some(PipelineTier::Full), if stacked { 2 } else { 1 }),
+                (
+                    true,
+                    Some(PipelineTier::BlurVibrancy),
+                    if stacked { 2 } else { 1 },
+                ),
+            ] {
+                let ctx = egui::Context::default();
+                sleepy_app::theme::fonts::install_fonts(&ctx);
+                let appearance = action_appearance(glass, dark, tier, 1.0);
+                let mut output = settled_actions(&ctx, &mut lifted_state(), &appearance, stacked);
+                let actual = output
+                    .shapes
+                    .iter()
+                    .filter(|shape| matches!(shape.shape, egui::Shape::Callback(_)))
+                    .count();
+                let has_solid = output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(r) if r.fill == appearance.theme.scheme.surface_container_high && r.blur_width == 0.0));
+                let initialized = output
+                    .textures_delta
+                    .set
+                    .values()
+                    .flatten()
+                    .any(|delta| delta.pos.is_none());
+                output.textures_delta.clear();
+                assert_eq!(
+                    actual, callbacks,
+                    "glass={glass}, dark={dark}, tier={tier:?}, stacked={stacked}"
+                );
+                assert!(initialized, "保留首帧创建的字体图集");
+                assert_eq!(has_solid, !glass || tier.is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn float_capsules_match_label_padding_divider_and_separate_edge_hits() {
+    for stacked in [false, true] {
+        let ctx = egui::Context::default();
+        sleepy_app::theme::fonts::install_fonts(&ctx);
+        let appearance = action_appearance(false, false, None, 1.5);
+        let mut state = lifted_state();
+        let mut output = settled_actions(&ctx, &mut state, &appearance, stacked);
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text)
+                    if ["occurrence_adjust", "occurrence_delete"]
+                        .iter()
+                        .any(|key| {
+                            text.galley.job.text == sleepy_app::render::strings::resolve_string(key)
+                        }) =>
+                {
+                    Some(text)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(labels.len(), 2);
+        for (index, label) in labels.iter().enumerate() {
+            let format = &label.galley.job.sections[0].format;
+            assert_eq!(format.font_id.size, 18.0);
+            assert_eq!(
+                format.font_id.family,
+                sleepy_app::theme::fonts::bold_family()
+            );
+            assert_eq!(format.line_height, Some(20.0));
+            assert_eq!(
+                format.color,
+                if index == 0 {
+                    appearance.theme.scheme.primary
+                } else {
+                    appearance.theme.scheme.error
+                }
+            );
+        }
+        let dividers = output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Rect(r) if r.rect.size() == egui::vec2(1.0, 20.0) && r.fill == appearance.theme.scheme.outline_variant)).count();
+        assert_eq!(dividers, usize::from(!stacked));
+        if stacked {
+            assert!(state.popup_row_bounds.is_none());
+            let edit = state.popup_edit_bounds.unwrap();
+            let delete = state.popup_delete_bounds.unwrap();
+            assert!(edit.bottom < state.y && delete.top > state.y + state.height);
+            assert!((edit.right - edit.left - labels[0].galley.size().x - 42.0).abs() < 0.01);
+            assert!((edit.bottom - edit.top - labels[0].galley.size().y - 24.0).abs() < 0.01);
+            assert!(
+                !state.popup_bounds_list().iter().any(|bounds| bounds
+                    .contains(state.x + state.width / 2.0, state.y + state.height / 2.0)),
+                "两枚胶囊之间的卡体不能被登记成菜单热区"
+            );
+        } else {
+            assert!(state.popup_edit_bounds.is_none() && state.popup_delete_bounds.is_none());
+            let row = state.popup_row_bounds.unwrap();
+            let expected_width = labels
+                .iter()
+                .map(|label| label.galley.size().x + 42.0)
+                .sum::<f32>()
+                + 1.0;
+            assert!((row.right - row.left - expected_width).abs() < 0.01);
+        }
+        output.textures_delta.clear();
+    }
+}
+
+#[test]
+fn float_capsule_padding_dispatches_both_existing_actions() {
+    use sleepy_app::render::float_host::FloatAction;
+    for glass in [false, true] {
+        for stacked in [false, true] {
+            for (key, expected) in [
+                ("occurrence_adjust", FloatAction::Adjust),
+                ("occurrence_delete", FloatAction::Delete),
+            ] {
+                let ctx = egui::Context::default();
+                sleepy_app::theme::fonts::install_fonts(&ctx);
+                let appearance = action_appearance(
+                    glass,
+                    false,
+                    Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+                    1.0,
+                );
+                let mut state = lifted_state();
+                let mut output = settled_actions(&ctx, &mut state, &appearance, stacked);
+                let target = output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text)
+                            if text.galley.job.text
+                                == sleepy_app::render::strings::resolve_string(key) =>
+                        {
+                            Some(text.pos + egui::vec2(-7.0, text.galley.size().y / 2.0))
+                        }
+                        _ => None,
+                    })
+                    .expect("可见的操作文字");
+                for (time, pressed) in [(3.0, true), (4.0, false)] {
+                    let (frame, action) = action_frame(
+                        &ctx,
+                        &mut state,
+                        &appearance,
+                        stacked,
+                        action_input(
+                            time,
+                            vec![
+                                egui::Event::PointerMoved(target),
+                                egui::Event::PointerButton {
+                                    pos: target,
+                                    button: egui::PointerButton::Primary,
+                                    pressed,
+                                    modifiers: egui::Modifiers::NONE,
+                                },
+                            ],
+                        ),
+                    );
+                    output.append(frame);
+                    assert_eq!(action, if pressed { None } else { Some(expected) });
+                }
+                state.dragging = true;
+                output.append(
+                    action_frame(
+                        &ctx,
+                        &mut state,
+                        &appearance,
+                        stacked,
+                        action_input(5.0, vec![]),
+                    )
+                    .0,
+                );
+                assert!(
+                    state.popup_bounds_list().is_empty(),
+                    "拖拽后清掉所有菜单热区"
+                );
+                output.textures_delta.clear();
+            }
         }
     }
 }
