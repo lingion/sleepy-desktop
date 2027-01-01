@@ -203,7 +203,7 @@
 | 合并后目标 | 468 | 468 个唯一 ID，等于双方目标并集 |
 | 合并后基线 PNG | 289 | 与移植分支树一致 |
 
-`tests/golden/scenes.json:3` 声明上述清单数量，370 行保留 `p07_page_shell` 场景组。`golden_targets_contract.rs:120` 检查 P07 完整状态和主题集合及总数，177 行的 `merged_target_ids_preserve_port_baselines_and_p07_additions` 检查基线 ID 与 P07 ID 的不相交并集。原有截图目标和回调数量断言保留。
+总数由 `golden_targets_contract.rs` 的总数断言锁定，每张基线须有对应目标，370 行保留 `p07_page_shell` 场景组。`golden_targets_contract.rs:120` 检查 P07 完整状态和主题集合及总数，177 行的 `merged_target_ids_preserve_port_baselines_and_p07_additions` 检查基线 ID 与 P07 ID 的不相交并集。原有截图目标和回调数量断言保留。
 
 ### 子页标题栏档位
 

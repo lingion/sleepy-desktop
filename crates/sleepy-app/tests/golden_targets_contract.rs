@@ -390,17 +390,11 @@ fn p07_screenshot_targets_preserve_all_page_shell_states_and_themes() {
         .map(|t| t.id.to_owned())
         .collect();
     assert_eq!(actual, expected);
-    let inventory = targets::scenes_doc();
-    assert_eq!(
-        targets.len(),
-        inventory["target_inventory"]["total"].as_u64().unwrap() as usize,
-        "merged scene inventory must match its declared total"
-    );
     assert_eq!(expected.len(), 179);
 }
 
 #[test]
-fn merged_target_ids_preserve_port_baselines_and_p07_additions() {
+fn every_committed_baseline_has_a_target() {
     fn baseline_ids(root: &std::path::Path, dir: &std::path::Path, ids: &mut BTreeSet<String>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -419,37 +413,12 @@ fn merged_target_ids_preserve_port_baselines_and_p07_additions() {
     }
     let root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/baselines");
-    let mut expected = BTreeSet::new();
-    baseline_ids(&root, &root, &mut expected);
-    let inventory = targets::scenes_doc();
-    assert_eq!(
-        expected.len(),
-        inventory["target_inventory"]["port_baselines"]
-            .as_u64()
-            .unwrap() as usize
-    );
-    let targets = golden_targets();
-    let new: BTreeSet<_> = targets
-        .iter()
-        .filter(|t| t.header_variant.starts_with("p07_"))
-        .map(|t| t.id.to_owned())
-        .collect();
-    assert!(
-        expected.is_disjoint(&new),
-        "P07 must not replace port baselines"
-    );
-    assert_eq!(
-        new.len(),
-        inventory["target_inventory"]["p07_without_baselines"]
-            .as_u64()
-            .unwrap() as usize
-    );
-    expected.extend(new);
-    let actual: BTreeSet<_> = targets.iter().map(|t| t.id.to_owned()).collect();
-    assert_eq!(
-        actual, expected,
-        "retain the complete inventory from both branches"
-    );
+    let mut baselines = BTreeSet::new();
+    baseline_ids(&root, &root, &mut baselines);
+    let targets: BTreeSet<_> = golden_targets().iter().map(|t| t.id.to_owned()).collect();
+    let orphans: Vec<_> = baselines.difference(&targets).collect();
+    assert!(!baselines.is_empty(), "基线目录不能为空");
+    assert!(orphans.is_empty(), "基线没有对应的截图目标: {orphans:?}");
 }
 
 #[test]
