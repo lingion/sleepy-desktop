@@ -1087,7 +1087,10 @@ pub const ROLE_SURFACE: &str = "surface";
 pub fn default_draft(next_theme_number: i32, now_millis: i64) -> CustomTheme {
     CustomTheme {
         id: String::new(),
-        name: format!("主题 {next_theme_number}"),
+        name: crate::render::strings::format_string(
+            "theme_custom_default_name",
+            &[&next_theme_number.to_string()],
+        ),
         primary: "#7C4DFF".into(),
         secondary: "#546E7A".into(),
         tertiary: "#EF6C00".into(),

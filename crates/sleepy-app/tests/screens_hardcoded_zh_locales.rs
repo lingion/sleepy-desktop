@@ -785,3 +785,18 @@ fn retained_theme_presets_resolve_names_when_painted() {
         },
     );
 }
+
+#[test]
+fn custom_theme_initial_name_uses_creation_locale_and_saved_name_is_data() {
+    use sleepy_app::theme::custom::{default_draft, save_draft};
+    assert_locale_roundtrip(&[], &["主题 3"], |ui| {
+        ui.label(default_draft(3, 0).name);
+    });
+    let mut saved = None;
+    with_locale("en", || {
+        saved = Some(save_draft(&default_draft(3, 0), &|| "id".into()));
+    });
+    with_locale("zh-CN", || {
+        assert_eq!(saved.as_ref().unwrap().name, "Theme 3");
+    });
+}
