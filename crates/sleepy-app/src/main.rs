@@ -4438,6 +4438,10 @@ impl eframe::App for ShellApp {
                 // 编辑课表页的弹窗先于子页返回。
             } else if self.dismiss_about_update_dialog_on_back() {
                 // 关于页更新弹窗先于子页返回。
+            } else if self.dismiss_jw_catalog_notice_on_back() {
+                // 选校页的教务目录提示先于子页返回(只关提示, 不弹子页)。
+            } else if self.dismiss_jw_shsmu_start_date_on_back() {
+                // 第一周日期弹窗先于子页返回(等同取消, 回到选校页)。
             } else if self.dismiss_jw_login_open_error_on_back() {
                 // 审查条目 10: 登录页自己的弹窗同样先于子页返回/网页
                 // 历史, 与上面 ImportEntry 的弹窗各自独立判定。
@@ -6555,6 +6559,30 @@ impl ShellApp {
         if let Some(state) = self.import_state.as_mut() {
             state.clear_error();
         }
+        true
+    }
+
+    /// 选校页的教务目录提示开着时, 返回只关提示(JwImportActivity.kt catalogNotice onDismissRequest)。
+    fn dismiss_jw_catalog_notice_on_back(&mut self) -> bool {
+        if self.subpages.last() != Some(&Subpage::SchoolSelect) || self.jw_catalog_notice.is_none()
+        {
+            return false;
+        }
+        self.jw_catalog_notice = None;
+        true
+    }
+
+    /// 第一周日期弹窗开着时, 返回等于取消(JwImportActivity.kt shsmuStartReply onDismissRequest)。
+    fn dismiss_jw_shsmu_start_date_on_back(&mut self) -> bool {
+        if self.subpages.last() != Some(&Subpage::JwWebViewLogin)
+            || self.jw_shsmu_start_date.is_none()
+        {
+            return false;
+        }
+        self.jw_shsmu_start_date = None;
+        self.apply_jw_login_outcome_action(
+            sleepy_app::jw_login::outcome::JwLoginOutcomeAction::ReturnToSchoolSelectSilently,
+        );
         true
     }
 
@@ -11642,6 +11670,26 @@ mod host_tables_wiring {
             "新建课表应弹第一周日期确认框, 不应直接绑定"
         );
         assert!(app.import_preview.is_none(), "未确认日期前不落预览");
+    }
+
+    #[test]
+    fn shsmu_start_date_back_cancels_to_school_select() {
+        let (mut app, _a, _b) = two_table_app();
+        app.push_subpage(Subpage::JwWebViewLogin);
+        app.consume_jw_login_result(
+            sleepy_app::jw_login::host_wiring::LoginHostResult::NeedsStartDate {
+                capture: Box::new(shsmu_dated_capture()),
+                current_url: String::new(),
+            },
+        );
+        assert!(
+            app.jw_shsmu_start_date.is_some(),
+            "新建课表应弹第一周日期确认框"
+        );
+        assert!(app.dismiss_jw_shsmu_start_date_on_back());
+        assert!(app.jw_shsmu_start_date.is_none());
+        assert_eq!(app.subpages.last(), Some(&Subpage::SchoolSelect));
+        assert!(!app.dismiss_jw_shsmu_start_date_on_back());
     }
 
     /// 对位安卓 `JwImportActivity.kt:1138-1158`——`targetTableId > 0`
