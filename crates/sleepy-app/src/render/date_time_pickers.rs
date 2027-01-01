@@ -880,20 +880,26 @@ pub fn show_date_picker_modal(
     id: egui::Id,
     selectable: &dyn Fn(NaiveDate) -> bool,
 ) -> DatePickerOutcome {
-    if theme.style == crate::shell::nav::UiStyle::LiquidGlass {
-        return show_glass_date_picker(ctx, scheme, state, theme, id, selectable);
-    }
-    let modal = egui::Modal::new(id)
-        .frame(egui::Frame::NONE)
-        .show(ctx, |ui| {
-            ui.set_width(PANEL_MIN_W_DP);
-            paint_date_dialog(ui, scheme, state, UiStyle::Classic, false, selectable)
-        });
-    let should_close = modal.should_close();
-    match modal.inner {
-        DatePickerOutcome::None if should_close => DatePickerOutcome::Cancel,
-        outcome => outcome,
-    }
+    let outcome = if theme.style == crate::shell::nav::UiStyle::LiquidGlass {
+        show_glass_date_picker(ctx, scheme, state, theme, id, selectable)
+    } else {
+        let modal = egui::Modal::new(id)
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                ui.set_width(PANEL_MIN_W_DP);
+                paint_date_dialog(ui, scheme, state, UiStyle::Classic, false, selectable)
+            });
+        let should_close = modal.should_close();
+        match modal.inner {
+            DatePickerOutcome::None if should_close => DatePickerOutcome::Cancel,
+            outcome => outcome,
+        }
+    };
+    crate::render::dialog_shell::set_self_closing_dialog_open(
+        ctx,
+        outcome == DatePickerOutcome::None,
+    );
+    outcome
 }
 
 /// 画完整日期选择对话框内容（容器 + 面板 + 动作行）。

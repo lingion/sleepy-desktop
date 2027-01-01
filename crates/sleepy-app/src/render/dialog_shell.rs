@@ -261,6 +261,29 @@ pub fn clicked_outside(response: &egui::Response) -> bool {
         && response.clicked_elsewhere()
 }
 
+fn self_closing_dialog_id() -> Id {
+    Id::unique("self_closing_dialog_open")
+}
+
+/// 自己处理 Esc 的弹窗每帧画完后登记是否仍然开着，供应用返回链让路。
+pub fn set_self_closing_dialog_open(ctx: &egui::Context, open: bool) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| {
+        if open {
+            data.insert_temp(self_closing_dialog_id(), pass);
+        } else {
+            data.remove::<u64>(self_closing_dialog_id());
+        }
+    });
+}
+
+/// 上一帧或本帧是否有自己处理 Esc 的弹窗开着；页面离开后登记自动过期。
+pub fn self_closing_dialog_open(ctx: &egui::Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|data| data.get_temp::<u64>(self_closing_dialog_id()))
+        .is_some_and(|marked| marked + 1 >= pass)
+}
+
 pub fn dismiss_requested(response: &egui::Response) -> bool {
     let top = response.ctx.memory(|memory| memory.top_modal_layer());
     (top.is_none() || top == Some(response.layer_id))

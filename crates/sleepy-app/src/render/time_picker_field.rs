@@ -112,6 +112,7 @@ pub fn time_dialog_for_field(
                 TimePickerOutcome::Cancel => memory.open = false,
                 TimePickerOutcome::None => {}
             }
+            crate::render::dialog_shell::set_self_closing_dialog_open(ui.ctx(), memory.open);
             memory.state = memory.open.then_some(state);
             ui.memory_mut(|memory_map| memory_map.data.insert_temp(id, memory));
             return changed;
@@ -180,6 +181,7 @@ pub fn time_dialog_for_field(
             }
         }
         memory.open = keep_open;
+        crate::render::dialog_shell::set_self_closing_dialog_open(ui.ctx(), memory.open);
         memory.state = if keep_open { Some(state) } else { None };
     } else {
         memory.state = None;
@@ -373,6 +375,53 @@ mod tests {
         let memory: DialogMemory = ctx.memory(|m| m.data.get_temp(id)).unwrap_or_default();
         assert!(memory.open, "点弹窗内部不应关闭");
         assert_eq!(value, "09:00");
+    }
+
+    #[test]
+    fn escape_closes_time_dialog_and_clears_open_mark() {
+        let ctx = egui::Context::default();
+        ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        let scheme = crate::theme::palette::light_scheme();
+        let id = Id::unique("tp_field_escape_test");
+        let mut value = "09:00".to_string();
+        let width = 120.0;
+        run_field_frame(&ctx, &scheme, id, &mut value, width, screen_input(vec![]));
+        run_field_frame(&ctx, &scheme, id, &mut value, width, screen_input(vec![]));
+        click_at(
+            &ctx,
+            &scheme,
+            id,
+            &mut value,
+            width,
+            Pos2::new(width / 2.0, 28.0),
+        );
+        run_field_frame(&ctx, &scheme, id, &mut value, width, screen_input(vec![]));
+        run_field_frame(&ctx, &scheme, id, &mut value, width, screen_input(vec![]));
+        assert!(
+            crate::render::dialog_shell::self_closing_dialog_open(&ctx),
+            "时间弹窗打开时应登记为自己处理 Esc"
+        );
+        run_field_frame(
+            &ctx,
+            &scheme,
+            id,
+            &mut value,
+            width,
+            screen_input(vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]),
+        );
+        let memory: DialogMemory = ctx.memory(|m| m.data.get_temp(id)).unwrap_or_default();
+        assert!(!memory.open, "Esc 应关闭时间弹窗");
+        assert_eq!(value, "09:00", "Esc 取消，值不写回");
+        assert!(
+            !crate::render::dialog_shell::self_closing_dialog_open(&ctx),
+            "弹窗关闭后应清除自己处理 Esc 的登记"
+        );
     }
 
     #[test]
