@@ -29,7 +29,7 @@ fn input(time: f64) -> RawInput {
 
 fn paint(ctx: &Context, raw: RawInput, style: UiStyle, confirm: &str) -> egui::FullOutput {
     let scheme = light_scheme();
-    run(&ctx, raw, |ui| {
+    run(ctx, raw, |ui| {
         dialog_shell(
             ui.ctx(),
             &scheme,
@@ -455,7 +455,7 @@ fn editor_frame(
     editor: &mut sleepy_app::screens::edit::course_editor::CourseEditor,
 ) -> egui::FullOutput {
     use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
-    run(&ctx, input(time), |ui| {
+    run(ctx, input(time), |ui| {
         let dialog_ctx = ui.ctx().clone();
         with_dialog_theme(
             &dialog_ctx,
