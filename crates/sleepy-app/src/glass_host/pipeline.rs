@@ -624,6 +624,8 @@ pub struct GlassHostState {
     pub targets: std::collections::HashMap<u32, RenderTarget>,
     /// 离屏场景渲染器(gamma RT_FORMAT;egui 无保留场景纹理,须显式录制)。
     pub capture_renderer: Renderer,
+    capture_fonts_key: Option<(egui::ViewportId, u64)>,
+    capture_fonts_image: Option<egui::ColorImage>,
 }
 
 impl GlassHostState {
@@ -636,7 +638,34 @@ impl GlassHostState {
             pipeline: GlassPipeline::new_for_target(device, target_format),
             targets: std::collections::HashMap::new(),
             capture_renderer: Renderer::new(device, RT_FORMAT, RendererOptions::default()),
+            capture_fonts_key: None,
+            capture_fonts_image: None,
         }
+    }
+
+    /// 字体纹理表属于各自 Renderer，按 viewport/pass 同步完整图集，
+    /// 不消费主 Renderer 的纹理增量；图像不变时只记录同步键。
+    pub fn sync_capture_fonts(
+        &mut self,
+        ctx: &egui::Context,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) {
+        let key = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+        if self.capture_fonts_key == Some(key) {
+            return;
+        }
+        let image = ctx.fonts(|f| f.image());
+        if self.capture_fonts_image.as_ref() != Some(&image) {
+            let delta = egui::epaint::ImageDelta::full(
+                image.clone(),
+                egui::epaint::TextureAtlas::texture_options(),
+            );
+            self.capture_renderer
+                .update_texture(device, queue, egui::TextureId::default(), &delta);
+            self.capture_fonts_image = Some(image);
+        }
+        self.capture_fonts_key = Some(key);
     }
 
     /// capture id 必须已注册(plan.rs 同一不变量的执行层):缺失显式报
@@ -656,26 +685,29 @@ impl GlassHostState {
     }
 
     /// 把玻璃下方内容(egui ClippedPrimitive)录进 capture RT。
-    /// 捕获 pass 编码进调用方 encoder(在 egui 主 pass 之前提交);返回
-    /// update_buffers 产生的 staging CommandBuffer(调用方在 encoder.finish() 后
-    /// 连同主 pass 一起提交)。egui 纹理表 per-Renderer(egui-wgpu 0.38
-    /// renderer.rs:261):本函数产生的纹理 delta 必须由调用方对 capture_renderer
-    /// 自行 update_texture(renderer.rs:706),推给主 renderer 无效。
+    /// 捕获使用独立 encoder，并立即提交 update_buffers 返回的命令与捕获 pass，
+    /// 避免同一 Renderer 的后续 queue.write_buffer 覆盖前一次捕获的缓冲。
+    /// 调用方 encoder 中的模糊和光学 pass 提交更晚，仍按捕获后消费的顺序执行。
+    /// 字体纹理由调用方先用 sync_capture_fonts 同步；本函数不产生纹理增量。
+    /// 返回空命令列表，保持调用接口不变。
     /// capture id 缺失返回 Err(MissingCapture),与 plan_frame 同一不变量。
     pub fn render_capture(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        _encoder: &mut wgpu::CommandEncoder,
         capture_id: u32,
         primitives: &[egui::epaint::ClippedPrimitive],
         screen: &ScreenDescriptor,
     ) -> Result<Vec<wgpu::CommandBuffer>, PlanError> {
         self.capture_target(capture_id)?;
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("glass-capture"),
+        });
         let rt = &self.targets[&capture_id];
-        let extra = self
-            .capture_renderer
-            .update_buffers(device, queue, encoder, primitives, screen);
+        let extra =
+            self.capture_renderer
+                .update_buffers(device, queue, &mut encoder, primitives, screen);
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("glass-capture"),
@@ -697,7 +729,8 @@ impl GlassHostState {
             let mut pass = pass.forget_lifetime();
             self.capture_renderer.render(&mut pass, primitives, screen);
         }
-        Ok(extra)
+        queue.submit(extra.into_iter().chain(std::iter::once(encoder.finish())));
+        Ok(Vec::new())
     }
 }
 

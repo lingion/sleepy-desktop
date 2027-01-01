@@ -245,8 +245,8 @@ impl CallbackTrait for SeatFrameExecutor {
         let stale = state.targets.get(&capture_id).map(|rt: &RenderTarget| {
             rt.texture.width() != spec.width || rt.texture.height() != spec.height
         });
-        // All callbacks prepare before any paints. A component must retain
-        // its own texture even if the next component has identical bounds.
+        // All callbacks prepare before any paints. Each seat or component
+        // must retain its own texture even if the next has identical bounds.
         if stale != Some(false) {
             state.targets.insert(
                 capture_id,
@@ -259,6 +259,7 @@ impl CallbackTrait for SeatFrameExecutor {
             size_in_pixels: [size_px[0].ceil() as u32, size_px[1].ceil() as u32],
             pixels_per_point: ppp,
         };
+        state.sync_capture_fonts(&self.ctx, device, queue);
         let extra = state
             .render_capture(device, queue, encoder, capture_id, &primitives, &screen)
             .unwrap_or_else(|e| panic!("seat capture {capture_id} unresolved: {e:?}"));
@@ -292,9 +293,7 @@ impl CallbackTrait for SeatFrameExecutor {
         } else {
             state.targets[&capture_id].view.clone()
         };
-        if self.component.is_some() {
-            state.targets.remove(&capture_id);
-        }
+        state.targets.remove(&capture_id);
         let bg = state.pipeline.bind_group(device, &buffer, &view);
         *self.prepared.lock().unwrap() = Some(bg);
         extra
@@ -436,6 +435,7 @@ impl CallbackTrait for AttachedNavBackingExecutor {
             size_in_pixels: [size_px[0].ceil() as u32, size_px[1].ceil() as u32],
             pixels_per_point: ppp,
         };
+        state.sync_capture_fonts(&self.ctx, device, queue);
         let extra = state
             .render_capture(
                 device,

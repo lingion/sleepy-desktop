@@ -16,8 +16,8 @@
 //! 全在 prepare 编码提交; lens/lensContent 主屏 pass 在 paint 内绘制
 //! (viewport=载体 px, scissor=lens px, 与指令日志同值)。
 //! 只有 Callback::new_paint_callback 一个入口(lib.rs:33), 执行器搭载体
-//! 矩形的 paint callback 进场。render_capture 产生的纹理 delta 由
-//! capture_renderer 自行消化(pipeline.rs:494 契约, per-Renderer 纹理表)。
+//! 矩形的 paint callback 进场。独立 capture_renderer 的字体纹理由
+//! sync_capture_fonts 同步完整图集，render_capture 单独提交每次捕获。
 
 use std::sync::{Arc, Mutex};
 
@@ -597,6 +597,7 @@ impl CallbackTrait for DockFrameExecutor {
         let scene = &self.scene;
         let platter_scene = self.platter_scene_shapes();
         let glyphs = &self.glyphs;
+        state.sync_capture_fonts(&self.ctx, device, queue);
         let mut staging = Vec::new();
         let mut i = 0;
         while i < log.len() {
