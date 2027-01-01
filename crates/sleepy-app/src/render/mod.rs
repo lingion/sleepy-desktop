@@ -15,6 +15,7 @@ pub mod filled_text_field;
 pub mod float_host;
 pub mod golden_meta;
 pub mod grid_card_paint;
+pub mod hue_slider;
 pub mod icons;
 pub mod import;
 pub mod jw_catalog_notice;

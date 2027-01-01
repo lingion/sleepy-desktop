@@ -327,7 +327,7 @@ fn toggle(
     before != *value
 }
 
-fn choice_card(
+pub fn choice_card(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
     style: SettingsStyle,
@@ -383,11 +383,30 @@ fn choice_card(
                 );
             };
             if layout == ChoiceLayout::ClassicInline {
-                ui.horizontal(|ui| {
-                    styled_label(ui, title, TypeToken::TitleSmall, scheme.on_surface);
-                    ui.add_space(12.0);
-                    segments(ui, tab_width);
-                });
+                let row_height = height.max(52.0);
+                let (row, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), row_height),
+                    egui::Sense::hover(),
+                );
+                let title_size =
+                    styled_galley(ui, title, TypeToken::TitleSmall, scheme.on_surface).size();
+                let segment_rect = egui::Rect::from_min_size(
+                    egui::pos2(row.right() - tab_width, row.center().y - height / 2.0),
+                    egui::vec2(tab_width, height),
+                );
+                let title_rect = egui::Rect::from_min_size(
+                    egui::pos2(row.left(), row.center().y - title_size.y / 2.0),
+                    egui::vec2(segment_rect.left() - 12.0 - row.left(), title_size.y),
+                );
+                let mut title_ui = ui.new_child(egui::UiBuilder::new().max_rect(title_rect));
+                styled_label(
+                    &mut title_ui,
+                    title,
+                    TypeToken::TitleSmall,
+                    scheme.on_surface,
+                );
+                let mut segment_ui = ui.new_child(egui::UiBuilder::new().max_rect(segment_rect));
+                segments(&mut segment_ui, tab_width);
             } else {
                 styled_label(ui, title, TypeToken::TitleSmall, scheme.on_surface);
                 ui.add_space(if style.is_glasmio() { 12.0 } else { 8.0 });

@@ -30,6 +30,99 @@ pub enum EditorAction {
     Delete,
 }
 
+/// 系统主题卡的单段文字排版, 超宽自动换行。
+fn system_card_galley(
+    ui: &egui::Ui,
+    text: &str,
+    token: TypeToken,
+    color: egui::Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut format = text_format(token);
+    format.color = color;
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
+    job.wrap.max_width = max_width;
+    ui.painter().layout_job(job)
+}
+
+/// 系统主题卡(AppearanceScreen.kt SystemThemeCard): 左侧 56 方块内 AUTO_AWESOME 图标,
+/// 右侧标题与说明, 选中时右端画勾。整卡可点, 返回这一帧是否被点击。
+pub fn show_system_theme_card(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    selected: bool,
+) -> bool {
+    let title = resolve_string("theme_system");
+    let description = resolve_string("theme_system_desc");
+    let width = ui.available_width();
+    let check_width = if selected { 40.0 } else { 0.0 };
+    let text_max = (width - 32.0 - 56.0 - 16.0 - check_width).max(0.0);
+    let title_galley = system_card_galley(
+        ui,
+        &title,
+        TypeToken::TitleMedium,
+        scheme.on_surface,
+        text_max,
+    );
+    let description_galley = system_card_galley(
+        ui,
+        &description,
+        TypeToken::BodySmall,
+        scheme.on_surface_variant,
+        text_max,
+    );
+    let title_height = title_galley.size().y;
+    let text_height = title_height + 2.0 + description_galley.size().y;
+    let height = 32.0 + 56.0f32.max(text_height);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title.clone()));
+    let corner = group_corner_dp(style);
+    let fill = if selected {
+        scheme.primary_container
+    } else {
+        scheme.surface_container
+    };
+    ui.painter().rect_filled(rect, corner, fill);
+    let inner = rect.shrink(16.0);
+    let block = egui::Rect::from_min_size(
+        egui::pos2(inner.left(), inner.center().y - 28.0),
+        egui::vec2(56.0, 56.0),
+    );
+    ui.painter()
+        .rect_filled(block, corner, scheme.primary_container);
+    paint_icon(
+        ui.painter(),
+        &icons::AUTO_AWESOME_OUTLINED,
+        egui::Rect::from_center_size(block.center(), egui::vec2(28.0, 28.0)),
+        scheme.on_primary_container,
+    );
+    let text_left = block.right() + 16.0;
+    let text_top = inner.center().y - text_height / 2.0;
+    ui.painter().galley(
+        egui::pos2(text_left, text_top),
+        title_galley,
+        scheme.on_surface,
+    );
+    ui.painter().galley(
+        egui::pos2(text_left, text_top + title_height + 2.0),
+        description_galley,
+        scheme.on_surface_variant,
+    );
+    if selected {
+        paint_icon(
+            ui.painter(),
+            &icons::CHECK_OUTLINED,
+            egui::Rect::from_center_size(
+                egui::pos2(inner.right() - 12.0, inner.center().y),
+                egui::vec2(24.0, 24.0),
+            ),
+            scheme.primary,
+        );
+    }
+    response.clicked()
+}
+
 /// Two columns; presets, saved themes, then the unfilled new-theme cell.
 pub fn show_grid(
     ui: &mut egui::Ui,
@@ -95,7 +188,8 @@ pub fn show_grid(
                             .iter()
                             .find(|preset| preset.key == key)
                             .expect("grid preset");
-                        let colors = if dark { &preset.dark } else { &preset.light };
+                        // 安卓 AppearanceScreen.kt:449: 深色界面的预设卡显示浅色色样, 浅色界面显示深色色样。
+                        let colors = if dark { &preset.light } else { &preset.dark };
                         let name = resolve_string(&format!("theme_name_{key}"));
                         if theme_card(
                             ui,
