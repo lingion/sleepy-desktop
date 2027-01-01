@@ -3061,6 +3061,7 @@ pub struct WeekPager {
     from: f32,
     started_at: Option<f64>,
     drag_anchor: Option<(f32, f32)>,
+    drag_rejected: bool,
 }
 
 impl WeekPager {
@@ -3072,6 +3073,7 @@ impl WeekPager {
             from: week as f32,
             started_at: None,
             drag_anchor: None,
+            drag_rejected: false,
         }
     }
 
@@ -3153,14 +3155,20 @@ pub fn show_week_pager(
         },
     );
     if can_swipe {
-        let delta = response.drag_delta();
-        if response.drag_started() && delta.x.abs() > delta.y.abs() {
-            if let Some(pos) = response.interact_pointer_pos() {
-                pager.begin_drag(pos.x - response.drag_delta().x, now);
-            }
-        }
         if response.dragged() {
             if let Some(pos) = response.interact_pointer_pos() {
+                if pager.drag_anchor.is_none() && !pager.drag_rejected {
+                    if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
+                        let delta = pos - origin;
+                        if delta.length() >= 6.0 {
+                            if delta.x.abs() > delta.y.abs() {
+                                pager.begin_drag(origin.x, now);
+                            } else {
+                                pager.drag_rejected = true;
+                            }
+                        }
+                    }
+                }
                 pager.drag_to(pos.x, viewport.width(), max_week);
             }
         }
@@ -3169,6 +3177,9 @@ pub fn show_week_pager(
         {
             pager.end_drag(max_week, now);
         }
+    }
+    if !can_swipe || !ui.input(|i| i.pointer.primary_down()) {
+        pager.drag_rejected = false;
     }
     let interactive = pager.settled().is_some();
     if !interactive {
