@@ -7285,6 +7285,22 @@ impl ShellApp {
         }
     }
 
+    /// 当前界面风格、深浅色与玻璃档位, 供公共弹窗外壳取用。
+    /// 没有玻璃光学能力时落经典形态。
+    fn dialog_theme(&self, ctx: &egui::Context) -> sleepy_app::render::dialog_shell::DialogTheme {
+        let glass =
+            self.glass_available && self.repo.prefs().get_ui_style() == UiStyle::LiquidGlass;
+        sleepy_app::render::dialog_shell::DialogTheme {
+            style: if glass {
+                sleepy_app::shell::nav::UiStyle::LiquidGlass
+            } else {
+                sleepy_app::shell::nav::UiStyle::Classic
+            },
+            dark: resolve_theme(self.repo.prefs(), &EguiOsTheme(ctx.system_theme())),
+            tier: self.glass_tier,
+        }
+    }
+
     /// ImportPreviewDialog(:719-745): show_import_preview 消费面 +
     /// PreviewPaintAction 分发。Apply → applyCourseImport; 开关走
     /// PreviewDialogState 单点; P1-4: 诊断钩子按预览来源分面 —
@@ -7295,8 +7311,8 @@ impl ShellApp {
     /// 流程内全屏内容"。基线实证: ImportSheet.kt:1388 ImportPreviewDialog
     /// 本体是 AlertDialog(:1405), :719 调用点在导入入口子页之上弹对话框;
     /// 全屏的是 ImportSheet(Scaffold :310)导入入口本身, 桌面对位即
-    /// Subpage::ImportEntry 全屏子页(paint_import_entry)。桌面居中
-    /// Area+Frame 弹窗 = AlertDialog 等价实现, 形态与基线一致, 无需改形。
+    /// Subpage::ImportEntry 全屏子页(paint_import_entry)。桌面用公共弹窗外壳
+    /// show_staged_import_preview_dialog 对位 AlertDialog。
     fn paint_conflict_preview(
         &mut self,
         ui: &mut egui::Ui,
@@ -7318,46 +7334,31 @@ impl ShellApp {
             &attempts,
             &self.repo.prefs().get_language(),
         );
-        let mut action = None;
-        // u13-draft 续: 裸 Area+Frame 换 egui::Modal(与
-        // show_format_help_dialog/jw_update_confirm 同款), 挡板点击/Esc
-        // 经 should_close() 归并到既有 Cancel 分支, 正在导入时
-        // preview_dialog_state.dismiss() 吞掉、弹窗保留, 行为不变。
-        let window_width = ui.ctx().content_rect().width();
-        let dialog_width = (window_width - 48.0).clamp(280.0, 560.0);
-        let content_width = (dialog_width - 48.0).max(0.0);
-        let frame = egui::Frame::new()
-            .fill(scheme.surface_container_high)
-            .corner_radius(sleepy_app::theme::shape::corner_radius(
-                sleepy_app::theme::shape::ShapeToken::ExtraLarge,
-            ))
-            .inner_margin(egui::Margin::same(24));
-        let modal_response = egui::Modal::new(egui::Id::unique("import_preview_dialog"))
-            .frame(frame)
-            .show(ui.ctx(), |ui| {
-                ui.set_width(content_width);
-                action = sleepy_app::render::import::show_import_preview(
-                    ui,
-                    scheme,
-                    preview,
-                    &mut self.preview_dialog_state,
-                    &target_name,
-                    parser_warning.as_deref(),
-                    // P1-4: 钩子按来源 — ImportSheet 路 false(:719/:1394),
-                    // WebView Activity 路恒挂(:825)。P2-4 (b): 进度卡
-                    // 撤出预览弹窗, 宿主改 Activity 级错误弹窗。
-                    self.import_from_jw_activity,
-                );
-            });
-        if action.is_none() && modal_response.should_close() {
-            action = Some(sleepy_app::render::import::PreviewPaintAction::Cancel);
-        }
+        let ctx = ui.ctx().clone();
+        let theme = self.dialog_theme(&ctx);
+        let content = sleepy_app::render::import::ImportPreviewContent {
+            preview,
+            target_table_name: &target_name,
+            parser_warning: parser_warning.as_deref(),
+            // 钩子按来源: 导入页 false, 教务登录页路恒挂。
+            has_export_hook: self.import_from_jw_activity,
+        };
+        // 点遮罩与 Esc 由公共外壳归并为 Cancel; 正在导入时不关闭。
+        let action = sleepy_app::render::import::show_staged_import_preview_dialog(
+            &ctx,
+            scheme,
+            theme,
+            &content,
+            &mut self.preview_dialog_state,
+        );
         match action {
             Some(PreviewPaintAction::Apply {
                 backup_original,
                 append_conflicts,
             }) => {
                 self.handle_preview_apply(backup_original, append_conflicts);
+                // 成功或失败都解除忙碌态; 失败时保留预览与选项供重试。
+                self.preview_dialog_state.set_applying(false);
             }
             Some(PreviewPaintAction::Cancel) => {
                 if self.preview_dialog_state.dismiss().is_some() {
@@ -22034,6 +22035,89 @@ mod app_closeout_diag_host {
         });
         out.textures_delta.clear();
         assert!(app.import_preview.is_some(), "正在导入时点挡板不应清空预览");
+    }
+
+    #[test]
+    fn import_preview_confirm_shows_busy_then_applies() {
+        let (mut app, id) = diag_app();
+        app.import_preview = Some(preview_for(&app, id));
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let base = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 1400.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = egui::FullOutput::default();
+        for _ in 0..3 {
+            let preview = app.import_preview.clone().unwrap();
+            out = ctx.run_ui(base(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+        }
+        let confirm_center = out
+            .shapes
+            .iter()
+            .find_map(|cl| match &cl.shape {
+                egui::Shape::Rect(r)
+                    if r.fill == scheme.primary && (r.rect.height() - 40.0).abs() < 1.0 =>
+                {
+                    Some(r.rect.center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("确认键矩形(primary 底, 高 40)应上屏"));
+        let mut press = base();
+        press.events = vec![
+            egui::Event::PointerMoved(confirm_center),
+            egui::Event::PointerButton {
+                pos: confirm_center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+        ];
+        let preview = app.import_preview.clone().unwrap();
+        let mut out = ctx.run_ui(press, |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        out.textures_delta.clear();
+        let mut release = base();
+        release.events = vec![egui::Event::PointerButton {
+            pos: confirm_center,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        }];
+        let preview = app.import_preview.clone().unwrap();
+        let mut out = ctx.run_ui(release, |ui| {
+            app.paint_conflict_preview(ui, &scheme, &preview);
+        });
+        out.textures_delta.clear();
+        assert!(
+            app.preview_dialog_state.is_applying(),
+            "点确认后应先进入忙碌态"
+        );
+        assert!(app.import_preview.is_some(), "忙碌态画出之前不应提交");
+        for _ in 0..4 {
+            let Some(preview) = app.import_preview.clone() else {
+                break;
+            };
+            let mut out = ctx.run_ui(base(), |ui| {
+                app.paint_conflict_preview(ui, &scheme, &preview);
+            });
+            out.textures_delta.clear();
+        }
+        assert!(app.import_preview.is_none(), "忙碌态画出后应提交并收起预览");
+        assert!(
+            !app.preview_dialog_state.is_applying(),
+            "提交后应解除忙碌态"
+        );
     }
 
     // 取消/确认两块等宽, 确认在右(:1722 Row 取消先/确认后, 间距 8, 高 40)。
