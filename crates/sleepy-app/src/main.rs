@@ -4565,7 +4565,7 @@ impl ShellApp {
             gap_h: snapshot.gap_h,
         };
         let grey_days = snapshot.grey_days.clone();
-        let samples: Vec<sleepy_app::host::float_gestures::PointerSample> = ui.input(|i| {
+        let mut samples: Vec<sleepy_app::host::float_gestures::PointerSample> = ui.input(|i| {
             i.events
                 .iter()
                 .filter_map(|e| match e {
@@ -4634,6 +4634,12 @@ impl ShellApp {
                 })
                 .collect()
         });
+        if samples.is_empty() {
+            if let Some(sample) = ui.input(|input| self.float_gestures.frame_sample(input, origin))
+            {
+                samples.push(sample);
+            }
+        }
         for sample in samples {
             let effects = self.float_gestures.on_pointer(
                 &mut self.float_state,
@@ -4677,6 +4683,12 @@ impl ShellApp {
                     _ => {}
                 }
             }
+        }
+        if let Some(delay) = self
+            .float_gestures
+            .repaint_after(&self.float_state, now * 1000.0)
+        {
+            ui.ctx().request_repaint_after(delay);
         }
         // 轻点课程暂存: 按下拍命中即记(松手拍无 hit)。第 2 步: 后层卡
         // 命中额外记切换目标(义务 13 命中序取最后画的那个), 前层卡/普通
@@ -13436,6 +13448,71 @@ mod host_detail_wiring {
             notifications,
             "不保存零通知"
         );
+    }
+
+    #[test]
+    fn float_stationary_frames_page_through_production_input_without_writing_data() {
+        let (mut app, a, _b) = detail_app();
+        app.apply_week_bump(1);
+        app.repo.undo_mut().clear();
+        let before = app.repo.get_courses(a.table_id);
+        let notifications = app.repo.refresh_widgets_requests();
+        let ctx = egui::Context::default();
+        sleepy_app::theme::fonts::install_fonts(&ctx);
+        let input = |time, events| egui::RawInput {
+            time: Some(time),
+            events,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(480.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let mut warm = ctx.run_ui(input(0.0, vec![]), |ui| {
+            app.paint_schedule(ui, &scheme, false, course_neutral_argb(&scheme));
+        });
+        warm.textures_delta.clear();
+        let snapshot = app.schedule_snapshot.as_ref().unwrap();
+        let down = snapshot.cards.last().unwrap().1.center() + snapshot.origin.to_vec2();
+        let edge = egui::pos2(snapshot.origin.x + snapshot.max_width + 20.0, down.y);
+        let frame = |app: &mut ShellApp, time, events| {
+            let mut output = ctx.run_ui(input(time, events), |ui| {
+                app.feed_float_gestures(ui, ui.input(|input| input.time));
+            });
+            let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            output.textures_delta.clear();
+            delay
+        };
+        frame(
+            &mut app,
+            1.0,
+            vec![
+                egui::Event::PointerMoved(down),
+                egui::Event::PointerButton {
+                    pos: down,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        frame(&mut app, 1.41, vec![]);
+        assert!(app.float_state.active(), "静止长按通过帧样本浮起");
+        frame(&mut app, 1.5, vec![egui::Event::PointerMoved(edge)]);
+        assert!(app.float_state.dragging);
+        let delay = frame(&mut app, 1.96, vec![]);
+        assert_eq!(app.pipeline.selected_week(), 1);
+        assert!(app.float_state.peek_progress > 0.0);
+        assert!(delay <= std::time::Duration::from_millis(50));
+        frame(&mut app, 2.0, vec![]);
+        assert_eq!(app.float_state.week, 2);
+        assert_eq!(app.pipeline.selected_week(), 2);
+        assert_eq!(app.schedule_week, 2);
+        assert!(app.float_handler.is_none());
+        assert_eq!(app.repo.get_courses(a.table_id), before);
+        assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+        assert!(!app.repo.undo().has_snapshot());
     }
 
     #[test]

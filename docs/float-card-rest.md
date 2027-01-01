@@ -23,3 +23,13 @@
 旧差异已不存在。当前 `route_seam/schedule_page.rs::apply_view_mode_change` 已在值变化时清除浮卡和快加选区，生产切换器先调用该函数，再进入 Full 分支的提前返回。点当前模式保持原状态。
 
 安卓依据是 `app/src/main/java/com/lingion/sleepy/ui/screen/schedule/ScheduleScreen.kt:180-186` 的两个 `LaunchedEffect(viewMode)`。本项不增加生产清理代码，仅增强已有双向切换测试：使用两张有课的真实内存 SQLite 课表，带着拖拽和待提交拉伸切换模式并绘制一帧，核对浮卡和选区消失、没有创建提交管线，两张表的课程与原表记录、数据通知计数、撤销重做状态均不变。
+
+## 三、静止指针下的边缘预览和翻周
+
+旧差异部分仍在。`host/float_gestures.rs` 已有五十毫秒步进，但 `main.rs` 只输入真实指针事件。没有移动事件时不再前进，也没有安排下一次计时重绘。
+
+安卓依据为 `app/src/main/java/com/lingion/sleepy/ui/component/CourseTableView.kt:855-908`：宿主页按固定毫秒重采样，静止压边继续计时，离缘清零，每次换页重建计时；`app/src/main/java/com/lingion/sleepy/ui/component/EdgePeek.kt:45-48` 将阈值定为五百毫秒、步长定为五十毫秒。
+
+现在没有指针事件时从 egui 输入读取当前位置、按键状态和 `time`，供长按与拖拽计时继续推进。等待长按和拖拽驻留都调用 `request_repaint_after`，离开边缘立即清掉预览和旧计时。延迟帧最多切换一次宿主页，新页从当前帧起重新计满五百毫秒，避免一次补算跨过多周。松手或浮卡消失后不再请求计时帧。
+
+新增测试用 egui 的虚拟输入时间推进，静止帧不提供任何指针事件，覆盖长按浮起、预览进度、连续翻周、离缘再进入、重绘期限，以及延迟帧不会加速。宿主测试通过真实课表绘制得到命中快照，再调用生产输入入口，核对浮卡周号、显示周号和数据管线周号一起推进，课程、通知和撤销记录不变。未使用系统时钟或 sleep；测试运行仍待线上 CI。
