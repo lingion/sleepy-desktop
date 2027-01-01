@@ -94,9 +94,9 @@ fn pressed_glass_row_keeps_08_capsule_until_release_and_closing_disables_input()
     let mut first = Rect::NOTHING;
     for phase in 0..5 {
         let pos = if phase <= 1 {
-            first.center()
+            egui::pos2(first.right() - 1.0, first.center().y)
         } else {
-            egui::pos2(menu.right() + 20.0, first.center().y)
+            egui::pos2(first.right() + 2.0, first.center().y)
         };
         let events = match phase {
             1 => vec![
