@@ -326,15 +326,20 @@ pub fn show_display_days_card(
                     scheme.on_surface_variant,
                 );
             }
+            if style.is_glasmio() {
+                ui.spacing_mut().item_spacing.y = 0.0;
+            }
             for day in 1..=7 {
                 let mut selected = days.contains(&day);
-                if ui
-                    .checkbox(
-                        &mut selected,
-                        crate::screens::today::model::current_short_day_name(day),
-                    )
-                    .changed()
-                {
+                if show_setting_switch_row(
+                    ui,
+                    scheme,
+                    style,
+                    &crate::screens::today::model::current_day_name(day),
+                    None,
+                    day > 1,
+                    &mut selected,
+                ) {
                     if selected {
                         days.insert(day);
                     } else if days.len() > 1 {
@@ -1719,6 +1724,36 @@ fn widget_toggle_row(
                 }
             }
         });
+}
+
+/// SettingToggleRow(SettingsCards.kt:379-419): 玻璃左右各 16、整行可点、可带行顶分隔线;
+/// 经典左右内边距由外层卡片给, 只有开关可点, 不画分隔线。返回本帧值是否变化。
+pub fn show_setting_switch_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    title: &str,
+    subtitle: Option<&str>,
+    show_top_separator: bool,
+    value: &mut bool,
+) -> bool {
+    let before = *value;
+    let glass = style.is_glasmio();
+    let h_pad = if glass { DIVIDER_INSET_DP } else { 0.0 };
+    let row = ui.scope(|ui| widget_toggle_row(ui, scheme, style, h_pad, title, subtitle, value));
+    if glass && show_top_separator {
+        let line = egui::Rect::from_min_size(
+            row.response.rect.left_top(),
+            egui::vec2(row.response.rect.width(), 1.0),
+        )
+        .shrink2(egui::vec2(DIVIDER_INSET_DP, 0.0));
+        ui.painter().rect_filled(
+            line,
+            0.0,
+            mine_separator_color(scheme, style, ui.ctx().global_style().visuals.dark_mode),
+        );
+    }
+    *value != before
 }
 
 /// 甲/丙/丁块共用的分组卡壳(SettingsGroupedList 桌面落点): surfaceContainer 底,
