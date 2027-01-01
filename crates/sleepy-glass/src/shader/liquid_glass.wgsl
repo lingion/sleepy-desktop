@@ -705,6 +705,7 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
   let traced = max(
     select(0.0, kLine + u.uLight.y, lit),
     select(0.0, u.uShineEnds[2].w, u.uShineLit[0].x > 0.0));        // agsl:882-885
+  var signedInset: f32 = 1e6;
   if (u.uOutlined > 3.5) {                                 // agsl:886
     let _exactFound = exactOutlineGeometry(point, u.uOutlined > 4.5, &inset, &normal);
     edge = inset;
@@ -724,6 +725,11 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
         mix(u.uCorners.w, u.uCorners.z, side.x),
         side.y),
       halfMinor);
+    if (u.uCircularCorners < 0.5) {
+      signedInset = cornerInset(centered, halfSize);
+    } else {
+      signedInset = -roundedBoxDistance(centered, halfSize, radius);
+    }
     inset = max(-roundedBoxDistance(centered, halfSize, radius), 0.0);
     normal = roundedBoxNormal(centered, halfSize, radius);
     edge = inset;
@@ -912,5 +918,7 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
         0.0, 1.0);
     glass *= 1.0 - strokeAlpha * strokeCoverage;
   }
-  return vec4f(min(glass, vec3f(coverage)), coverage);     // agsl:1232
+  // 对应安卓外层 clip(shape)，预乘颜色与透明度一起裁切。
+  let shapeCover = clamp(0.5 + signedInset / max(u.uTexels.x, 1e-4), 0.0, 1.0);
+  return vec4f(min(glass, vec3f(coverage)), coverage) * shapeCover;
 }
