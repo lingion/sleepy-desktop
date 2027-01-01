@@ -647,9 +647,11 @@ fn widget_edit_today_preview_has_sample_and_real_nearest_scenes() {
         assert_eq!(scenes.len(), 2);
         for scene in scenes {
             assert_eq!((scene.width, scene.height), (412, 760));
-            let frame = targets::compose_target_frame(&scene);
+            let mut frame = targets::compose_target_frame(&scene);
             assert!(!frame.primitives.is_empty(), "{}", scene.id);
             assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+            // 纯CPU契约不上传字体图集；检查后显式丢弃，截图入口仍负责真实消费。
+            frame.textures_delta.clear();
         }
     }
 }
@@ -666,9 +668,10 @@ fn widget_edit_small_grid_scenes_cover_real_and_empty_week_data() {
             .collect();
         assert_eq!(scenes.len(), 2);
         for scene in scenes {
-            let frame = targets::compose_target_frame(&scene);
+            let mut frame = targets::compose_target_frame(&scene);
             assert!(!frame.primitives.is_empty(), "{}", scene.id);
             assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+            frame.textures_delta.clear();
         }
     }
 }
@@ -686,9 +689,10 @@ fn widget_edit_two_day_scenes_cover_normal_nearest_retry_and_sample_fallback() {
             .collect();
         assert_eq!(scenes.len(), 2);
         for scene in scenes {
-            let frame = targets::compose_target_frame(&scene);
+            let mut frame = targets::compose_target_frame(&scene);
             assert!(!frame.primitives.is_empty(), "{}", scene.id);
             assert!(!frame.textures_delta.set.is_empty(), "{}", scene.id);
+            frame.textures_delta.clear();
         }
     }
 }
