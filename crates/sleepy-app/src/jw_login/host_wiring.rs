@@ -35,6 +35,7 @@
 //!   "比安卓多的行为": 安卓侧结果产出后由状态机驱动的后续 UI 本来就不再
 //!   依赖 Activity 是否关闭。
 
+use std::collections::VecDeque;
 use std::sync::atomic::AtomicU32;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -261,8 +262,8 @@ pub struct LoginHost<F: Fn() -> i64 + Clone> {
     /// wv.reload()(:664): 同一页面重复点导入时的重新加载请求, 测试
     /// 环境无真实 WebView 时只落在这个字段供断言。
     pending_sg_reload: bool,
-    /// 重新加载提示的一次性槽位, take_notice 取走后清空。
-    notice: Option<String>,
+    /// 安卓 SnackbarHost 的顺序队列；每条提示由 take_notice 取走一次。
+    notices: VecDeque<String>,
     /// 审查条目 3: 对位安卓 `editingUrl`(:869-871
     /// `onNavigationUrlChanged = { url -> if (!editingUrl && !url.
     /// isNullOrBlank()) currentUrl = url }`)——地址栏正在编辑草稿时,
@@ -346,7 +347,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             pending_sg_navigation: None,
             sg_document_used: false,
             pending_sg_reload: false,
-            notice: None,
+            notices: VecDeque::new(),
             editing_url: false,
             web_bounds: None,
             webview_visible: false,
@@ -977,13 +978,11 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         }
     }
 
-    /// 一次性取走重新加载提示文案(对位 :665 `snackbar.showSnackbar(...)`),
-    /// 取走后清空, 调用方应经既有提示条通道(`show_import_message`)
-    /// 回灌——在"正在获取"提示之后设置/取用, 确保最终可见的是这条,
-    /// 不被盖掉(:595-625 两条提示均经 `scope.launch` 各自入队, 后入队
-    /// 的在界面上最终可见, 桌面单槽位覆盖写同样效果)。
+    /// 按顺序取走一条本地化提示。异步抓取也会产生提示，调用方须在
+    /// pump 后、消费终态并丢弃 host 之前读取，再交给界面提示队列。
+    /// 当前 main.rs 只在点击时读取，异步消费者留给该文件的后续接线。
     pub fn take_notice(&mut self) -> Option<String> {
-        self.notice.take()
+        self.notices.pop_front()
     }
 
     /// fix/jw-login-webview: `main.rs` 每帧把中间给网页的 egui 区域(点,
@@ -1118,6 +1117,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     }
 
     fn finalize_capture(&mut self, capture: WiseduCapture, current_url: String) {
+        // Android LoginScreen:330/381：提示先于 onHtmlCaptured，不依赖解析成功。
+        self.notices.extend(capture.snackbars.iter().cloned());
         // Android :1133-1134：先记原始抓取，补全请求或解析失败也可主动导出。
         if self.capture_record.is_none() {
             self.capture_record = Some(super::capture_feedback::capture_record(
@@ -1283,6 +1284,12 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
         self.capture_parse_rx = None;
         self.capture_record = None;
         self.locale = locale.to_string();
+        // new_without_window 的命令通道是显式无窗口接缝；open 的真实窗口
+        // 由 config 标记。真实窗口缺失时不能继续排队脚本并等待无效超时。
+        if self.config.is_some() && self.webview.is_none() {
+            self.reject_unready_capture();
+            return Ok(());
+        }
         let school = self.session.runtime().school().clone();
         // sg_asset(JwWebViewLoginScreen.kt :649-682)在安卓侧先于通用路由判定,
         // 依赖 sgAdapters/sgAdapterChoice 两项会话态; jw_capture_dispatch 本身
@@ -1310,6 +1317,7 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             }
             jw_capture_dispatch::CaptureDispatch::Frame => {
                 let Some(webview) = &self.webview else {
+                    self.reject_unready_capture();
                     return Ok(());
                 };
                 self.frame_generation = self.frame_generation.wrapping_add(1);
@@ -1328,6 +1336,16 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
                 result
             }
         }
+    }
+
+    fn reject_unready_capture(&mut self) {
+        self.session.runtime_mut().cancel_capture();
+        self.frame_host = None;
+        self.notices
+            .push_back(resolve_string_locale("jw_webview_not_ready", &self.locale));
+        // Android LoginScreen:603-610 以 UNKNOWN 通知 Activity，后者使用 jw_parse_empty。
+        self.result =
+            LoginHostResult::FetchError(resolve_string_locale("jw_parse_empty", &self.locale));
     }
 
     /// sg_asset 分支(:649-682)本批落地面: 候选恰好一个(`restore_choice`
@@ -1353,7 +1371,8 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
             // 这里不手动清零。
             self.session.runtime_mut().cancel_capture();
             self.reload_webview();
-            self.notice = Some("正在重新加载页面，请加载完成后再次导入".to_string());
+            self.notices
+                .push_back("正在重新加载页面，请加载完成后再次导入".to_string());
             return Ok(());
         }
         let read_asset =
@@ -1454,6 +1473,9 @@ impl<F: Fn() -> i64 + Clone> LoginHost<F> {
     /// 不重复实现判定)。返回真值时调用方应把这条提示推进桌面已有的提示条
     /// 通道(`ShellApp::show_import_message`)。
     pub fn should_announce_fetching(&self) -> bool {
+        if self.config.is_some() && self.webview.is_none() {
+            return false;
+        }
         let school = self.session.runtime().school();
         let current_url = self.session.runtime().current_url();
         let decision = sleepy_jw::jw_capture_router::route(

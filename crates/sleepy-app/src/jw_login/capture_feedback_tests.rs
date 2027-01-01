@@ -234,6 +234,73 @@ fn script_unknown_failures_use_parse_empty_instead_of_private_bridge_hint() {
 }
 
 #[test]
+fn native_window_absence_is_localized_and_never_starts_a_capture() {
+    for ty in ["neu", "thu", "sg_asset"] {
+        for locale in ["zh-CN", "en"] {
+            let selected = school(ty);
+            let config = super::super::open_request::login_shell_config_for(&selected);
+            let mut host = LoginHost::new_without_window(selected, || 0);
+            // 保留 open 的配置，模拟真实窗口已失效；不创建原生窗口。
+            host.config = Some(config);
+            assert!(!host.should_announce_fetching());
+            host.request_capture("not-ready", locale).unwrap();
+            assert!(!host.is_capturing());
+            assert_eq!(
+                host.take_notice(),
+                Some(resolve_string_locale("jw_webview_not_ready", locale))
+            );
+            assert_eq!(
+                host.take_retryable_error(),
+                Some(resolve_string_locale("jw_parse_empty", locale))
+            );
+            assert!(host.take_notice().is_none());
+            assert!(host.take_capture_record().is_none());
+        }
+    }
+}
+
+#[test]
+fn script_period_warning_reaches_notice_outlet_before_result_is_consumed() {
+    use crate::render::strings::{current_ui_locale, set_ui_locale};
+    let original_locale = current_ui_locale();
+    for (ty, key, data) in [
+        (
+            "cqu",
+            "jw_fetch_no_courses",
+            include_str!("../../../../tests/fixtures/android/my_table_cqu.json"),
+        ),
+        ("yethan", "jw_fetch_fallback_periods", "{}"),
+    ] {
+        for locale in ["zh-CN", "en"] {
+            set_ui_locale(locale);
+            let mut host = LoginHost::new_without_window(school(ty), || 0);
+            host.request_capture("period-warning", locale).unwrap();
+            let envelope = serde_json::json!({
+                "ok":true, "captureId":"period-warning", "data":data, "periods":[],
+            });
+            host.push_event_for_test(LoginShellEvent::WiseduResult(envelope.to_string()));
+            host.pump();
+            assert_eq!(host.take_notice(), Some(resolve_string_locale(key, locale)));
+            assert!(host.take_notice().is_none());
+            assert!(!matches!(host.result(), LoginHostResult::Pending));
+        }
+    }
+    set_ui_locale(&original_locale);
+}
+
+#[test]
+fn capture_notices_preserve_order_even_when_course_parsing_fails() {
+    let mut host = LoginHost::new_without_window(school("thu"), || 0);
+    let mut raw = capture("thu", "<body>本学期暂无课程</body>");
+    raw.snackbars = vec!["first notice".into(), "second notice".into()];
+    host.finalize_capture(raw, String::new());
+    assert!(matches!(host.result(), LoginHostResult::FetchError(_)));
+    assert_eq!(host.take_notice().as_deref(), Some("first notice"));
+    assert_eq!(host.take_notice().as_deref(), Some("second notice"));
+    assert!(host.take_notice().is_none());
+}
+
+#[test]
 fn script_blank_response_is_retryable_before_capture_parsing() {
     use crate::render::strings::{current_ui_locale, set_ui_locale};
 
