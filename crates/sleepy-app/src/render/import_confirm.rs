@@ -326,6 +326,57 @@ impl ImportConfirmationState {
     }
 }
 
+/// JwSourceSuggestions.kt:14-36。非法或空元数据不产生任何行。
+fn source_suggestion_lines(import_source_json: &str) -> Vec<String> {
+    let Some(metadata) = sleepy_jw::draft::JwSgSourceMetadata::read(import_source_json) else {
+        return Vec::new();
+    };
+    let with_value = |key: &str, value: &str| resolve_string(key).replacen("%1$s", value, 1);
+    let mut lines = Vec::new();
+    let adapter_text = |key: &str| {
+        metadata
+            .get("adapter")
+            .and_then(|adapter| adapter.get(key))
+            .and_then(|value| value.as_str())
+            .filter(|text| !text.trim().is_empty())
+    };
+    if let Some(name) = adapter_text("name").or_else(|| adapter_text("adapterId")) {
+        lines.push(with_value("jw_source_entry", name));
+    }
+    let number = |key: &str| {
+        metadata
+            .get("config")
+            .and_then(|config| config.get(key))
+            .and_then(|value| value.as_i64())
+    };
+    let class = number("defaultClassDuration");
+    let rest = number("defaultBreakDuration");
+    let first_day = number("firstDayOfWeek");
+    if class.is_some() || rest.is_some() || first_day.is_some() {
+        lines.push(resolve_string("jw_source_suggestions"));
+    }
+    if let Some(minutes) = class {
+        lines.push(with_value("jw_source_class_minutes", &minutes.to_string()));
+    }
+    if let Some(minutes) = rest {
+        lines.push(with_value("jw_source_break_minutes", &minutes.to_string()));
+    }
+    if let Some(day) = first_day {
+        let name = crate::screens::today::model::current_day_name(day as i32);
+        lines.push(with_value("jw_source_first_weekday", &name));
+    }
+    lines
+}
+
+fn small_label(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+    let mut format = text_format(TypeToken::BodySmall);
+    format.color = color;
+    ui.label(egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        format,
+    ));
+}
+
 pub struct ImportConfirmationContent<'a> {
     pub preview: &'a ImportPreview,
     pub period_tables: &'a [PeriodTable],
@@ -468,6 +519,13 @@ pub fn show_new_table_confirm_dialog(
                         }
                         if let Some(error) = &state.error {
                             label(ui, error, scheme.error);
+                        }
+                        if state.from_jw {
+                            for line in source_suggestion_lines(
+                                &content.preview.parse_result.import_source_json,
+                            ) {
+                                small_label(ui, &line, scheme.on_surface_variant);
+                            }
                         }
                         let options = state.period_options(content.period_tables);
                         let mut slots = |ui: &mut egui::Ui| {
