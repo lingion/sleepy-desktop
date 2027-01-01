@@ -98,6 +98,34 @@ fn daily_trigger(agenda: &DailyAgenda) -> DispatchTrigger<'_> {
     }
 }
 
+#[test]
+fn daily_dispatch_preserves_the_absolute_agenda_date_including_muted_delivery() {
+    let prefs = prefs_daily_all_on();
+    let agenda = DailyAgenda {
+        date: NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
+        items: vec![],
+        source_tables: vec![],
+    };
+    for muted in [false, true] {
+        let trigger = DispatchTrigger::Daily {
+            is_tomorrow: true,
+            agenda: &agenda,
+            enabled_table_count: 0,
+            active_table_count: 0,
+            notification_date: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+        };
+        let mut sink = FakeSink::default();
+        assert_eq!(dispatch(&mut sink, &prefs, &trigger, muted), Ok(true));
+        let notifications = if muted {
+            &sink.muted_shown
+        } else {
+            &sink.shown
+        };
+        assert_eq!(notifications.len(), 1);
+        assert_eq!(notifications[0].agenda_date, Some(agenda.date));
+    }
+}
+
 fn before_class_trigger<'a>(extras: &'a AlarmExtras, owner: &'a TimeTable) -> DispatchTrigger<'a> {
     DispatchTrigger::BeforeClass {
         extras,

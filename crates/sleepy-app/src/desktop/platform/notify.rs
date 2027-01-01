@@ -7,6 +7,9 @@ use crate::desktop::notify::{DesktopNotification, NotificationSink};
 use crate::desktop::platform::clock::ProductionClock;
 use crate::desktop::reminder::{Clock, CHANNEL_DAILY};
 
+mod actions;
+pub use actions::{take_agenda_notification_date, AgendaNotificationAction};
+
 /// 平台通知参数 (纯决策映射, 与 notify-rust builder 一一对应)。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotificationPayload {
@@ -19,6 +22,7 @@ pub struct NotificationPayload {
     /// Absolute instant of the next local day, not now + 24 hours.
     pub expires_at_epoch_ms: Option<i64>,
     pub timeout_ms: Option<i32>,
+    pub agenda_action: Option<AgendaNotificationAction>,
 }
 
 /// DesktopNotification → 平台参数。Android id 恒正, 负值防御钳 0。
@@ -37,6 +41,14 @@ pub fn notification_payload_at(
     });
     let timeout_ms = expires_at_epoch_ms
         .map(|end| (end - clock.now_epoch_ms()).clamp(1, i64::from(i32::MAX)) as i32);
+    let agenda_action =
+        notification
+            .agenda_date
+            .zip(expires_at_epoch_ms)
+            .map(|(date, expires_at_epoch_ms)| AgendaNotificationAction {
+                date,
+                expires_at_epoch_ms,
+            });
     NotificationPayload {
         appname: "Sleepy",
         summary: notification.title.clone(),
@@ -45,6 +57,7 @@ pub fn notification_payload_at(
         resident: notification.ongoing,
         expires_at_epoch_ms,
         timeout_ms,
+        agenda_action,
     }
 }
 
@@ -91,10 +104,19 @@ impl NotifyRustSink {
         muted: bool,
     ) -> Result<(), String> {
         let payload = notification_payload(notification);
-        notification_builder(&payload, muted)
+        #[cfg(windows)]
+        if let Some(action) = payload.agenda_action {
+            return actions::show_windows_agenda(&payload, action);
+        }
+        let handle = notification_builder(&payload, muted)
             .show()
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(action) = payload.agenda_action {
+            return actions::observe_linux_agenda(handle, payload.id, action);
+        }
+        let _ = handle;
+        Ok(())
     }
 }
 
@@ -109,6 +131,15 @@ pub fn notification_builder(
         .summary(&payload.summary)
         .body(&payload.body)
         .id(payload.id);
+    if let Some(action) = payload.agenda_action {
+        builder
+            .action("default", &payload.summary)
+            .action(&action.key(), &payload.summary);
+        // Each XDG handle owns a distinct server notification, so cancelling an old
+        // observer cannot close the replacement notification with the same logical id.
+        #[cfg(all(unix, not(target_os = "macos")))]
+        builder.id(0);
+    }
     // resident hint 仅 XDG (Linux); Windows toast/macOS 无对位, 平台差异归 CI。
     #[cfg(all(unix, not(target_os = "macos")))]
     {

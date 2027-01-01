@@ -252,6 +252,8 @@ fn no_course_today_and_tomorrow_use_their_own_titles() {
     let n2 = daily_summary_notification(&a2, false, true, today()).unwrap();
     assert_eq!(NOTIFY_TOMORROW_DAILY, n2.id);
     assert_eq!("明天没有课", n2.title);
+    assert_eq!(n.agenda_date, Some(today()));
+    assert_eq!(n2.agenda_date, Some(tomorrow));
 }
 
 #[test]
@@ -306,6 +308,49 @@ fn daily_body_and_expanded_lines_preserve_nonzero_seconds() {
             assert_eq!(n.expanded, line);
         }
     }
+}
+
+#[test]
+fn daily_click_payload_carries_agenda_date_for_populated_and_empty_summaries() {
+    for (target, tomorrow) in [(today(), false), (today().succ_opt().unwrap(), true)] {
+        for courses in [vec![], vec![math_course(1, 1, "08:00:30")]] {
+            let agenda = agenda_with(courses, vec![owner(true)], target);
+            let n = daily_summary_notification(&agenda, false, tomorrow, today()).unwrap();
+            let payload = sleepy_app::desktop::platform::notify::notification_payload(&n);
+            let action = payload.agenda_action.unwrap();
+            assert_eq!(n.agenda_date, Some(target));
+            assert_eq!(action.date, target);
+            assert_eq!(
+                action.key(),
+                sleepy_app::screens::today::model::agenda_route_identity(target)
+            );
+            let builder =
+                sleepy_app::desktop::platform::notify::notification_builder(&payload, false);
+            assert_eq!(
+                builder.actions,
+                vec![
+                    "default".to_string(),
+                    n.title.clone(),
+                    action.key(),
+                    n.title
+                ]
+            );
+        }
+    }
+    let before = fire(
+        &prefs_before_class("banner"),
+        &extras(),
+        Some(&owner(true)),
+        Some(1),
+        true,
+        None,
+    )
+    .unwrap();
+    assert_eq!(before.agenda_date, None);
+    assert_eq!(
+        sleepy_app::desktop::platform::notify::notification_payload(&before).agenda_action,
+        None
+    );
 }
 
 #[test]

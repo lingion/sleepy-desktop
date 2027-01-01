@@ -78,6 +78,17 @@ impl TodayInput {
     }
 }
 
+/// A notification opens its absolute date, bypassing the automatic nearest busy day.
+/// The caller must also build time_json for this date before applying the pin.
+pub fn pin_notification_agenda(mut input: TodayInput, target: Option<NaiveDate>) -> TodayInput {
+    if let Some(date) = target {
+        input.today = date;
+        input.show_today_override = true;
+        input.week_display = None;
+    }
+    input
+}
+
 /// 今日视图模型(buildToday :81-95 + 头卡输入)。
 #[derive(Debug, Clone)]
 pub struct TodayViewModel {

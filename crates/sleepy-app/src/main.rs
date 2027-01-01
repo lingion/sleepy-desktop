@@ -842,6 +842,7 @@ struct ShellApp {
     glass_available: bool,
     subpages: Vec<Subpage>,
     today_override: bool,
+    notification_agenda_date: Option<chrono::NaiveDate>,
     detail_sheet: Option<CourseDetailSheet>,
     /// P2-1: 详情弹层来源 — true = 今日页(TodayScreen.kt:209-218 不传
     /// onDefaultTopChanged, radio 纯持久化); false = 课表页(:565-572
@@ -1348,6 +1349,7 @@ impl ShellApp {
             glass_available: glass_pipeline_available(glass_tier),
             subpages: Vec::new(),
             today_override: false,
+            notification_agenda_date: None,
             detail_sheet: None,
             detail_from_today: false,
             detail_schedule_inputs: None,
@@ -3971,11 +3973,18 @@ impl ShellApp {
     }
 
     fn today_model(&mut self) -> sleepy_app::screens::today::model::TodayViewModel {
-        let today = self.data_now().date();
-        let input = self
-            .pipeline
-            .today_input(&mut self.repo, today, self.today_override);
-        build_today_view_model(&input)
+        let today = self
+            .notification_agenda_date
+            .unwrap_or_else(|| self.data_now().date());
+        let input = self.pipeline.today_input(
+            &mut self.repo,
+            today,
+            self.today_override || self.notification_agenda_date.is_some(),
+        );
+        build_today_view_model(&sleepy_app::screens::today::model::pin_notification_agenda(
+            input,
+            self.notification_agenda_date,
+        ))
     }
 
     fn mine_model(&mut self, ui_style: UiStyle) -> sleepy_app::screens::mine::model::MineViewModel {
@@ -4072,6 +4081,7 @@ impl eframe::App for ShellApp {
 
     // eframe 0.38 契约: App::ui(&mut egui::Ui, &mut Frame)(epi.rs:197)。
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        route_seam::today_page::poll_notification_click(self, ui.ctx());
         // ScheduleScreen.kt:170-179/TodayScreen.kt:69-82 onResume 等价:
         // 每帧开头比较上一帧与本帧的窗口前台状态, 从否变是才重算周显示
         // (不加定时器, 不在拖浮卡时触碰 float_state)。

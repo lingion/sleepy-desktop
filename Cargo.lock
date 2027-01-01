@@ -5321,6 +5321,7 @@ dependencies = [
  "sleepy-core",
  "sleepy-glass",
  "sleepy-jw",
+ "tauri-winrt-notification",
  "tray-icon",
  "uuid",
  "wgpu",

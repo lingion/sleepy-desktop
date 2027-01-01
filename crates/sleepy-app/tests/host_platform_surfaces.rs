@@ -16,6 +16,7 @@ fn sample(id: i32, ongoing: bool) -> DesktopNotification {
         body: "08:00 开始 · A101".to_string(),
         expanded: "08:00 开始 · A101\n[1/3]".to_string(),
         ongoing,
+        agenda_date: None,
     }
 }
 

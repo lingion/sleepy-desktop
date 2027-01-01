@@ -68,6 +68,7 @@ fn schedule_preview(app: &mut ShellApp) -> Option<ReminderSchedulePreview> {
 fn test_notification() -> DesktopNotification {
     let body = resolve_string("reminder_fluid_test_room");
     DesktopNotification {
+        agenda_date: None,
         id: 0,
         channel: CHANNEL_BEFORE_CLASS,
         title: resolve_string("reminder_fluid_test_course"),

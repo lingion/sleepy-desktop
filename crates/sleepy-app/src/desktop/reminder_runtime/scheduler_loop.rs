@@ -607,6 +607,28 @@ mod tests {
         p
     }
 
+    #[test]
+    fn daily_scheduler_keeps_target_date_when_building_today_and_tomorrow_actions() {
+        let mut prefs = harness_prefs();
+        prefs.set_daily_reminder_enabled(true);
+        prefs.set_today_reminder_enabled(true);
+        prefs.set_tomorrow_reminder_enabled(true);
+        let source = FakeSource {
+            tables: vec![],
+            by_day: Map::new(),
+            denied_dates: BTreeSet::new(),
+        };
+        let target = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        for tomorrow in [false, true] {
+            let mut sink = NoopSink::default();
+            assert!(fire_daily_summary(
+                &source, &prefs, &mut sink, target, tomorrow, false
+            ));
+            assert_eq!(sink.shown.len(), 1);
+            assert_eq!(sink.shown[0].agenda_date, Some(target));
+        }
+    }
+
     // ==================== 1) 23:59 → 00:06 恰好一次重同步 ====================
     #[test]
     fn resync_fires_exactly_once_crossing_midnight_0005() {

@@ -7,6 +7,24 @@ use sleepy_app::theme::course_color::pick_course_color_int;
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use std::collections::HashMap;
 
+/// Consume an absolute-date click on the UI thread; native callbacks only enqueue.
+pub(crate) fn poll_notification_click(app: &mut ShellApp, ctx: &egui::Context) {
+    use sleepy_app::desktop::platform::notify::take_agenda_notification_date;
+    use sleepy_app::shell::tabs::Tab;
+    if let Some(date) = take_agenda_notification_date(ctx) {
+        app.notification_agenda_date = Some(date);
+        app.subpages.clear();
+        app.host.session_mut().pop_subpage();
+        app.host.session_mut().select(Tab::Today);
+        app.detail_sheet = None;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    } else if app.host.session().selected() != Tab::Today {
+        app.notification_agenda_date = None;
+    }
+}
+
 pub(crate) fn paint_today(
     app: &mut ShellApp,
     ui: &mut egui::Ui,
@@ -15,6 +33,16 @@ pub(crate) fn paint_today(
     neutral: u32,
     container: sleepy_app::render::pages::TodayContainer,
 ) {
+    if app.notification_agenda_date.is_some()
+        && ui
+            .button(sleepy_app::render::strings::resolve_string(
+                "today_back_to_today",
+            ))
+            .clicked()
+    {
+        app.notification_agenda_date = None;
+        app.today_override = true;
+    }
     let model = app.today_model();
     let mut colors: HashMap<i64, u32> = HashMap::new();
     for course in &model.courses {
@@ -27,8 +55,14 @@ pub(crate) fn paint_today(
         colors.get(&course.id).copied().unwrap_or(neutral)
     });
     match action {
-        Some(TodayPageAction::BackToToday) => app.today_override = true,
-        Some(TodayPageAction::JumpToNearestBusyDay) => app.today_override = false,
+        Some(TodayPageAction::BackToToday) => {
+            app.notification_agenda_date = None;
+            app.today_override = true;
+        }
+        Some(TodayPageAction::JumpToNearestBusyDay) => {
+            app.notification_agenda_date = None;
+            app.today_override = false;
+        }
         Some(TodayPageAction::OpenCourse(id)) => {
             if let Some(course) = model.courses.iter().find(|c| c.id == id) {
                 // 今日页详情(TodayScreen.kt:209-218): allCourses=
