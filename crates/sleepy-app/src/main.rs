@@ -5152,268 +5152,278 @@ impl ShellApp {
         ui_style: sleepy_app::shell::nav::UiStyle,
         dark: bool,
     ) {
+        // school-select-look 批: 选校页列表自带独立竖向滚动区(搜索框/计数行
+        // 固定、列表单独滚, 见 `render::school_select::show_school_select`),
+        // 这里不能再套一层整页 `ScrollArea`——两层嵌套会让索引栏的跳转
+        // 偏移失去统一的滚动坐标系。其余子页仍走外层整页滚动, 行为不变。
+        if page == Subpage::SchoolSelect {
+            self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
+            return;
+        }
         let scroll = match page {
             Subpage::WidgetEdit(id) => egui::ScrollArea::vertical().id_salt(("widget_edit", id)),
             _ => egui::ScrollArea::vertical(),
         };
         scroll.show(ui, |ui| {
-            // jw-login-toolbar-only 批: 登录网页宿主存在时登录页自己的
-            // 工具条已经顶在最上面(含返回键), 不再画通用返回键标题行,
-            // 纯函数判据见 `should_paint_generic_subpage_header`。
-            let paint_generic_header =
-                should_paint_generic_subpage_header(page, self.jw_login_host.is_some());
-            if paint_generic_header {
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    // app-closeout 义务 8d: 子页返回键 contentDescription=back
-                    // (SleepySubpageScaffold.kt:51 backLabel=R.string.back, :75/:83
-                    // 两分支同标签; AllTablesScreen.kt:100/:103 同键)。视觉仍
-                    // "←" 字符, 语义标签走 widget_info(week_nav desc 分支先例)。
-                    let back = ui.button("←");
-                    back.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))
-                    });
-                    if back.clicked() {
-                        // C09g 第 4 步: 弹窗开着时点返回键同样只关弹窗
-                        // (与 Esc 同口径), 不连带退出整页。
-                        if self.dismiss_period_edit_dialog_on_back()
-                            || self.dismiss_period_copy_dialog_on_back()
-                        {
-                            // 已消费, 不再往下走子页返回逻辑。
-                        } else if page == Subpage::EditTable {
-                            // app-closeout 义务 8c: 编辑页返回 = handleBack
-                            // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
-                            self.handle_edit_table_back();
-                        } else if page == Subpage::PeriodEdit {
-                            self.handle_period_edit_back();
-                        } else {
-                            self.close_subpage();
-                        }
-                    }
-                    // C09g: 本页标题随 unsaved_new 二选一(PeriodTableEditScreen.kt
-                    // :167), 其余子页仍走静态 subpage_title。
-                    let title_key = if page == Subpage::PeriodEdit {
-                        match self.period_edit.as_ref() {
-                            Some(state) if state.unsaved_new => "period_tables_title",
-                            _ => "period_table_edit_title",
-                        }
-                    } else if page == Subpage::ImportEntry {
-                        import_entry_subpage_title_key(self.import_adding_courses)
-                    } else {
-                        subpage_title(page)
-                    };
-                    styled_label(
-                        ui,
-                        &sleepy_app::render::strings::resolve_string_locale(
-                            title_key,
-                            &self.repo.prefs().get_language(),
-                        ),
-                        TypeToken::TitleLarge,
-                        scheme.on_background,
-                    );
-                    if page == Subpage::WidgetManagement {
-                        let action = sleepy_app::screens::widgets::ui::management_add_button(ui);
-                        route_seam::widget_management::dispatch(self, action);
-                    }
-                    if page == Subpage::PeriodEdit && self.period_edit.is_some() {
-                        // C09g 第 4 步: 右上角复制/分享两个图标按钮, 与
-                        // WidgetManagement 的新增键同一拍画在标题行里(表找不到
-                        // 兜底文案时不画, 避免空壳页也带两个按钮)。
-                        route_seam::period_edit::paint_header_actions(self, ui, scheme);
-                    }
+            self.paint_subpage_body(ui, page, scheme, settings_style, ui_style, dark);
+        });
+    }
+
+    /// `paint_subpage` 的实际绘制体(返回键/标题行 + 按子页分发): 抽出来是
+    /// 为了让 `Subpage::SchoolSelect` 跳过外层整页 `ScrollArea`、其余子页
+    /// 继续套用的同时, 两条路径共用同一份绘制逻辑、不重复。
+    fn paint_subpage_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: Subpage,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+        ui_style: sleepy_app::shell::nav::UiStyle,
+        dark: bool,
+    ) {
+        // jw-login-toolbar-only 批: 登录网页宿主存在时登录页自己的
+        // 工具条已经顶在最上面(含返回键), 不再画通用返回键标题行,
+        // 纯函数判据见 `should_paint_generic_subpage_header`。
+        let paint_generic_header =
+            should_paint_generic_subpage_header(page, self.jw_login_host.is_some());
+        if paint_generic_header {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                // app-closeout 义务 8d: 子页返回键 contentDescription=back
+                // (SleepySubpageScaffold.kt:51 backLabel=R.string.back, :75/:83
+                // 两分支同标签; AllTablesScreen.kt:100/:103 同键)。视觉仍
+                // "←" 字符, 语义标签走 widget_info(week_nav desc 分支先例)。
+                let back = ui.button("←");
+                back.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, resolve_string("back"))
                 });
-                if !matches!(page, Subpage::WidgetEdit(_)) {
-                    ui.add_space(8.0);
+                if back.clicked() {
+                    // C09g 第 4 步: 弹窗开着时点返回键同样只关弹窗
+                    // (与 Esc 同口径), 不连带退出整页。
+                    if self.dismiss_period_edit_dialog_on_back()
+                        || self.dismiss_period_copy_dialog_on_back()
+                    {
+                        // 已消费, 不再往下走子页返回逻辑。
+                    } else if page == Subpage::EditTable {
+                        // app-closeout 义务 8c: 编辑页返回 = handleBack
+                        // (EditTableScreen.kt:222-227 pendingNew → 丢弃)。
+                        self.handle_edit_table_back();
+                    } else if page == Subpage::PeriodEdit {
+                        self.handle_period_edit_back();
+                    } else {
+                        self.close_subpage();
+                    }
                 }
+                // C09g: 本页标题随 unsaved_new 二选一(PeriodTableEditScreen.kt
+                // :167), 其余子页仍走静态 subpage_title。
+                let title_key = if page == Subpage::PeriodEdit {
+                    match self.period_edit.as_ref() {
+                        Some(state) if state.unsaved_new => "period_tables_title",
+                        _ => "period_table_edit_title",
+                    }
+                } else if page == Subpage::ImportEntry {
+                    import_entry_subpage_title_key(self.import_adding_courses)
+                } else {
+                    subpage_title(page)
+                };
+                styled_label(
+                    ui,
+                    &sleepy_app::render::strings::resolve_string_locale(
+                        title_key,
+                        &self.repo.prefs().get_language(),
+                    ),
+                    TypeToken::TitleLarge,
+                    scheme.on_background,
+                );
+                if page == Subpage::WidgetManagement {
+                    let action = sleepy_app::screens::widgets::ui::management_add_button(ui);
+                    route_seam::widget_management::dispatch(self, action);
+                }
+                if page == Subpage::PeriodEdit && self.period_edit.is_some() {
+                    // C09g 第 4 步: 右上角复制/分享两个图标按钮, 与
+                    // WidgetManagement 的新增键同一拍画在标题行里(表找不到
+                    // 兜底文案时不画, 避免空壳页也带两个按钮)。
+                    route_seam::period_edit::paint_header_actions(self, ui, scheme);
+                }
+            });
+            if !matches!(page, Subpage::WidgetEdit(_)) {
+                ui.add_space(8.0);
             }
-            let core_ui_style = self.repo.prefs().get_ui_style();
-            match page {
-                Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
-                Subpage::ImportEntry => self.paint_import_entry(ui, scheme, ui_style, dark),
-                Subpage::EditTable => route_seam::edit_table::paint(self, ui, scheme),
-                Subpage::WidgetManagement => route_seam::widget_management::paint(self, ui, scheme),
-                Subpage::WidgetEdit(id) => route_seam::widget_edit::paint(self, ui, scheme, id),
-                Subpage::WidgetGallery => self.paint_widget_gallery(ui, scheme),
-                Subpage::CourseEdit => self.paint_course_edit(ui, scheme),
-                Subpage::SchoolSelect => route_seam::school_select::paint(
-                    self,
+        }
+        let core_ui_style = self.repo.prefs().get_ui_style();
+        match page {
+            Subpage::Mine(route) => self.paint_mine_route(ui, route, scheme, settings_style),
+            Subpage::ImportEntry => self.paint_import_entry(ui, scheme, ui_style, dark),
+            Subpage::EditTable => route_seam::edit_table::paint(self, ui, scheme),
+            Subpage::WidgetManagement => route_seam::widget_management::paint(self, ui, scheme),
+            Subpage::WidgetEdit(id) => route_seam::widget_edit::paint(self, ui, scheme, id),
+            Subpage::WidgetGallery => self.paint_widget_gallery(ui, scheme),
+            Subpage::CourseEdit => self.paint_course_edit(ui, scheme),
+            Subpage::SchoolSelect => {
+                route_seam::school_select::paint(self, ui, scheme, settings_style, ui_style, dark)
+            }
+            Subpage::Export => route_seam::export::paint(self, ui, scheme),
+            Subpage::TableReminder => route_seam::table_reminder::paint(self, ui, scheme),
+            Subpage::Holiday => route_seam::holiday_page::paint(self, ui, scheme, settings_style),
+            Subpage::CustomThemeEditor => route_seam::custom_theme_editor::paint(self, ui, scheme),
+            Subpage::PeriodEdit => route_seam::period_edit::paint(self, ui, scheme, core_ui_style),
+            Subpage::HeaderSettings => route_seam::header_settings::paint(self, ui, scheme),
+            Subpage::WidgetSettings => route_seam::widget_settings::paint(self, ui, scheme),
+            Subpage::TableHoliday(table_id) => {
+                route_seam::table_holiday::paint(self, ui, scheme, settings_style, table_id)
+            }
+            Subpage::CreatePeriodTable => route_seam::create_period_table::paint(self, ui, scheme),
+            // fix/jw-login-webview + jw-login-toolbar: 登录窗是 wry
+            // 子窗口, 不在 egui 里绘制内容; 本子页负责给它留出三段
+            // 布局——顶部 64 点高的工具条(jw-login-toolbar 批起接上
+            // 返回/编辑网址/切换入口/切换UA/刷新五个动作)、底部既有
+            // 的抓取条、中间剩下的全部区域原样换算成物理像素每帧下发
+            // 给 `LoginHost::set_web_area`, 窗口缩放或显示比例变化时
+            // 网页区域自然跟着变。真实窗口生命周期由 `jw_login_host`
+            // 字段持有, 每帧 pump 一次(见 `eframe::App::ui` 里的
+            // 调用)。
+            Subpage::JwWebViewLogin => {
+                let full_rect = ui.available_rect_before_wrap();
+                // feat/jw-login-glass-collapse: 普通主题工具条固定
+                // 一行(64 点高), 几何不变; 玻璃主题现在是可折叠
+                // 两行布局, 高度按 `jw_login_glass_toolbar::
+                // toolbar_height` 随折叠/展开状态变化(折叠 64、
+                // 展开 120), `web_rect` 由工具条底边推出, 自然跟着
+                // 变, 这里只要算对高度即可, 不需要另外调整下面的
+                // 布局代码。登录网页是原生子窗口, 永远盖在界面之上,
+                // 工具条任何部分都不能画到 `toolbar_rect` 之外,
+                // 因此这里仍然对 `full_rect.height()` 取 `min`。
+                // feat/jw-login-glass-animation: 弹簧每帧只能推进
+                // 一次(`advance` 会消耗 `dt`, 调用两次等于让这一帧
+                // 走两倍时间), 这里统一算好 `glass_progress`(与
+                // `effective_collapsed` 一起)供本帧稍后画工具条时
+                // 直接复用, 不在 `paint_jw_login_toolbar` 里重新
+                // 推进一次。帧间隔取 `stable_dt`(上一帧实际耗时),
+                // 按要求限幅 0.05 秒, 避免切后台回来后一次性塞入
+                // 一段很长的 `dt` 把弹簧甩出去。系统或测试把
+                // `animation_time` 设为 0(既有惯例, 见
+                // `render/date_time_pickers.rs`/
+                // `sg_interaction_dialog.rs` 同款开关)时跳过弹簧
+                // 积分, 直接定到终值, 不留动画。
+                let effective_collapsed =
+                    sleepy_app::render::jw_glass_toolbar_motion::effective_collapsed(
+                        self.jw_login_toolbar_collapsed,
+                        self.jw_login_editing_url,
+                    );
+                let glass_progress = if settings_style.liquid_glass {
+                    if ui.style().animation_time == 0.0 {
+                        self.jw_glass_toolbar_motion.jump_to(effective_collapsed);
+                    } else {
+                        let dt = (ui.input(|i| i.stable_dt) as f64).min(0.05);
+                        if self
+                            .jw_glass_toolbar_motion
+                            .advance(effective_collapsed, dt)
+                        {
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                    self.jw_glass_toolbar_motion.value()
+                } else {
+                    0.0
+                };
+                let raw_toolbar_height = if settings_style.liquid_glass {
+                    sleepy_app::render::jw_login_glass_toolbar::toolbar_height(glass_progress)
+                } else {
+                    64.0
+                };
+                let toolbar_height = raw_toolbar_height.min(full_rect.height());
+                let toolbar_rect = egui::Rect::from_min_size(
+                    full_rect.min,
+                    egui::vec2(full_rect.width(), toolbar_height),
+                );
+                ui.allocate_rect(toolbar_rect, egui::Sense::hover());
+                self.paint_jw_login_toolbar(
                     ui,
                     scheme,
-                    settings_style,
-                    ui_style,
-                    dark,
-                ),
-                Subpage::Export => route_seam::export::paint(self, ui, scheme),
-                Subpage::TableReminder => route_seam::table_reminder::paint(self, ui, scheme),
-                Subpage::Holiday => {
-                    route_seam::holiday_page::paint(self, ui, scheme, settings_style)
-                }
-                Subpage::CustomThemeEditor => {
-                    route_seam::custom_theme_editor::paint(self, ui, scheme)
-                }
-                Subpage::PeriodEdit => {
-                    route_seam::period_edit::paint(self, ui, scheme, core_ui_style)
-                }
-                Subpage::HeaderSettings => route_seam::header_settings::paint(self, ui, scheme),
-                Subpage::WidgetSettings => route_seam::widget_settings::paint(self, ui, scheme),
-                Subpage::TableHoliday(table_id) => {
-                    route_seam::table_holiday::paint(self, ui, scheme, settings_style, table_id)
-                }
-                Subpage::CreatePeriodTable => {
-                    route_seam::create_period_table::paint(self, ui, scheme)
-                }
-                // fix/jw-login-webview + jw-login-toolbar: 登录窗是 wry
-                // 子窗口, 不在 egui 里绘制内容; 本子页负责给它留出三段
-                // 布局——顶部 64 点高的工具条(jw-login-toolbar 批起接上
-                // 返回/编辑网址/切换入口/切换UA/刷新五个动作)、底部既有
-                // 的抓取条、中间剩下的全部区域原样换算成物理像素每帧下发
-                // 给 `LoginHost::set_web_area`, 窗口缩放或显示比例变化时
-                // 网页区域自然跟着变。真实窗口生命周期由 `jw_login_host`
-                // 字段持有, 每帧 pump 一次(见 `eframe::App::ui` 里的
-                // 调用)。
-                Subpage::JwWebViewLogin => {
-                    let full_rect = ui.available_rect_before_wrap();
-                    // feat/jw-login-glass-collapse: 普通主题工具条固定
-                    // 一行(64 点高), 几何不变; 玻璃主题现在是可折叠
-                    // 两行布局, 高度按 `jw_login_glass_toolbar::
-                    // toolbar_height` 随折叠/展开状态变化(折叠 64、
-                    // 展开 120), `web_rect` 由工具条底边推出, 自然跟着
-                    // 变, 这里只要算对高度即可, 不需要另外调整下面的
-                    // 布局代码。登录网页是原生子窗口, 永远盖在界面之上,
-                    // 工具条任何部分都不能画到 `toolbar_rect` 之外,
-                    // 因此这里仍然对 `full_rect.height()` 取 `min`。
-                    // feat/jw-login-glass-animation: 弹簧每帧只能推进
-                    // 一次(`advance` 会消耗 `dt`, 调用两次等于让这一帧
-                    // 走两倍时间), 这里统一算好 `glass_progress`(与
-                    // `effective_collapsed` 一起)供本帧稍后画工具条时
-                    // 直接复用, 不在 `paint_jw_login_toolbar` 里重新
-                    // 推进一次。帧间隔取 `stable_dt`(上一帧实际耗时),
-                    // 按要求限幅 0.05 秒, 避免切后台回来后一次性塞入
-                    // 一段很长的 `dt` 把弹簧甩出去。系统或测试把
-                    // `animation_time` 设为 0(既有惯例, 见
-                    // `render/date_time_pickers.rs`/
-                    // `sg_interaction_dialog.rs` 同款开关)时跳过弹簧
-                    // 积分, 直接定到终值, 不留动画。
-                    let effective_collapsed =
-                        sleepy_app::render::jw_glass_toolbar_motion::effective_collapsed(
-                            self.jw_login_toolbar_collapsed,
-                            self.jw_login_editing_url,
-                        );
-                    let glass_progress = if settings_style.liquid_glass {
-                        if ui.style().animation_time == 0.0 {
-                            self.jw_glass_toolbar_motion.jump_to(effective_collapsed);
-                        } else {
-                            let dt = (ui.input(|i| i.stable_dt) as f64).min(0.05);
-                            if self
-                                .jw_glass_toolbar_motion
-                                .advance(effective_collapsed, dt)
-                            {
-                                ui.ctx().request_repaint();
+                    toolbar_rect,
+                    settings_style.liquid_glass,
+                    glass_progress,
+                    effective_collapsed,
+                );
+                let below_toolbar = egui::Rect::from_min_max(
+                    egui::pos2(full_rect.left(), toolbar_rect.bottom()),
+                    full_rect.max,
+                );
+                // M-071 批次 0: 「导入此页」真实可点入口——对位安卓
+                // `CaptureBar`/`onCapturePage`, 画在主窗口(登录网页是
+                // 独立 wry 子窗口, 不在 egui 树里, 这一处布局与安卓
+                // 不同, 在回复里单独记档)。固定贴在底部, 用它实际
+                // 占用的高度反推中间给网页的区域, 条本身高度变化时
+                // (语言切换折行等)网页区域跟着重算, 不写死常量。
+                let capture_bar_rect = ui
+                    .scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(below_toolbar)
+                            .layout(egui::Layout::bottom_up(egui::Align::Min)),
+                        |ui| {
+                            self.paint_jw_import_capture_bar(
+                                ui,
+                                scheme,
+                                settings_style.liquid_glass,
+                            );
+                        },
+                    )
+                    .response
+                    .rect;
+                let web_rect = egui::Rect::from_min_max(
+                    below_toolbar.min,
+                    egui::pos2(below_toolbar.right(), capture_bar_rect.top()),
+                );
+                let pixels_per_point = ui.ctx().pixels_per_point();
+                let login_error_present = self.jw_login_open_error.is_some();
+                if let Some(host) = self.jw_login_host.as_mut() {
+                    host.set_web_area(web_rect, pixels_per_point);
+                    host.sync_webview_visibility(login_error_present);
+                    // fix/jw-login-linux: webkitgtk 后端有自己的 GTK
+                    // 主循环, 不随 winit/egui 的事件循环自动推进, 不泵
+                    // 它网页就不刷新(甚至不显示)。登录页存在期间每帧
+                    // 非阻塞泵一轮(单帧设上限避免某一帧堆积事件把这一帧
+                    // 拖久), 并请求约 16ms 后重绘以持续驱动; 离开登录页
+                    // 后(本分支不再执行)不再请求, 自然停止泵循环。
+                    // 功能错误#1: 这段必须收在"宿主存在"分支里——
+                    // `jw_login_host` 只有在 `consume_pending_login_open`
+                    // 里 `gtk::init()` 成功之后才会被创建(见该函数),
+                    // 宿主存在因此等价于"GTK 已在当前主线程初始化成功"。
+                    // GTK 初始化失败或还没打开过登录窗时宿主是
+                    // `None`, 这里不应再调用任何 `gtk::*` 函数——否则
+                    // 未初始化的 GTK 会在 `gtk::events_pending()` 里
+                    // panic(gtk 0.19.0 auto/functions.rs:244-246、
+                    // rt.rs:20-27、132-145), 无宿主绘制测试
+                    // (`jw_login_page_without_host_keeps_generic_back_
+                    // button`)在未初始化的 Linux 线程上就会触发。
+                    #[cfg(target_os = "linux")]
+                    {
+                        const MAX_GTK_ITERATIONS_PER_FRAME: u32 = 64;
+                        for _ in 0..MAX_GTK_ITERATIONS_PER_FRAME {
+                            if !gtk::events_pending() {
+                                break;
                             }
+                            gtk::main_iteration_do(false);
                         }
-                        self.jw_glass_toolbar_motion.value()
-                    } else {
-                        0.0
-                    };
-                    let raw_toolbar_height = if settings_style.liquid_glass {
-                        sleepy_app::render::jw_login_glass_toolbar::toolbar_height(glass_progress)
-                    } else {
-                        64.0
-                    };
-                    let toolbar_height = raw_toolbar_height.min(full_rect.height());
-                    let toolbar_rect = egui::Rect::from_min_size(
-                        full_rect.min,
-                        egui::vec2(full_rect.width(), toolbar_height),
-                    );
-                    ui.allocate_rect(toolbar_rect, egui::Sense::hover());
-                    self.paint_jw_login_toolbar(
-                        ui,
-                        scheme,
-                        toolbar_rect,
-                        settings_style.liquid_glass,
-                        glass_progress,
-                        effective_collapsed,
-                    );
-                    let below_toolbar = egui::Rect::from_min_max(
-                        egui::pos2(full_rect.left(), toolbar_rect.bottom()),
-                        full_rect.max,
-                    );
-                    // M-071 批次 0: 「导入此页」真实可点入口——对位安卓
-                    // `CaptureBar`/`onCapturePage`, 画在主窗口(登录网页是
-                    // 独立 wry 子窗口, 不在 egui 树里, 这一处布局与安卓
-                    // 不同, 在回复里单独记档)。固定贴在底部, 用它实际
-                    // 占用的高度反推中间给网页的区域, 条本身高度变化时
-                    // (语言切换折行等)网页区域跟着重算, 不写死常量。
-                    let capture_bar_rect = ui
-                        .scope_builder(
-                            egui::UiBuilder::new()
-                                .max_rect(below_toolbar)
-                                .layout(egui::Layout::bottom_up(egui::Align::Min)),
-                            |ui| {
-                                self.paint_jw_import_capture_bar(
-                                    ui,
-                                    scheme,
-                                    settings_style.liquid_glass,
-                                );
-                            },
-                        )
-                        .response
-                        .rect;
-                    let web_rect = egui::Rect::from_min_max(
-                        below_toolbar.min,
-                        egui::pos2(below_toolbar.right(), capture_bar_rect.top()),
-                    );
-                    let pixels_per_point = ui.ctx().pixels_per_point();
-                    let login_error_present = self.jw_login_open_error.is_some();
-                    if let Some(host) = self.jw_login_host.as_mut() {
-                        host.set_web_area(web_rect, pixels_per_point);
-                        host.sync_webview_visibility(login_error_present);
-                        // fix/jw-login-linux: webkitgtk 后端有自己的 GTK
-                        // 主循环, 不随 winit/egui 的事件循环自动推进, 不泵
-                        // 它网页就不刷新(甚至不显示)。登录页存在期间每帧
-                        // 非阻塞泵一轮(单帧设上限避免某一帧堆积事件把这一帧
-                        // 拖久), 并请求约 16ms 后重绘以持续驱动; 离开登录页
-                        // 后(本分支不再执行)不再请求, 自然停止泵循环。
-                        // 功能错误#1: 这段必须收在"宿主存在"分支里——
-                        // `jw_login_host` 只有在 `consume_pending_login_open`
-                        // 里 `gtk::init()` 成功之后才会被创建(见该函数),
-                        // 宿主存在因此等价于"GTK 已在当前主线程初始化成功"。
-                        // GTK 初始化失败或还没打开过登录窗时宿主是
-                        // `None`, 这里不应再调用任何 `gtk::*` 函数——否则
-                        // 未初始化的 GTK 会在 `gtk::events_pending()` 里
-                        // panic(gtk 0.19.0 auto/functions.rs:244-246、
-                        // rt.rs:20-27、132-145), 无宿主绘制测试
-                        // (`jw_login_page_without_host_keeps_generic_back_
-                        // button`)在未初始化的 Linux 线程上就会触发。
-                        #[cfg(target_os = "linux")]
-                        {
-                            const MAX_GTK_ITERATIONS_PER_FRAME: u32 = 64;
-                            for _ in 0..MAX_GTK_ITERATIONS_PER_FRAME {
-                                if !gtk::events_pending() {
-                                    break;
-                                }
-                                gtk::main_iteration_do(false);
-                            }
-                            ui.ctx()
-                                .request_repaint_after(std::time::Duration::from_millis(16));
-                        }
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(16));
                     }
                 }
             }
-            // C05a 续批: 打开失败(wry 建窗错误)的用户可见反馈, 复用教务
-            // 错误弹窗骨架。jw-login-retry 批次订正后同一个槽位也用来
-            // 承接 `FetchError`/`ParseError`/`EmptyCourses` 的可重试错误
-            // 文案——这三类结局不再退回选校页, 登录窗子页原地保留, 画在
-            // `match` 外层使弹窗与 `JwWebViewLogin` 子页同帧共存(对位安卓
-            // 停在 `WebViewLogin` 弹 `errorMsg` 原地重试的行为)。
-            self.paint_jw_login_open_error(ui, scheme);
-            // jw-shsmu-start-date 批: 对位安卓 `shsmuStartReply?.let` 弹框
-            // 落在 `when(stage)` 之外, 与上面一行同一个"不挑子页"道理——
-            // `NeedsStartDate` 落地时仍停在 `JwWebViewLogin` 子页(窗口已随
-            // host 一起丢弃, 本行只管弹框), 取消后才会跳回选校页, 跳转后
-            // 本字段已清空不会再画。
-            self.paint_jw_shsmu_start_date(ui, scheme, ui_style, dark);
-        });
+        }
+        // C05a 续批: 打开失败(wry 建窗错误)的用户可见反馈, 复用教务
+        // 错误弹窗骨架。jw-login-retry 批次订正后同一个槽位也用来
+        // 承接 `FetchError`/`ParseError`/`EmptyCourses` 的可重试错误
+        // 文案——这三类结局不再退回选校页, 登录窗子页原地保留, 画在
+        // `match` 外层使弹窗与 `JwWebViewLogin` 子页同帧共存(对位安卓
+        // 停在 `WebViewLogin` 弹 `errorMsg` 原地重试的行为)。
+        self.paint_jw_login_open_error(ui, scheme);
+        // jw-shsmu-start-date 批: 对位安卓 `shsmuStartReply?.let` 弹框
+        // 落在 `when(stage)` 之外, 与上面一行同一个"不挑子页"道理——
+        // `NeedsStartDate` 落地时仍停在 `JwWebViewLogin` 子页(窗口已随
+        // host 一起丢弃, 本行只管弹框), 取消后才会跳回选校页, 跳转后
+        // 本字段已清空不会再画。
+        self.paint_jw_shsmu_start_date(ui, scheme, ui_style, dark);
     }
 
     /// course-edit 批: AddCourseScreen 绘制消费(决策全部走 screens/edit 模型)。

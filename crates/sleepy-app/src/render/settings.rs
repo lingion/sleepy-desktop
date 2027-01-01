@@ -503,6 +503,7 @@ pub fn show_settings_icon_row(
         highlighted,
         show_top_separator,
         leading,
+        None,
     )
 }
 
@@ -522,8 +523,25 @@ pub fn show_settings_list_row(
     highlighted: bool,
     show_top_separator: bool,
     leading: Option<&Icon>,
+    // school-select-look-row 批新增: 覆盖 `mine_leading_box(style)` 给出的
+    // 前导图标边长(裸图标分支 icon_size / 盒装分支 box_size 内的
+    // icon_size), None 时沿用原尺寸不变。现有调用点(本文件内)均传
+    // None, 行为不变; 选校页玻璃行需要 24dp(安卓 SchoolRow 的
+    // `Icon(..., modifier = Modifier.size(24.dp))`), 与「我的页」行
+    // 通用的 22dp 裸图标不同, 故不复用 `mine_leading_box` 的固定值。
+    leading_icon_size: Option<f32>,
 ) -> bool {
     let has_desc = crate::screens::mine::settings::layout::shows_description(description);
+    let leading_box_of = |base: LeadingBox| -> LeadingBox {
+        match (base, leading_icon_size) {
+            (LeadingBox::BareIcon { .. }, Some(size)) => LeadingBox::BareIcon { icon_size: size },
+            (LeadingBox::Boxed { box_size, .. }, Some(size)) => LeadingBox::Boxed {
+                box_size,
+                icon_size: size,
+            },
+            (other, None) => other,
+        }
+    };
     if show_top_separator {
         let (rect, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
@@ -565,7 +583,7 @@ pub fn show_settings_list_row(
             // 行高居中, ui.vertical 子区又从行顶往下排(egui-0.38.0 src/ui.rs:2667-2672), 所以先量出
             // 前导、文字列与箭头, 定下整行高再逐个放入: 前导与箭头在定高的行里居中, 文字列用
             // allocate_ui_with_layout 给定宽高, 在行内居中(layout.rs:604-614、:639-653)。
-            let leading_side = leading.map(|_| match mine_leading_box(style) {
+            let leading_side = leading.map(|_| match leading_box_of(mine_leading_box(style)) {
                 LeadingBox::Boxed { box_size, .. } => box_size,
                 LeadingBox::BareIcon { icon_size } => icon_size,
             });
@@ -655,7 +673,7 @@ pub fn show_settings_list_row(
                 if style.is_glasmio() {
                     ui.add_space(GLASMIO_LEADING_PADDING_DP);
                 }
-                match mine_leading_box(style) {
+                match leading_box_of(mine_leading_box(style)) {
                     LeadingBox::Boxed {
                         box_size,
                         icon_size,
@@ -810,6 +828,7 @@ pub fn show_mine_page(
                                     entry.highlighted,
                                     entry.show_top_separator,
                                     entry.has_icon.then(|| mine_entry_icon(entry.icon, style)),
+                                    None,
                                 ) {
                                     action = Some(entry.route);
                                 }
@@ -835,6 +854,7 @@ pub fn show_mine_page(
                         view.about
                             .has_icon
                             .then(|| mine_entry_icon(view.about.icon, style)),
+                        None,
                     ) {
                         action = Some(view.about.route);
                     }

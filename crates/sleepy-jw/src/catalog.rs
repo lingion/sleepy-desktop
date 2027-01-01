@@ -363,9 +363,20 @@ impl School {
     }
 }
 
+/// `java.net.URI` 对端口写法的判定: 冒号后为空合法(等于没写端口);
+/// 全是 ASCII 数字且数值不超过 `i32::MAX` 合法(可以大于 65535); 含任
+/// 何非数字字符或数值超出范围一律非法。
 fn valid_port(suffix: &str) -> bool {
     match suffix.strip_prefix(':') {
-        Some(digits) => !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()),
+        Some(digits) => {
+            if digits.is_empty() {
+                return true;
+            }
+            if !digits.chars().all(|c| c.is_ascii_digit()) {
+                return false;
+            }
+            matches!(digits.parse::<i64>(), Ok(n) if n <= i32::MAX as i64)
+        }
         None => false,
     }
 }
