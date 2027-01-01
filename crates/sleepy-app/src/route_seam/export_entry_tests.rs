@@ -479,3 +479,114 @@ fn manage_export_card_opens_export_and_back_returns_to_manage_without_writes() {
     assert_eq!(app.pipeline.selected_table_id(), selected);
     assert_eq!(app.repo.get_all_tables(), tables);
 }
+
+#[test]
+fn manage_export_empty_state_remains_reachable_without_a_schedule_or_period_table() {
+    let mut app = app();
+    assert!(app.repo.get_all_tables().is_empty());
+    assert!(app.repo.get_all_period_tables().is_empty());
+    let ctx = context();
+    enter_export(&ctx, &mut app);
+    text_position(
+        &frame(&ctx, &mut app, vec![]),
+        &resolve_string("export_no_table"),
+    );
+    assert!(load_state(&ctx).pending.is_none());
+    assert_eq!(app.pipeline.selected_table_id(), None);
+    assert!(!app.backup_chain.migration_busy());
+}
+
+#[test]
+fn manage_export_period_only_target_keeps_both_export_formats_reachable() {
+    let mut app = app();
+    let id = app.repo.insert_period_table_stamped(PeriodTable {
+        id: 0,
+        name: "只有作息表".into(),
+        nodes_per_day: 1,
+        time_json: r#"[{"node":1,"start":"08:00","end":"08:45"}]"#.into(),
+        smart_config_json: String::new(),
+        combo_schedule_json: String::new(),
+        created_at: 0,
+        updated_at: 0,
+    });
+    assert!(app.repo.get_all_tables().is_empty());
+    let ctx = context();
+    enter_export(&ctx, &mut app);
+    click(&ctx, &mut app, "⌄");
+    click(&ctx, &mut app, "只有作息表");
+    assert_eq!(load_state(&ctx).export_period_table_id, Some(id));
+    for entry in [
+        PeriodTableExportEntry::NativeShare,
+        PeriodTableExportEntry::Json,
+    ] {
+        click(&ctx, &mut app, &entry.text().title);
+        let Some(PendingExport::File { file_name, content }) = load_state(&ctx).pending else {
+            panic!("period export file")
+        };
+        let period = app.repo.get_period(id).unwrap();
+        assert_eq!(
+            (file_name, content),
+            period_table_export_payload(entry, &period, &share_stamp(app.data_now()))
+        );
+        assert_eq!(app.pipeline.selected_table_id(), None);
+    }
+}
+
+#[test]
+fn manage_export_preserves_existing_file_then_saves_to_a_new_name() {
+    let directory = crate::TestDataDir::new();
+    let mut app = app();
+    let id = add_table(&mut app, "安全导出");
+    add_monday_course(&mut app, id, "课程数据");
+    app.repo.prefs_mut().set_current_table_id(id);
+    app.reload_data();
+    let courses = app.repo.get_courses(id);
+    let ctx = context();
+    enter_export(&ctx, &mut app);
+    click(
+        &ctx,
+        &mut app,
+        &ScheduleExportEntry::NativeFile.text().title,
+    );
+    let mut state = load_state(&ctx);
+    let Some(PendingExport::File { content, .. }) = state.pending.clone() else {
+        panic!("schedule export file")
+    };
+    let existing = directory.paths().root().join("existing.sleepy");
+    std::fs::write(&existing, b"original user file").unwrap();
+    state.pending_path = existing.display().to_string();
+    store_state(&ctx, state);
+    click(&ctx, &mut app, &resolve_string("desktop_export_write_file"));
+    let mut state = load_state(&ctx);
+    assert_eq!(
+        state.status.as_deref(),
+        Some(resolve_string("desktop_export_file_exists").as_str())
+    );
+    text_position(
+        &frame(&ctx, &mut app, vec![]),
+        &resolve_string("desktop_export_file_exists"),
+    );
+    assert!(state.pending.is_some());
+    assert_eq!(std::fs::read(&existing).unwrap(), b"original user file");
+    let new_path = directory.paths().root().join("new.sleepy");
+    state.pending_path = new_path.display().to_string();
+    store_state(&ctx, state);
+    click(&ctx, &mut app, &resolve_string("desktop_export_write_file"));
+    assert_eq!(std::fs::read_to_string(new_path).unwrap(), content);
+    assert!(load_state(&ctx).pending.is_none());
+    assert_eq!(app.pipeline.selected_table_id(), Some(id));
+    assert_eq!(app.repo.get_courses(id), courses);
+    assert_eq!(std::fs::read(existing).unwrap(), b"original user file");
+}
+
+#[test]
+fn export_path_errors_have_resource_text_in_all_repository_locales() {
+    for locale in ["zh-CN", "en", "es", "ja", "zh-TW"] {
+        for key in ["desktop_export_file_exists", "desktop_export_absolute_path"] {
+            assert_ne!(
+                sleepy_app::render::strings::resolve_string_locale(key, locale),
+                key
+            );
+        }
+    }
+}

@@ -1966,8 +1966,18 @@ impl ShellApp {
             return;
         };
         self.begin_import_session(false, req.table_id);
-        self.import_school = Some(req.school);
+        self.import_school = Some(req.school.clone());
         self.import_from_jw_activity = true;
+        self.close_subpage();
+        self.school_select_state = None;
+        let school = req.school;
+        if school.can_import() {
+            let config = sleepy_app::jw_login::open_request::login_shell_config_for(&school);
+            self.pending_login_open = Some(PendingLoginOpen { config, school });
+            self.push_subpage(Subpage::JwWebViewLogin);
+        } else {
+            self.push_subpage(Subpage::SchoolSelect);
+        }
     }
 
     /// 复制确认(AllTablesScreen.kt:318-329): duplicateTable 单点,
@@ -11126,8 +11136,49 @@ mod host_tables_wiring {
         app.start_jw_update(a);
         let state = app.import_state.as_ref().expect("更新路打开导入壳");
         assert!(state.context_has_target(), "targetTableId 注入");
+        assert_eq!(app.subpages.last(), Some(&Subpage::JwWebViewLogin));
+        assert!(!app.subpages.contains(&Subpage::ImportEntry));
+        let pending = app.pending_login_open.as_ref().expect("更新路直接请求登录");
+        assert_eq!(pending.school.name, req.school.name);
+        assert_eq!(app.import_target_table_id, a);
+        assert!(app.import_from_jw_activity);
         // 未验证源 → None(基线 finish 对位: 不开路)。
         assert!(app.jw_update_request(_b).is_none());
+    }
+
+    #[test]
+    fn jw_update_without_verified_source_preserves_route_and_pending_login() {
+        let (mut app, a, _b) = two_table_app();
+        start_verified_jw_update(&mut app, a);
+        let subpages = app.subpages.clone();
+        let pending = app
+            .pending_login_open
+            .as_ref()
+            .map(|pending| (pending.config.clone(), pending.school.clone()));
+        assert!(pending.is_some());
+
+        app.start_jw_update(_b);
+
+        assert_eq!(app.subpages, subpages);
+        assert!(
+            app.pending_login_open
+                .as_ref()
+                .map(|pending| (pending.config.clone(), pending.school.clone()))
+                == pending,
+            "未验证来源不得改动待打开的登录请求"
+        );
+    }
+
+    #[test]
+    fn jw_update_login_back_returns_to_school_select_and_keeps_target() {
+        let (mut app, a, _b) = two_table_app();
+        start_verified_jw_update(&mut app, a);
+        assert_eq!(app.subpages.last(), Some(&Subpage::JwWebViewLogin));
+
+        app.return_to_school_select();
+
+        assert_eq!(app.subpages.last(), Some(&Subpage::SchoolSelect));
+        assert_eq!(app.import_target_table_id, a);
     }
 
     /// 本轮修复回归: `start_jw_update` 注入的目标表编号/来源标记在
@@ -21353,6 +21404,9 @@ mod app_closeout_diag_host {
     #[test]
     fn android_jw_error_dismiss_and_esc_close_dialog_keep_page() {
         let (mut app, _id) = jw_route_app();
+        // 本用例锁导入入口页的错误弹窗；更新入口现在直达登录页，故在此换成入口页。
+        app.subpages.pop();
+        app.subpages.push(Subpage::ImportEntry);
         app.import_state.as_mut().unwrap().report_raw_error("x");
         app.apply_jw_error_action(sleepy_app::render::import::JwErrorDialogAction::Dismiss);
         assert_eq!(None, app.import_state.as_ref().unwrap().error_message());
