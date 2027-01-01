@@ -1633,15 +1633,28 @@ mod schedule_session_state_tests {
             (ViewMode::Cards, ViewMode::Full),
             (ViewMode::Full, ViewMode::Cards),
         ] {
-            let mut app = minimal_app();
+            let (mut app, table_id, other_id) = two_table_app();
+            app.repo.undo_mut().clear();
+            let rows_before = app.repo.get_courses(table_id);
+            let other_before = app.repo.get_courses(other_id);
+            let table_before = app.repo.get_table(table_id);
+            let notifications = app.repo.refresh_widgets_requests();
             app.schedule_view_mode = from;
             app.quick_add_state.select(QuickAddRange {
                 day: 1,
                 start_node: 0,
                 end_node: 0,
             });
-            app.float_state.course = Some(sample_course());
+            app.float_state.course = Some(rows_before[0].clone());
+            app.float_state.dragging = true;
+            app.float_state.week = 3;
+            app.float_state.origin_week = 3;
+            app.float_state.origin_start_node = 1;
+            app.float_state.origin_end_node = 2;
+            app.float_state.start_node = 1;
+            app.float_state.end_node = 4;
             apply_view_mode_change(&mut app, to);
+            paint_once(&mut app, to);
             assert_eq!(app.schedule_view_mode, to, "{from:?}->{to:?}");
             assert!(
                 app.quick_add_state.selection.is_none(),
@@ -1651,6 +1664,14 @@ mod schedule_session_state_tests {
                 app.float_state.course.is_none(),
                 "{from:?}->{to:?} 应收掉浮卡"
             );
+            assert!(!app.float_state.dragging);
+            assert!(app.float_handler.is_none(), "切模式不得提交 pending 拉伸");
+            assert_eq!(app.repo.get_courses(table_id), rows_before);
+            assert_eq!(app.repo.get_courses(other_id), other_before);
+            assert_eq!(app.repo.get_table(table_id), table_before);
+            assert_eq!(app.repo.refresh_widgets_requests(), notifications);
+            assert!(!app.repo.undo().has_snapshot());
+            assert!(!app.repo.undo().has_redo_snapshot());
         }
     }
 
