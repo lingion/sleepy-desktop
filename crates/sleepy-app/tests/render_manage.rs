@@ -631,6 +631,151 @@ fn start_date_calendar_dialog_confirms_selected_day() {
     assert_eq!("2026-09-21", form.start_date, "取消不应改动已确认的值");
 }
 
+#[test]
+fn start_date_calendar_dialog_escape_cancels_without_changing_value() {
+    use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Shape};
+    use sleepy_app::screens::manage::edit_table::{
+        EditTableForm, SchedulePolicy, TimeSlotEditorUiState,
+    };
+    use sleepy_app::theme::fonts::install_fonts;
+    use sleepy_app::theme::palette::light_scheme;
+
+    fn base_input() -> RawInput {
+        RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(600.0, 1400.0),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn frame(
+        c: &Context,
+        input: RawInput,
+        form: &mut EditTableForm,
+        editor: &mut TimeSlotEditorUiState,
+    ) -> egui::FullOutput {
+        let scheme = light_scheme();
+        let mut out = c.run_ui(input, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    sleepy_app::render::manage::show_edit_table_form_with_editor(
+                        ui,
+                        &scheme,
+                        form,
+                        SchedulePolicy::None,
+                        false,
+                        false,
+                        None,
+                        editor,
+                        &[],
+                        None,
+                        edit_table_today(),
+                    );
+                });
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn find_text_rect(out: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
+        out.shapes.iter().find_map(|cl| match &cl.shape {
+            Shape::Text(t) if t.galley.job.text == text => {
+                Some(egui::Rect::from_min_size(t.pos, t.galley.size()))
+            }
+            _ => None,
+        })
+    }
+
+    fn click_release(
+        c: &Context,
+        form: &mut EditTableForm,
+        editor: &mut TimeSlotEditorUiState,
+        pos: egui::Pos2,
+    ) -> egui::FullOutput {
+        let base = base_input();
+        let press = RawInput {
+            events: vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::default(),
+                },
+            ],
+            ..base.clone()
+        };
+        frame(c, press, form, editor);
+        let release = RawInput {
+            events: vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            }],
+            ..base
+        };
+        frame(c, release, form, editor)
+    }
+
+    fn press_escape(
+        c: &Context,
+        form: &mut EditTableForm,
+        editor: &mut TimeSlotEditorUiState,
+    ) -> egui::FullOutput {
+        let input = RawInput {
+            events: vec![Event::Key {
+                key: Key::Escape,
+                physical_key: Some(Key::Escape),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::default(),
+            }],
+            ..base_input()
+        };
+        frame(c, input, form, editor)
+    }
+
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let mut form = EditTableForm {
+        name: "大三上".to_owned(),
+        start_date: "2026-09-07".to_owned(),
+        max_week_text: "20".to_owned(),
+        rows: Vec::new(),
+        stored_config: None,
+        baseline_time_json: String::new(),
+        baseline_config_json: String::new(),
+    };
+    let mut editor = TimeSlotEditorUiState::default();
+    let base = base_input();
+    frame(&ctx, base.clone(), &mut form, &mut editor);
+    let laid_out = frame(&ctx, base.clone(), &mut form, &mut editor);
+
+    let label_rect = find_text_rect(&laid_out, "学期开始日期").expect("开始日期标签应上屏");
+    let icon_center = egui::pos2(600.0 - 16.0 - 16.0 - 24.0, label_rect.top() + 20.0);
+    click_release(&ctx, &mut form, &mut editor, icon_center);
+    frame(&ctx, base.clone(), &mut form, &mut editor);
+    let settled = frame(&ctx, base.clone(), &mut form, &mut editor);
+
+    let ok_label = sleepy_app::render::strings::resolve_string("ok");
+    assert!(
+        find_text_rect(&settled, &ok_label).is_some(),
+        "点日历按钮后弹窗应画出确定按钮"
+    );
+
+    press_escape(&ctx, &mut form, &mut editor);
+    let after_escape = frame(&ctx, base.clone(), &mut form, &mut editor);
+    assert!(
+        find_text_rect(&after_escape, &ok_label).is_none(),
+        "按 Esc 后日期弹窗应关闭"
+    );
+    assert_eq!("2026-09-07", form.start_date, "按 Esc 取消不应改动开始日期");
+}
+
 /// 错误态分流(EditTableScreen.kt 保存校验分支): 周数错误只高亮周数框,
 /// 其余任意错误只高亮日期框, 课表名框恒不出错——用 filled_text_field
 /// 出错色(scheme.error)上屏与否间接验证(出错态标签/supporting 文案走

@@ -999,6 +999,7 @@ struct ShellApp {
     /// 时)重置为初始折叠态, 避免上一次登录会话残留的弹簧速度/位移
     /// 带进下一次会话。
     jw_glass_toolbar_motion: sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion,
+    jw_glass_chrome: sleepy_app::render::jw_login_glass_toolbar::JwGlassChromeState,
     /// jw-login-toolbar 批新增: "切换电脑版/手机版网页"按钮点击后排队的
     /// 重建请求——`LoginHost::toggle_desktop_ua` 需要窗口句柄(`frame`),
     /// 而工具条绘制点(`paint_subpage`)拿不到 `frame`, 与 `pending_login_
@@ -1441,6 +1442,7 @@ impl ShellApp {
             jw_login_toolbar_collapsed: true,
             jw_glass_toolbar_motion:
                 sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion::new(),
+            jw_glass_chrome: Default::default(),
             jw_login_pending_toggle_ua: false,
             last_diagnostic_snapshot: None,
             diag_dump_busy: false,
@@ -3257,11 +3259,12 @@ impl ShellApp {
         }
         let mut picked = None;
         let glass_present = self.sheet_glass_present();
-        let shell = sheet_shell::show_bottom_sheet(
+        let shell = sheet_shell::show_bottom_sheet_with_material(
             ui.ctx(),
             scheme,
             ui_style,
             dark,
+            self.glass_tier,
             egui::Id::unique("schedule_share_sheet"),
             |ui| {
                 picked = sleepy_app::render::sheets::show_share_sheet(
@@ -3990,11 +3993,12 @@ impl ShellApp {
         // 本面板宿主(edit_table 子页)未把逐帧 dark 往下传, 按 ui() 入口同口径
         // 现取 OS 深浅(sheet_glass_present 同类单点先例)。
         let dark = resolve_theme(self.repo.prefs(), &EguiOsTheme(ui.ctx().system_theme()));
-        let shell = sheet_shell::show_bottom_sheet(
+        let shell = sheet_shell::show_bottom_sheet_with_material(
             ui.ctx(),
             scheme,
             style,
             dark,
+            self.glass_tier,
             egui::Id::unique("schedule_conflict_sheet"),
             |ui| {
                 egui::Frame::new()
@@ -4543,12 +4547,17 @@ impl eframe::App for ShellApp {
                     .as_ref()
                     .and_then(|s| s.sorted_days.last())
                     == Some(&course.day);
-                use sleepy_app::render::float_host::FloatAction;
-                match sleepy_app::render::float_host::show_float_actions(
+                use sleepy_app::render::float_host::{FloatAction, FloatActionAppearance};
+                match sleepy_app::render::float_host::show_float_actions_with_material(
                     ui,
                     &mut self.float_state,
                     origin,
                     stacked,
+                    &FloatActionAppearance {
+                        theme,
+                        tier: self.glass_tier,
+                        scale: env.scale,
+                    },
                 ) {
                     Some(FloatAction::Adjust) => self.open_occurrence_editor_from_float(true),
                     Some(FloatAction::Delete) => self.handle_float_delete(),
@@ -5504,6 +5513,16 @@ impl ShellApp {
             // 调用)。
             Subpage::JwWebViewLogin => {
                 let full_rect = ui.available_rect_before_wrap();
+                self.jw_glass_chrome.viewport = full_rect;
+                self.jw_glass_chrome.material =
+                    Some(sleepy_app::render::jw_glass_paint::JwGlassMaterial {
+                        theme: sleepy_app::theme::mode::ThemeResolution {
+                            scheme: *scheme,
+                            dark,
+                            ui_style: sleepy_core::prefs::store::UiStyle::LiquidGlass,
+                        },
+                        tier: self.glass_tier,
+                    });
                 // feat/jw-login-glass-collapse: 普通主题工具条固定
                 // 一行(64 点高), 几何不变; 玻璃主题现在是可折叠
                 // 两行布局, 高度按 `jw_login_glass_toolbar::
@@ -5844,6 +5863,7 @@ impl ShellApp {
                 self.jw_login_toolbar_collapsed = true;
                 self.jw_glass_toolbar_motion =
                     sleepy_app::render::jw_glass_motion_host::JwGlassToolbarMotion::new();
+                self.jw_glass_chrome = Default::default();
                 self.jw_login_url_draft.clear();
                 self.jw_login_pending_toggle_ua = false;
             }
@@ -6242,7 +6262,7 @@ impl ShellApp {
             // 绘制点)算好传入, 本方法不再自己重新推进弹簧或重算——弹簧
             // 每帧只能 `advance` 一次, 这里如果重算就等于用同一个
             // `dt` 把弹簧又走了一遍。
-            sleepy_app::render::jw_login_glass_toolbar::paint_jw_login_glass_toolbar(
+            sleepy_app::render::jw_login_glass_toolbar::paint_jw_login_glass_toolbar_interactive(
                 ui,
                 scheme,
                 &locale,
@@ -6250,6 +6270,7 @@ impl ShellApp {
                 glass_progress,
                 effective_collapsed,
                 &mut state,
+                &mut self.jw_glass_chrome,
             )
         } else {
             sleepy_app::render::jw_login_toolbar::paint_jw_login_toolbar(
@@ -6371,13 +6392,15 @@ impl ShellApp {
             return;
         };
         let nav_hint_key = host.capture_nav_hint_key();
-        let action = sleepy_app::render::jw_import_capture_bar::paint_jw_import_capture_bar(
-            ui,
-            scheme,
-            &locale,
-            nav_hint_key,
-            glass,
-        );
+        let action =
+            sleepy_app::render::jw_import_capture_bar::paint_jw_import_capture_bar_interactive(
+                ui,
+                scheme,
+                &locale,
+                nav_hint_key,
+                glass,
+                &mut self.jw_glass_chrome,
+            );
         use sleepy_app::render::jw_import_capture_bar::JwImportCaptureBarAction;
         if action == JwImportCaptureBarAction::Capture {
             let should_announce = host.should_announce_fetching();
@@ -8796,11 +8819,12 @@ impl ShellApp {
         };
         let glass_present = self.sheet_glass_present();
         let mut action = None;
-        let shell = sheet_shell::show_bottom_sheet(
+        let shell = sheet_shell::show_bottom_sheet_with_material(
             ui.ctx(),
             scheme,
             ui_style,
             dark,
+            self.glass_tier,
             egui::Id::unique("course_detail_sheet"),
             |ui| {
                 action = show_course_detail_sheet(ui, scheme, ui_style, glass_present, &sheet);
@@ -8829,6 +8853,18 @@ impl ShellApp {
     ) {
         match &row.kind {
             DisplayRowKind::Toggle => {
+                if row.key == "settings_week_two_column" {
+                    let mut on = self.repo.prefs().is_week_two_column();
+                    if ui.checkbox(&mut on, resolve_string(row.key)).changed() {
+                        self.repo.prefs_mut().set_week_two_column(on);
+                        self.repo
+                            .prefs()
+                            .store()
+                            .persist()
+                            .expect("prefs persist failed");
+                    }
+                    return;
+                }
                 let on = self
                     .display_toggles
                     .entry(row.key.to_owned())
@@ -8861,16 +8897,31 @@ impl ShellApp {
                 }
                 let selected = self.display_segments[row.key].clone();
                 let mut picked = None;
-                ui.horizontal(|ui| {
-                    for (key, label) in options {
-                        if ui
-                            .selectable_label(selected == *key, resolve_string(label))
-                            .clicked()
-                        {
-                            picked = Some((*key).to_owned());
+                if settings_style.is_glasmio() {
+                    let choices: Vec<_> = options
+                        .iter()
+                        .map(|(key, label)| {
+                            sleepy_app::render::segmented::SegmentOption::new(
+                                (*key).to_owned(),
+                                *label,
+                            )
+                        })
+                        .collect();
+                    picked = sleepy_app::render::segmented::show_segmented(
+                        ui, scheme, true, row.key, &choices, &selected,
+                    );
+                } else {
+                    ui.horizontal(|ui| {
+                        for (key, label) in options {
+                            if ui
+                                .selectable_label(selected == *key, resolve_string(label))
+                                .clicked()
+                            {
+                                picked = Some((*key).to_owned());
+                            }
                         }
-                    }
-                });
+                    });
+                }
                 if let Some(key) = picked {
                     if sleepy_app::host::prefs_bridge::write_segmented(
                         self.repo.prefs_mut(),
@@ -8887,12 +8938,45 @@ impl ShellApp {
                     self.display_segments.insert(row.key.to_owned(), key);
                 }
             }
+            DisplayRowKind::ModeOption => {
+                use sleepy_app::screens::mine::settings::display::{
+                    select_week_mode, week_mode_value,
+                };
+                let selected = week_mode_value(row.key)
+                    .is_some_and(|value| self.repo.prefs().get_week_two_column_mode() == value);
+                if sleepy_app::render::settings::show_display_mode_option(
+                    ui,
+                    scheme,
+                    settings_style,
+                    row,
+                    selected,
+                )
+                .clicked()
+                    && select_week_mode(self.repo.prefs_mut(), row.key)
+                {
+                    self.repo
+                        .prefs()
+                        .store()
+                        .persist()
+                        .expect("prefs persist failed");
+                }
+            }
+            DisplayRowKind::Subheading => {
+                sleepy_app::render::settings::show_settings_footer(
+                    ui,
+                    scheme,
+                    settings_style,
+                    row.key,
+                );
+            }
             DisplayRowKind::Slider => {
-                let value = self
-                    .display_sliders
-                    .entry(row.key.to_owned())
-                    .or_insert(1.0);
-                ui.add(egui::Slider::new(value, 0.5..=2.0).text(resolve_string(row.key)));
+                route_seam::mine_schedule_display::paint_slider(
+                    self,
+                    ui,
+                    scheme,
+                    settings_style,
+                    row.key,
+                );
             }
             _ => {
                 show_settings_row(

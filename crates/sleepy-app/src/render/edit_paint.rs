@@ -167,7 +167,6 @@ pub fn show_save_dialog(
                     DialogActionChoice::Confirm => CourseEditAction::DialogAnswer(Some(0)),
                 });
             }
-            ui.add_space(24.0);
         },
     );
     if should_close && answer.is_none() {
@@ -243,7 +242,6 @@ pub fn show_save_error_dialog(ui: &mut Ui, scheme: &WakeUpColorScheme, message: 
             if show_dialog_actions(ui, scheme, &spec, content_width).is_some() {
                 confirmed = true;
             }
-            ui.add_space(24.0);
         },
     );
     should_close || confirmed
@@ -1199,7 +1197,6 @@ pub fn show_course_editor(
                             }
                         });
                     }
-                    ui.add_space(24.0);
                 },
             );
             if should_close && answer.is_none() {
@@ -1321,7 +1318,6 @@ pub fn show_course_editor(
                             }
                         });
                     }
-                    ui.add_space(24.0);
                 },
             );
             if should_close && answer.is_none() {

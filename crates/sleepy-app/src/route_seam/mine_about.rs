@@ -38,7 +38,11 @@ pub(crate) fn paint(
             sleepy_app::screens::mine::about::UpdateUiState::Checking
         ),
     };
-    let about_action = show_about_page(ui, scheme, settings_style, &version, &mut update_ui);
+    let about_action = sleepy_app::render::settings::with_settings_page_insets(
+        ui,
+        sleepy_app::render::settings::ABOUT_PAGE_MARGIN,
+        |ui| show_about_page(ui, scheme, settings_style, &version, &mut update_ui),
+    );
     app.handle_about_page_action(ui.ctx(), about_action);
     // G10-004 步骤4: 更新弹窗只在关于页画(本函数即关于页绘制入口),
     // 画在 show_about_page 之后, 盖在整页之上(egui::Modal 自带遮罩)。

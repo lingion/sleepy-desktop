@@ -178,6 +178,19 @@ impl JwGlassInteractionState {
         self.drag_host.safe_bottom = input.safe_bottom;
         self.drag_host.safe_start = input.safe_start;
         self.drag_host.safe_end = input.safe_end;
+        // 布局或窗口变化后重新钳制驻留位置，控件之间不互相挤占布局。
+        for (id, rect) in &input.control_rects {
+            let offset = self.drag_host.offset_of(*id);
+            if offset != GlassOffset::ZERO {
+                let clamped = self.drag_host.clamp_offset(offset, rect.origin, rect.size);
+                self.drag_host.set_offset(*id, clamped);
+            }
+        }
+        if input.pointer_pos.is_none() {
+            self.cancel_gesture();
+            self.was_pointer_down = input.pointer_down;
+            return JwGlassFrameOutcome { clicked: None };
+        }
 
         let mut clicked = None;
         let mut gesture = self.gesture.take();
@@ -186,9 +199,7 @@ impl JwGlassInteractionState {
             None => {
                 if input.pointer_down && !self.was_pointer_down {
                     if let Some(pos) = input.pointer_pos {
-                        if let Some((id, rect)) =
-                            hit_test(&input.control_rects, pos, &self.drag_host)
-                        {
+                        if let Some((id, rect)) = hit_test(&input.control_rects, pos, self) {
                             self.ensure_lift_motion(id);
                             gesture = Some(ActiveGesture {
                                 id,
@@ -205,12 +216,18 @@ impl JwGlassInteractionState {
             }
             Some(mut g) => match g.phase {
                 GesturePhase::Waiting => {
-                    if !input.pointer_down {
+                    if !input.control_rects.iter().any(|(id, _)| *id == g.id) {
+                        // 控件卸载、禁用拖拽或进入地址编辑态时终止等待。
+                    } else if !input.pointer_down {
                         debug_assert_eq!(
                             evaluate_long_press_window(true, false),
                             LongPressOutcome::CancelledByRelease
                         );
-                        clicked = Some(g.id);
+                        clicked = input.pointer_pos.and_then(|pos| {
+                            hit_test(&input.control_rects, pos, self)
+                                .filter(|(id, _)| *id == g.id)
+                                .map(|(id, _)| id)
+                        });
                     } else {
                         let pos = input.pointer_pos.unwrap_or(g.last_pos);
                         g.last_pos = pos;
@@ -238,7 +255,13 @@ impl JwGlassInteractionState {
                     }
                 }
                 GesturePhase::Dragging => {
-                    if !input.pointer_down {
+                    if let Some((_, base)) = input.control_rects.iter().find(|(id, _)| *id == g.id)
+                    {
+                        g.base_top_left = base.origin;
+                        g.control_size = base.size;
+                    }
+                    if !input.pointer_down || !input.control_rects.iter().any(|(id, _)| *id == g.id)
+                    {
                         self.drag_host.set_dragging(g.id, false);
                     } else {
                         let pos = input.pointer_pos.unwrap_or(g.last_pos);
@@ -270,6 +293,47 @@ impl JwGlassInteractionState {
 
         JwGlassFrameOutcome { clicked }
     }
+
+    pub fn cancel_gesture(&mut self) {
+        if let Some(g) = self.gesture.take() {
+            self.drag_host.set_dragging(g.id, false);
+        }
+    }
+
+    pub fn pointer_was_down(&self) -> bool {
+        self.was_pointer_down
+    }
+
+    pub fn advance_lift_motions(&mut self, dt: f64) {
+        for (id, motion) in &mut self.lift_motions {
+            motion.advance(self.drag_host.is_dragging(*id), dt);
+        }
+    }
+
+    pub fn needs_repaint(&self) -> bool {
+        self.gesture.is_some()
+            || self.lift_motions.iter().any(|(id, motion)| {
+                (motion.value() - crate::render::jw_glass::lift_scale_target(self.is_dragging(*id)))
+                    .abs()
+                    > 0.0001
+            })
+    }
+
+    /// 布局矩形与指针都在容器坐标中；视觉放大和拖动后的区域共同参与命中。
+    pub fn visual_rect(&self, id: JwGlassControlId, base: GlassRect) -> GlassRect {
+        let lift = self.lift_value(id);
+        let offset = self.drag_host.offset_of(id);
+        GlassRect {
+            origin: GlassOffset::new(
+                base.origin.x + offset.x.round() - base.size.width as f32 * (lift - 1.0) / 2.0,
+                base.origin.y + offset.y.round() - base.size.height as f32 * (lift - 1.0) / 2.0,
+            ),
+            size: GlassSize::new(
+                (base.size.width as f32 * lift).round() as i32,
+                (base.size.height as f32 * lift).round() as i32,
+            ),
+        }
+    }
 }
 
 impl Default for JwGlassInteractionState {
@@ -283,12 +347,12 @@ impl Default for JwGlassInteractionState {
 fn hit_test(
     rects: &[(JwGlassControlId, GlassRect)],
     point: GlassOffset,
-    drag_host: &JwGlassDragHostState,
+    state: &JwGlassInteractionState,
 ) -> Option<(JwGlassControlId, GlassRect)> {
     let mut best: Option<(JwGlassControlId, GlassRect, f32)> = None;
     for (id, rect) in rects {
-        if rect.contains(point) {
-            let z = drag_host.z_order_of(*id);
+        if state.visual_rect(*id, *rect).contains(point) {
+            let z = state.drag_host.z_order_of(*id);
             let replace = match &best {
                 None => true,
                 Some((_, _, best_z)) => z >= *best_z,
