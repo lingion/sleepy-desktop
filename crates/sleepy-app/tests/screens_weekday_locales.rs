@@ -207,3 +207,38 @@ fn course_editor_summary_and_conflict_dialog_use_array_weekdays() {
         },
     );
 }
+
+#[test]
+fn occurrence_editor_conflict_dialog_uses_array_weekdays() {
+    use sleepy_app::render::edit_paint::show_save_dialog;
+    use sleepy_app::screens::edit::{
+        course_occurrence::resolve, occurrence_editor::OccurrenceEditor,
+    };
+    use sleepy_core::migration::database::{CourseDao, SqliteDaos};
+    let (mut repo, table, stored) = edit_fixture();
+    CourseDao::insert_keep_id(
+        &mut SqliteDaos::new(repo.connection()),
+        Course {
+            id: 2,
+            group_id: "blocker".into(),
+            course_name: "Blocker".into(),
+            ..stored.clone()
+        },
+    );
+    let before = repo.get_courses(1);
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 9, 9).unwrap();
+    let occurrence = resolve(&stored, date, &[]).unwrap();
+    assert_painted_roundtrip(
+        &["周三"],
+        &["Wed"],
+        &["day_names", "conflict_detail_"],
+        |ui| {
+            let mut editor = OccurrenceEditor::new(occurrence.clone(), table.clone(), true);
+            editor.save(&mut repo, false);
+            let question = editor.dialogs.question.as_ref().expect("conflict approval");
+            assert!(question.message.contains(&current_day_name(3)));
+            let _ = show_save_dialog(ui, &light_scheme(), question);
+            assert_eq!(repo.get_courses(1), before, "审批前不改数据库");
+        },
+    );
+}
