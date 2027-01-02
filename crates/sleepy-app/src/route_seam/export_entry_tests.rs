@@ -409,7 +409,7 @@ fn xiaoai_from_manage_reports_unavailable_without_external_launch_or_writes() {
     enter_export(&ctx, &mut app);
     click(&ctx, &mut app, &ScheduleExportEntry::Xiaoai.text().title);
     let state = load_state(&ctx);
-    let message = "小爱课程表导入尚未实现(G10-054, 待后续批次)。";
+    let message = "小爱课程表需要手机上的小爱 App，桌面版暂不支持。可以用「分享文本」或「Sleepy 原生文件」把课表传到手机。";
     assert_eq!(state.status.as_deref(), Some(message));
     text_position(&frame(&ctx, &mut app, Vec::new()), message);
     assert!(state.pending.is_none());
