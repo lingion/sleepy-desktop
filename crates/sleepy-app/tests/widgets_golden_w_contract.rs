@@ -813,6 +813,19 @@ fn bitmap_forms_paint_window_sized_backdrop_first_in_every_tier() {
             let inner = window(w, h).shrink(pad);
             for s in &visible[1..] {
                 let r = s.visual_bounding_rect();
+                // 今日标题行字号 15、基线在 pad + 13(WidgetBitmapRenderers.kt:438-443),
+                // 字形顶部高出 pad 约 1dp, 这一行改查基线与左缘。
+                if let (WidgetFamily::Today, Shape::Text(text)) = (family, *s) {
+                    let (baseline, _) = text_baseline_and_center(text);
+                    if (baseline - (inner.top() + 13.0)).abs() <= TEXT_POS_TOL {
+                        assert!(
+                            r.left() >= inner.left() - TEXT_POS_TOL,
+                            "{family:?} {w}x{h}: 标题行左缘应在 pad {pad} 内, 实际 {}",
+                            describe(s)
+                        );
+                        continue;
+                    }
+                }
                 assert!(
                     r.left() >= inner.left() - TEXT_POS_TOL
                         && r.top() >= inner.top() - TEXT_POS_TOL,
@@ -1163,6 +1176,187 @@ fn bitmap_forms_text_and_accent_follow_widget_scheme_not_app_scheme() {
             assert!(
                 ink.contains(color),
                 "{label} 今日导航态: 文字「{text}」取 {color:?}, 应为小组件配色 {ink:?} 之一"
+            );
+        }
+    }
+}
+
+/// 不变量: 今日表头标题 15 加粗取 primary, 日期 12 与「回到今天」11 贴右缘(内边距 10), 三者基线都在
+/// 卡顶下 23; 首个课块顶边在卡顶下 30。安卓 WidgetBitmapRenderers.kt:418-462。
+#[test]
+fn today_header_follows_android_type_color_and_geometry() {
+    let week = standard_week();
+    let ink = widget_ink(&week);
+    let header = |shapes: &[Shape], text: &str| {
+        shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Text(t) if t.galley.job.text == text => Some(t.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("应画出「{text}」"))
+    };
+    let today = form_frame(WidgetFamily::Today, &week, 300.0, 250.0);
+    let nav = today_nav_frame(&week);
+    for (shapes, title, right, right_size, right_color) in [
+        (&today, "今天 · 周一", "12/7", 12.0, ink[1]),
+        (&nav, "12/7 · 周一", "回到今天", 11.0, ink[2]),
+    ] {
+        let title = header(shapes, title);
+        let right = header(shapes, right);
+        let title_format = &title.galley.job.sections[0].format;
+        let right_format = &right.galley.job.sections[0].format;
+        assert_eq!(title_format.font_id.size, 15.0);
+        assert_eq!(title_format.color, ink[2]);
+        assert_eq!(right_format.font_id.size, right_size);
+        assert_eq!(right_format.color, right_color);
+        assert!((title.pos.x - 10.0).abs() <= TEXT_POS_TOL);
+        let right_edge = right.pos.x + right.galley.size().x;
+        assert!(
+            (right_edge - 290.0).abs() <= TEXT_POS_TOL,
+            "右侧文字右缘应在 290, 实际 {right_edge}"
+        );
+        for text in [&title, &right] {
+            let (baseline, _) = text_baseline_and_center(text);
+            assert!(
+                (baseline - 23.0).abs() <= TEXT_POS_TOL,
+                "「{}」基线应在 23, 实际 {baseline}",
+                text.galley.job.text
+            );
+        }
+    }
+}
+
+/// 不变量: 今日首个课块顶边在卡顶下 30(内边距 10 加表头 20), 块高 30。
+#[test]
+fn today_first_course_block_starts_right_after_header() {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let prefs = JsonFilePrefs::in_memory();
+    let today = d("2026-12-07");
+    let data = WidgetData::new(
+        today,
+        vec![course(1, 1, 3, 2)],
+        DEFAULT_TIME_JSON.to_string(),
+        true,
+    );
+    let week = standard_week();
+    let input = RawInput {
+        screen_rect: Some(window(300.0, 250.0)),
+        ..Default::default()
+    };
+    let output = ctx.run_ui(input, |ui| {
+        paint_widget_form(
+            ui,
+            &scheme,
+            &prefs,
+            WidgetFamily::Today,
+            &data,
+            &TwoDayData::new(Vec::new(), true),
+            &week,
+            today,
+            Some(600),
+            300.0,
+            250.0,
+            |_| 0xFF33_6699,
+        );
+    });
+    let block = shapes_of(output)
+        .into_iter()
+        .find_map(|shape| match shape {
+            Shape::Rect(r) if (r.rect.height() - 30.0).abs() < 0.01 => Some(r.rect),
+            _ => None,
+        })
+        .expect("应画出课块");
+    assert!(
+        (block.top() - 30.0).abs() < 0.01,
+        "课块顶边 {}",
+        block.top()
+    );
+}
+
+/// 不变量: 无课表、学期外、当天无课时课程区画状态文字, 不留空白; 首行基线 = 30 + 字号,
+/// 提示行基线 = 52 + 字号。安卓 WidgetBitmapRenderers.kt:464-500。
+#[test]
+fn today_status_text_replaces_blank_body() {
+    use sleepy_app::widgets::models::SemesterStatus;
+    let scheme = light_scheme();
+    let prefs = JsonFilePrefs::in_memory();
+    let today = d("2026-12-07");
+    let week = standard_week();
+    let make = |has_table: bool, status: SemesterStatus| {
+        let mut data = WidgetData::new(today, Vec::new(), DEFAULT_TIME_JSON.to_string(), has_table);
+        data.semester_status = status;
+        data
+    };
+    let text = |key: &str| sleepy_app::render::strings::resolve_string(key);
+    for (data, title, title_size, hint) in [
+        (
+            make(false, SemesterStatus::InRange),
+            text("widget_create_schedule"),
+            15.0,
+            None,
+        ),
+        (
+            make(true, SemesterStatus::BeforeStart),
+            text("semester_not_started"),
+            15.0,
+            Some((text("today_semester_out_hint"), 11.0)),
+        ),
+        (
+            make(true, SemesterStatus::AfterEnd),
+            text("semester_ended"),
+            15.0,
+            Some((text("today_semester_out_hint"), 11.0)),
+        ),
+        (
+            make(true, SemesterStatus::InRange),
+            text("today_no_course"),
+            16.0,
+            Some((text("today_rest"), 12.0)),
+        ),
+    ] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let input = RawInput {
+            screen_rect: Some(window(300.0, 250.0)),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| {
+            paint_widget_form(
+                ui,
+                &scheme,
+                &prefs,
+                WidgetFamily::Today,
+                &data,
+                &TwoDayData::new(Vec::new(), true),
+                &week,
+                today,
+                Some(600),
+                300.0,
+                250.0,
+                |_| 0xFF33_6699,
+            );
+        });
+        let shapes = shapes_of(output);
+        let mut lines = vec![(title, title_size, 30.0 + title_size)];
+        if let Some((hint, size)) = hint {
+            lines.push((hint, size, 52.0 + size));
+        }
+        for (line, size, expected) in lines {
+            let painted = shapes
+                .iter()
+                .find_map(|shape| match shape {
+                    Shape::Text(t) if t.galley.job.text == line => Some(t),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("应画出「{line}」"));
+            assert_eq!(painted.galley.job.sections[0].format.font_id.size, size);
+            let (baseline, _) = text_baseline_and_center(painted);
+            assert!(
+                (baseline - expected).abs() <= TEXT_POS_TOL,
+                "「{line}」基线应在 {expected}, 实际 {baseline}"
             );
         }
     }
@@ -1554,4 +1748,192 @@ fn week_view_out_of_range_paints_single_centered_status_text() {
         1,
         "学期未开始: 应只画出 1 条居中状态文案, 不逐列重复"
     );
+}
+
+/// 相邻两行课之间留行间距: 两天 6(WidgetBitmapRenderers.kt:1503)。
+#[test]
+fn two_day_rows_keep_android_row_gap() {
+    let week = grid_week(&[(2, vec![course(1, 2, 1, 2), course(2, 2, 3, 2)])]);
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    let tops: Vec<f32> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Rect(r) if (r.rect.height() - 36.0).abs() < 0.01 => Some(r.rect.top()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tops.len(), 2, "周二应画两行课: {tops:?}");
+    assert!(
+        (tops[1] - tops[0] - 42.0).abs() < 0.01,
+        "行距应为 36 + 6: {tops:?}"
+    );
+}
+
+/// 今日行间距 4(WidgetBitmapRenderers.kt:511), 与窗口计算所用的间距同值。
+#[test]
+fn today_row_style_gap_matches_window_gap() {
+    use sleepy_app::render::widgets_paint::{TODAY_ROW_STYLE, TWO_DAY_ROW_STYLE};
+    assert_eq!(TODAY_ROW_STYLE.row_gap, 4.0);
+    assert_eq!(TWO_DAY_ROW_STYLE.row_gap, 6.0);
+}
+
+/// 两天画面里指定文字的基线与左缘。
+fn two_day_text(shapes: &[Shape], text: &str) -> Vec<(f32, f32)> {
+    shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Text(t) if t.galley.job.text == text => {
+                Some((text_baseline_and_center(t).0, t.pos.x))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// 两天版式(WidgetBitmapRenderers.kt:1406-1582): 标题基线 24, 列距 10, 空列写无课, 列间有竖线。
+#[test]
+fn two_day_layout_follows_android_columns() {
+    let shapes = form_frame(WidgetFamily::TwoDay, &standard_week(), 300.0, 250.0);
+    let near = |got: (f32, f32), want: (f32, f32)| {
+        (got.0 - want.0).abs() <= TEXT_POS_TOL && (got.1 - want.1).abs() <= TEXT_POS_TOL
+    };
+    let today = two_day_text(&shapes, "今天");
+    let tomorrow = two_day_text(&shapes, "明天");
+    let empty = two_day_text(&shapes, "无课");
+    assert!(
+        today.len() == 1 && near(today[0], (24.0, 12.0)),
+        "{today:?}"
+    );
+    assert!(
+        tomorrow.len() == 1 && near(tomorrow[0], (24.0, 155.0)),
+        "{tomorrow:?}"
+    );
+    assert!(
+        empty.len() == 1 && near(empty[0], (43.0, 155.0)),
+        "{empty:?}"
+    );
+    let divider = shapes.iter().any(|s| match s {
+        Shape::Rect(r) => {
+            (r.rect.width() - 1.0).abs() < 0.01
+                && (r.rect.center().x - 150.0).abs() < 0.01
+                && (r.rect.top() - 12.0).abs() < 0.01
+                && (r.rect.bottom() - 238.0).abs() < 0.01
+        }
+        _ => false,
+    });
+    assert!(divider, "两列之间应有竖线");
+}
+
+/// 胶囊开关: 开着时每列都画, 没有隐藏课为「+0」; 关掉后不画。
+#[test]
+fn two_day_capsule_follows_switch_in_every_column() {
+    let mut week = standard_week();
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    assert_eq!(two_day_text(&shapes, "+0").len(), 2);
+    let shapes = form_frame(WidgetFamily::Today, &week, 300.0, 250.0);
+    assert_eq!(two_day_text(&shapes, "+0").len(), 1, "今日开着时恒画一枚");
+    week.appearance = Some(sleepy_app::widgets::appearance::TodayWidgetAppearance {
+        show_remaining_course_capsule: false,
+        ..Default::default()
+    });
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    assert!(two_day_text(&shapes, "+0").is_empty());
+    let shapes = form_frame(WidgetFamily::Today, &week, 300.0, 250.0);
+    assert!(
+        two_day_text(&shapes, "+0").is_empty(),
+        "今日小组件同受开关控制"
+    );
+}
+
+fn tuesday_week_with(
+    appearance: sleepy_app::widgets::appearance::TodayWidgetAppearance,
+) -> WeekData {
+    let mut week = grid_week(&[(2, vec![course(1, 2, 1, 2)])]);
+    week.appearance = Some(appearance);
+    week
+}
+
+fn rects_sized(shapes: &[Shape], w: Option<f32>, h: f32) -> usize {
+    shapes
+        .iter()
+        .filter(|s| match s {
+            Shape::Rect(r) => {
+                (r.rect.height() - h).abs() < 0.01
+                    && w.is_none_or(|w| (r.rect.width() - w).abs() < 0.01)
+            }
+            _ => false,
+        })
+        .count()
+}
+
+/// 色标开关: 课块不画底色, 改画宽 3、高 20 的竖条(WidgetBitmapRenderers.kt:163-169)。
+#[test]
+fn course_marker_replaces_block_fill() {
+    use sleepy_app::widgets::appearance::TodayWidgetAppearance;
+    let plain = tuesday_week_with(TodayWidgetAppearance::default());
+    let shapes = form_frame(WidgetFamily::TwoDay, &plain, 300.0, 250.0);
+    assert_eq!(rects_sized(&shapes, None, 36.0), 1);
+    assert_eq!(rects_sized(&shapes, Some(3.0), 20.0), 0);
+    let marked = tuesday_week_with(TodayWidgetAppearance {
+        course_color_marker: true,
+        ..Default::default()
+    });
+    let shapes = form_frame(WidgetFamily::TwoDay, &marked, 300.0, 250.0);
+    assert_eq!(rects_sized(&shapes, None, 36.0), 0);
+    assert_eq!(rects_sized(&shapes, Some(3.0), 20.0), 1);
+}
+
+/// 背景全透明: 课块不画底色, 文字取极简档暖白(0xFFF8EB)。
+#[test]
+fn transparent_background_drops_block_fill_and_uses_minimal_ink() {
+    use sleepy_app::widgets::appearance::TodayWidgetAppearance;
+    let week = tuesday_week_with(TodayWidgetAppearance {
+        opacity: 0,
+        ..Default::default()
+    });
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    assert_eq!(rects_sized(&shapes, None, 36.0), 0);
+    let warm = Color32::from_rgb(0xFF, 0xF8, 0xEB);
+    let colors = text_colors(&shapes);
+    assert!(!colors.is_empty());
+    assert!(colors.iter().all(|(_, color)| *color == warm), "{colors:?}");
+}
+
+/// 课名加粗, 今日单栏 13(WidgetBitmapRenderers.kt:528), 两天单栏 10(:1513)。
+#[test]
+fn course_name_is_bold_at_android_size() {
+    use sleepy_app::render::widgets_paint::TODAY_ROW_STYLE;
+    assert_eq!(TODAY_ROW_STYLE.single_font, 13.0);
+    let week = tuesday_week_with(Default::default());
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    let bold = sleepy_app::theme::fonts::bold_family();
+    let found = shapes.iter().any(|s| match s {
+        Shape::Text(t) => t.galley.job.sections.iter().any(|section| {
+            section.format.font_id.family == bold
+                && (section.format.font_id.size - 10.0).abs() < 0.01
+        }),
+        _ => false,
+    });
+    assert!(found, "两天课名应为 10 号加粗");
+}
+
+/// 课块时间文字跟随显示方式偏好: 默认显示这门课的时间段, 改为节次后显示节次(WidgetBitmapRenderers.kt:182-196)。
+#[test]
+fn course_block_time_follows_display_mode() {
+    let c = course(1, 2, 1, 2);
+    let time = sleepy_core::time_table::course_time_string(1, 2, DEFAULT_TIME_JSON, false, "", "")
+        .expect("默认作息含第 1-2 节");
+    let node = sleepy_app::screens::today::model::short_node_string(&c);
+    let week = grid_week(&[(2, vec![c])]);
+    let has = |shapes: &[Shape], text: &str| text_colors(shapes).iter().any(|(t, _)| t == text);
+
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    assert!(has(&shapes, &time), "默认应显示时间段 {time}");
+    assert!(!has(&shapes, &node));
+
+    let mut prefs = JsonFilePrefs::in_memory();
+    prefs.put_string(sleepy_core::prefs::keys::KEY_DISPLAY_MODE, "node");
+    let shapes = form_frame_with_prefs(WidgetFamily::TwoDay, &week, 300.0, 250.0, &prefs);
+    assert!(has(&shapes, &node), "节次模式应显示 {node}");
+    assert!(!has(&shapes, &time));
 }

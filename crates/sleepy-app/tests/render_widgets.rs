@@ -511,7 +511,7 @@ fn today_single_lane_row_stacks_fixed_height_blocks_with_stack_gap() {
         layout.blocks[1].rect,
         egui::Rect::from_min_size(egui::pos2(0.0, 33.0), egui::vec2(300.0, 30.0))
     );
-    assert_eq!(layout.blocks[0].font, 11.0);
+    assert_eq!(layout.blocks[0].font, 13.0);
     assert!(layout.separators.is_empty());
 }
 
