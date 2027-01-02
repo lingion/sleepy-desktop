@@ -14,13 +14,9 @@ screens/mine/backup_host.rs 的 LocalBackupFiles 在后台线程执行对话框�
 
 回归测试位于 tests/screens_mine_backup_files.rs 和 route_seam/mine_backup_file_tests.rs。覆盖取消、只替换所选文件、发布失败、路径输入不能覆盖、恢复确认、忙状态释放、完成结果只消费一次、文件大小限制、五语种，以及真实恢复行点击。desktop/file_picker.rs 的 partial_write_failure_keeps_original_and_removes_temporary 注入写到一半的故障，锁住原文件和临时文件清理。
 
-需要 P00 修改 main.rs 的接线如下。本包没有修改 main.rs。
+创建备份已接到正式入口：route_seam/mine_backup.rs 的创建卡调用 ShellApp::on_backup_export_click 取得文件名和字节，再用 SaveFileRequest::backup 和 LocalBackupFiles::start_export 打开系统保存窗口。main.rs 每帧调用 route_seam::mine_backup::pump_frame，离开备份页后也能处理保存结果并显示提示。
 
-1. 给 ShellApp::on_backup_export_click 增加 ctx: &egui::Context 参数；route_seam/mine_backup.rs 的创建卡调用相应改成 app.on_backup_export_click(ui.ctx())。保留现有的偏好同步和唯一一次 BackupChain::on_export_click。
-2. 把成功分支改成 if let Some(bytes) = bytes，按现有 stamp 生成 file_name。构造 SaveFileRequest::backup(&file_name, &self.repo.prefs().get_language())，调用 LocalBackupFiles::in_context(ctx).lock().unwrap().start_export(ctx, request, bytes)。原 pending_export_filename 可以继续保留给状态消费。此处不重新导出第二份备份。
-3. 在每帧公共 pump、子页分派之前调用 route_seam::mine_backup::pump_file_operations(self, ctx)。备份页已调用同一函数；公共接线补齐后，返回其他页面也能及时处理结果。公共提示消费继续使用 BackupChain 的资源文案。
-
-保存接口与恢复入口已实现，创建备份的生产保存启动仍等待上述 main.rs 接线，不能将 M-099 报告为全部完成。桌面使用系统保存和打开对话框，对应安卓的文档提供器，这是平台差异。
+桌面使用系统保存和打开对话框，对应安卓的文档提供器，这是平台差异。
 
 ## G06-06f 排查包保存与文件定位
 
@@ -32,12 +28,7 @@ screens/mine/backup_host.rs 的 LocalBackupFiles 在后台线程执行对话框�
 
 tests/desktop_diagnostic_files.rs 覆盖保存后定位、重复名称、取消、只替换所选文件、定位失败保留文件、保存失败不启动文件管理器和五语种。
 
-需要 P00 和诊断文件所有者完成以下接线。本包没有修改 main.rs 或 screens/import/diag_dump.rs。
-
-1. 在 ShellApp::run_diag_assembly 原 save_dump_to 调用位置，把 base、zip_name、bytes、locale、RfdFilePicker 和 SystemFileRevealer 交给 save_diagnostic_dump_with。文件对话框和文件管理器调用应随保存作业放到后台线程，结果回公共 pump。
-2. FileSelection::Selected(receipt) 使用 desktop_export_saved_to 展示 receipt.path。receipt.reveal_error 存在时追加 reveal_failed_message(&receipt.path, &locale)。FileSelection::Cancelled 静默结束；io 错误才转为导出失败。不要把定位失败改报为文件保存失败。
-
-当前生产入口仍调用原 save_dump_to。G06-06f 的文件服务和回归已交付，生产文件定位和覆盖保护仍等待上述接线，不能报告为全部完成。
+排查包保存已接到正式入口：ShellApp::run_diag_assembly 生成 ZIP 后交给 route_seam/diag_save.rs，由后台线程调用 save_diagnostic_dump_with，main.rs 每帧用 diag_save::poll 取回结果。重名时打开系统保存窗口，不覆盖已有文件；取消时不提示；定位失败时仍提示已保存文件的完整路径。
 
 ## G10-050 管理页导出入口
 
@@ -55,10 +46,10 @@ G10-050 的管理路由在当前基线已存在，本包补强回归和写入保
 
 | 要求 | 本包行为 | 剩余事项 |
 | --- | --- | --- |
-| 保存及打开备份选择器 | 原生保存和打开接口、异步完成状态、恢复卡入口 | 创建备份和跨页结果的 main.rs 接线 |
-| 已有文件保护 | 选择器确认后临时文件替换；普通路径只允许创建新文件 | 旧诊断生产入口改用新文件服务 |
+| 保存及打开备份选择器 | 原生保存和打开接口、异步完成状态、恢复卡入口 | 无，已接到正式入口 |
+| 已有文件保护 | 选择器确认后临时文件替换；普通路径只允许创建新文件 | 无，排查包已改用新文件服务 |
 | 排查包脱敏范围与安卓一致 | 保留现有局部脱敏；网页原文、网络日志、控制台和下载正文不脱敏 | 无需新增 ZIP 条目脱敏接线 |
-| 取消不是失败 | 备份及排查包接口都返回 Cancelled，不生成错误提示 | main.rs 必须保留这一结果类别 |
+| 取消不是失败 | 备份及排查包接口都返回 Cancelled，不生成错误提示 | 无，正式入口保留取消结果 |
 | 文案走资源键 | 所有本包新增文案覆盖简体、繁体、英语、西语、日语 | 原生系统控件文案由操作系统提供 |
 | 独立提交和回归 | 三个条目分别提交，包含各自回归和交付记录 | 编译及回归执行留给线上检查 |
 
