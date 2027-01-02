@@ -2,6 +2,8 @@
 
 ## 项目与范围
 
+2027 年 1 月 2 日，[PR #1](https://github.com/lingion/sleepy-desktop/pull/1) 合入 `main`，移植分支 `feat/desktop-port` 随后删除。之后的开发一律从最新 `main` 切短分支，PR 的目标分支是 `main`。下文出现的移植分支和各功能分支名都是当时的记录。
+
 2026 年 12 月 26 日恢复开发。继续使用 [lingion/sleepy-desktop](https://github.com/lingion/sleepy-desktop) 的 `feat/desktop-port` 和 [PR #1](https://github.com/lingion/sleepy-desktop/pull/1)。本次调查时，远端分支为 `454af3d`，默认分支 `main` 为 `39c775f`。移植分支累计领先 841 笔提交。GitHub Issues 和 Releases 均为空，既有任务以 [设计](DESIGN.md)、[实施计划](superpowers/plans/2026-12-12-sleepy-desktop-port.md) 和 [功能台账](parity-ledger.json) 为准。
 
 目标是按 Android v1.1.0（`b356e2349`）的功能与交互适配 Windows 和 Linux。现有 Rust 工作区已有以下实现，验收进度见下文。
