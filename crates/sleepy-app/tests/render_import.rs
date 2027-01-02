@@ -2642,3 +2642,89 @@ fn preview_metric_cards_each_sized_to_own_content_top_aligned() {
         appendable.rect.height()
     );
 }
+
+// 液态玻璃风格下格式详情弹窗走公共玻璃外壳: 画出玻璃材质回调, 「知道了」
+// 文字点击后回传 Close。经典分支的断言不受影响。
+#[test]
+fn format_help_uses_glass_shell_in_glass_style() {
+    use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
+    use sleepy_app::render::import::{show_format_help_dialog, FormatHelpDialogAction};
+    use sleepy_app::render::strings::resolve_string_locale;
+    use sleepy_app::screens::import::format_card::ImportFormat;
+    let scheme = light_scheme();
+    let theme = || DialogTheme {
+        style: sleepy_app::shell::nav::UiStyle::LiquidGlass,
+        dark: false,
+        tier: Some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+    };
+    let close_label = resolve_string_locale("format_help_close", "zh-CN");
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
+    let base = |time: f64| RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(480.0, 900.0),
+        )),
+        time: Some(time),
+        ..Default::default()
+    };
+    let run_frame = |input: RawInput| {
+        let mut action = None;
+        let mut out = ctx.run_ui(input, |ui| {
+            let shell = ui.ctx().clone();
+            action = with_dialog_theme(&shell, theme(), || {
+                show_format_help_dialog(&shell, &scheme, ImportFormat::Csv, true, "zh-CN")
+            });
+        });
+        out.textures_delta.clear();
+        (out, action)
+    };
+    let mut last = None;
+    for frame in 0..4_u32 {
+        last = Some(run_frame(base(f64::from(frame))));
+    }
+    let (out, _) = last.expect("四帧后应有输出");
+    let mut flat = Vec::new();
+    for clipped in &out.shapes {
+        flatten(&clipped.shape, &mut flat);
+    }
+    assert!(
+        flat.iter().any(|shape| matches!(shape, Shape::Callback(_))),
+        "液态玻璃格式弹窗应画出玻璃材质回调"
+    );
+    let close_center = flat
+        .iter()
+        .find_map(|shape| match shape {
+            Shape::Text(text) if text.galley.job.text == close_label => {
+                Some(Rect::from_min_size(text.pos, text.galley.size()).center())
+            }
+            _ => None,
+        })
+        .expect("玻璃格式弹窗应画出「知道了」文字");
+    let mut press = base(4.0);
+    press.events = vec![
+        egui::Event::PointerMoved(close_center),
+        egui::Event::PointerButton {
+            pos: close_center,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        },
+    ];
+    let _ = run_frame(press);
+    // egui 按下超过 0.8 秒不算单击。
+    let mut release = base(4.1);
+    release.events = vec![egui::Event::PointerButton {
+        pos: close_center,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Default::default(),
+    }];
+    let (_, action) = run_frame(release);
+    assert_eq!(
+        action,
+        Some(FormatHelpDialogAction::Close),
+        "点击「知道了」应回传 Close"
+    );
+}
