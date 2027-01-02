@@ -64,9 +64,9 @@ pub fn notice_visible(update: Option<&UpdateInfo>, dismissed_version: &str) -> b
 
 /// github.com 下载地址 → 镜像(目录 1:1); 非下载路径原样返回。
 fn to_mirror_download_url(url: &str) -> String {
-    let prefix = format!("{GITHUB_DOWNLOAD_HOST}/lingion/sleepy/releases/download/");
+    let prefix = format!("{GITHUB_DOWNLOAD_HOST}/lingion/sleepy-desktop/releases/download/");
     if let Some(rest) = url.strip_prefix(&prefix) {
-        format!("{MIRROR_HOST}/lingion/sleepy/releases/download/{rest}")
+        format!("{MIRROR_HOST}/lingion/sleepy-desktop/releases/download/{rest}")
     } else {
         url.to_string()
     }
@@ -74,9 +74,9 @@ fn to_mirror_download_url(url: &str) -> String {
 
 /// 镜像下载地址 → github 直连(下载失败回退); 其余原样返回。
 pub fn to_direct_github_url(url: &str) -> String {
-    let prefix = format!("{MIRROR_HOST}/lingion/sleepy/releases/download/");
+    let prefix = format!("{MIRROR_HOST}/lingion/sleepy-desktop/releases/download/");
     if let Some(rest) = url.strip_prefix(&prefix) {
-        format!("{GITHUB_DOWNLOAD_HOST}/lingion/sleepy/releases/download/{rest}")
+        format!("{GITHUB_DOWNLOAD_HOST}/lingion/sleepy-desktop/releases/download/{rest}")
     } else {
         url.to_string()
     }

@@ -161,7 +161,7 @@ fn about_page_paints_zh_labels_and_version_slots() {
         "隐私政策卡应出中文: {texts:?}"
     );
     assert!(
-        texts.iter().any(|t| t == "版本 1.1.0（构建 10100）"),
+        texts.iter().any(|t| t == "版本 0.1.0（构建 100）"),
         "版本详情双槽应填充: {texts:?}"
     );
     assert_no_bare_keys(&texts);

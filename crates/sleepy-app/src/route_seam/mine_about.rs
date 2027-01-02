@@ -16,7 +16,7 @@ pub(crate) fn paint(
     // 落定后的 about_update_state 构造本帧 AboutUpdateUi。
     drain_about_update_check(app);
     // P2-4: 版本详情消费基线 about_version_detail 双槽模板,
-    // 版本真源 = about.rs VERSION_NAME/VERSION_CODE(基线 v1.1.0/10100)。
+    // 版本真源 = about.rs VERSION_NAME(工程版本 CARGO_PKG_VERSION)/VERSION_CODE(派生规则, 当前 100)。
     let version = resolve_string("about_version_detail")
         .replacen("%1$s", sleepy_app::screens::mine::about::VERSION_NAME, 1)
         .replacen(
@@ -78,7 +78,8 @@ fn handle_update_dialog_outcome(
         }
         UpdateDialogOutcome::Primary => match &app.about_update_state {
             UpdateUiState::UpdateAvailable { version, .. } => {
-                let target = format!("https://github.com/lingion/sleepy/releases/tag/v{version}");
+                let target =
+                    format!("https://github.com/lingion/sleepy-desktop/releases/tag/v{version}");
                 let _ = (app.external_opener)(&target);
                 app.about_update_state = UpdateUiState::Idle;
             }
@@ -94,7 +95,7 @@ fn handle_update_dialog_outcome(
 /// 真实调用交给 `app.external_opener`(生产 `open_external`, 测试记录闭包)。
 /// 基线:
 /// - `OpenUpdatePage`: AboutScreen.kt:307-311 浏览器开
-///   `https://github.com/lingion/sleepy/releases/tag/v{version}`,
+///   `https://github.com/lingion/sleepy-desktop/releases/tag/v{version}`,
 ///   版本取 `update_notice.update_available()`(镜像站只代理下载, 浏览器入口
 ///   一律走主站)。
 /// - `Card("about_author_link")`: :589 作者卡固定字面量
@@ -115,7 +116,7 @@ pub(crate) fn open_action_target(
         AboutPageAction::OpenUpdatePage => {
             let version = app.update_notice.update_available()?.version.clone();
             Some(std::borrow::Cow::Owned(format!(
-                "https://github.com/lingion/sleepy/releases/tag/v{version}"
+                "https://github.com/lingion/sleepy-desktop/releases/tag/v{version}"
             )))
         }
         AboutPageAction::Card("about_author_link") => {

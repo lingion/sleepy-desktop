@@ -155,7 +155,10 @@ fn external_links_order_is_source_privacy_licenses_in_both_styles() {
             vec![ABOUT_SOURCE_URL, ABOUT_PRIVACY_URL, ABOUT_LICENSE_URL]
         );
     }
-    assert_eq!(ABOUT_SOURCE_URL, "https://github.com/lingion/sleepy");
+    assert_eq!(
+        ABOUT_SOURCE_URL,
+        "https://github.com/lingion/sleepy-desktop"
+    );
     assert_eq!(ABOUT_PRIVACY_URL, "https://sleepy.qdp.qzz.io/privacy");
     assert_eq!(ABOUT_LICENSE_URL, "https://sleepy.is-my.app/licenses/");
 }
@@ -188,10 +191,20 @@ fn version_parts_overflow_panics_like_kotlin_to_int() {
 fn version_constants_come_from_release_notes_asset() {
     // build.gradle.kts:18-19 versionName=tag 去 v, versionCode=major*10000+minor*100+patch。
     assert_eq!(release_notes_version(), "1.1.0");
-    assert_eq!(VERSION_NAME, "1.1.0");
-    assert_eq!(VERSION_CODE, 10100);
+    assert_eq!(VERSION_NAME, "0.1.0");
+    assert_eq!(VERSION_CODE, 100);
     assert_eq!(version_code_of("1.1.0"), 10100);
     assert_eq!(version_code_of("1.0.66"), 10066);
+}
+
+#[test]
+fn version_code_follows_version_name() {
+    let parts: Vec<i32> = VERSION_NAME
+        .split('.')
+        .map(|part| part.parse::<i32>().expect("version part is numeric"))
+        .collect();
+    assert_eq!(parts.len(), 3, "VERSION_NAME 应为 主.次.修订 三段");
+    assert_eq!(parts[0] * 10000 + parts[1] * 100 + parts[2], VERSION_CODE);
 }
 
 // ── parseReleaseJson (UpdateInfoParseTest) ────────────────────────────
@@ -341,11 +354,11 @@ fn android_parse_release_constructor_rejects_object_trailing_comma_and_tolerates
 fn mirror_rewrite_only_touches_release_download_paths() {
     // github_asset_url_is_rewritten_to_mirror / non_github_asset_url_passes_through_untouched
     let body = "{\"tag_name\":\"v1.0.47\",\"body\":\"x\",\"assets\":[\
-{\"name\":\"app-arm64-v8a-release.apk\",\"browser_download_url\":\"https://github.com/lingion/sleepy/releases/download/v1.0.47/app-arm64-v8a-release.apk\"}]}";
+{\"name\":\"app-arm64-v8a-release.apk\",\"browser_download_url\":\"https://github.com/lingion/sleepy-desktop/releases/download/v1.0.47/app-arm64-v8a-release.apk\"}]}";
     let info = parse_release_json(body, "1.0.46", "arm64-v8a").unwrap();
     assert_eq!(
         info.download_url,
-        "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/v1.0.47/app-arm64-v8a-release.apk"
+        "https://gh.qdp.qzz.io/lingion/sleepy-desktop/releases/download/v1.0.47/app-arm64-v8a-release.apk"
     );
     let foreign = "{\"tag_name\":\"v1.0.47\",\"body\":\"x\",\"assets\":[\
 {\"name\":\"app-arm64-v8a-release.apk\",\"browser_download_url\":\"https://example.com/a.apk\"}]}";
@@ -353,8 +366,8 @@ fn mirror_rewrite_only_touches_release_download_paths() {
     assert_eq!(info.download_url, "https://example.com/a.apk");
     // 非下载路径不改写。
     assert_eq!(
-        mirror_download_url("https://github.com/lingion/sleepy/releases/tag/v1.0.47"),
-        "https://github.com/lingion/sleepy/releases/tag/v1.0.47"
+        mirror_download_url("https://github.com/lingion/sleepy-desktop/releases/tag/v1.0.47"),
+        "https://github.com/lingion/sleepy-desktop/releases/tag/v1.0.47"
     );
 }
 
@@ -362,9 +375,9 @@ fn mirror_rewrite_only_touches_release_download_paths() {
 fn mirror_to_direct_fallback_is_idempotent_and_path_scoped() {
     // github_direct_url_is_derived_from_mirror_url_for_fallback
     let mirror =
-        "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/v1.0.47/app-arm64-v8a-release.apk";
+        "https://gh.qdp.qzz.io/lingion/sleepy-desktop/releases/download/v1.0.47/app-arm64-v8a-release.apk";
     let direct =
-        "https://github.com/lingion/sleepy/releases/download/v1.0.47/app-arm64-v8a-release.apk";
+        "https://github.com/lingion/sleepy-desktop/releases/download/v1.0.47/app-arm64-v8a-release.apk";
     assert_eq!(to_direct_github_url(mirror), direct);
     assert_eq!(to_direct_github_url(direct), direct);
     assert_eq!(
@@ -377,7 +390,7 @@ fn mirror_to_direct_fallback_is_idempotent_and_path_scoped() {
 
 const MIRROR_PAGE: &str = r#"<html><head><title>Release v1.0.39</title></head><body>
 <div data-pjax="true" data-test-selector="body-content" data-view-component="true" class="markdown-body tmp-my-3"><h2>v1.0.39</h2>
-<p>Two changes: bug reported in <a class="issue-link" href="https://github.com/lingion/sleepy/issues/5">#5</a> is fixed.</p>
+<p>Two changes: bug reported in <a class="issue-link" href="https://github.com/lingion/sleepy-desktop/issues/5">#5</a> is fixed.</p>
 <h3>New</h3>
 <p><strong>Each time slot keeps its own week range</strong></p>
 <ul>
@@ -402,7 +415,7 @@ fn mirror_page_extracts_and_converts_headings_lists_bold_links() {
     assert!(md.contains("### Fixes"));
     assert!(md.contains("- Every time slot carries its own start week."));
     assert!(md.contains("**Each time slot keeps its own week range**"));
-    assert!(md.contains("[#5](https://github.com/lingion/sleepy/issues/5)"));
+    assert!(md.contains("[#5](https://github.com/lingion/sleepy-desktop/issues/5)"));
 }
 
 #[test]
@@ -537,7 +550,7 @@ fn markdown_inline_html_tags_ignored_while_code_keeps_tag_text() {
     assert_eq!(rendered, "visible text and <tag>");
 }
 
-const PROBE_BODY: &str = "# 渲染探针一级标题\n\n## 二级标题: 粗体和代码\n\n这一段里有 **粗体片段**、`inline_code` 和 [一个链接](https://github.com/lingion/sleepy) 混排, 用来验证行内三种 span 共存时的切分顺序。\n\n### 三级标题: 列表形态\n\n- 纯文本列表项一\n- 含 **加粗** 的列表项二\n- 含 `代码` 的列表项三\n- 含 [链接文字](https://github.com) 的列表项四\n  - 带缩进的子项(应当被拍平成同级)\n* 星号列表项(另一种列表符)\n+ 加号列表项(第三种列表符)\n\n#### 四级标题: 段落折行\n\n第一行文字,\n第二行文字会被合并进同一个段落,\n第三行同样。\n\n##### 五级标题: 边界之前\n\n下面是奇葩边界:\n\n**未闭合的粗体段\n单独一个反引号 ` 出现在行中\n空方括号链接 []() 应原样保留\n嵌套括号 URL [文字](https://en.wikipedia.org/wiki/Sleep_(disorder))\n行首**粗体**紧贴行首\n行尾粗体紧贴行尾**\n###### 六级标题: 尽头\n\n连续多个空行上方, 下方是缩进列表:\n\n  - 缩进两个空格的项\n\t- tab 开头的项(注意这是 tab)\n\n普通文字恢复。本段结束后整个探针结束。";
+const PROBE_BODY: &str = "# 渲染探针一级标题\n\n## 二级标题: 粗体和代码\n\n这一段里有 **粗体片段**、`inline_code` 和 [一个链接](https://github.com/lingion/sleepy-desktop) 混排, 用来验证行内三种 span 共存时的切分顺序。\n\n### 三级标题: 列表形态\n\n- 纯文本列表项一\n- 含 **加粗** 的列表项二\n- 含 `代码` 的列表项三\n- 含 [链接文字](https://github.com) 的列表项四\n  - 带缩进的子项(应当被拍平成同级)\n* 星号列表项(另一种列表符)\n+ 加号列表项(第三种列表符)\n\n#### 四级标题: 段落折行\n\n第一行文字,\n第二行文字会被合并进同一个段落,\n第三行同样。\n\n##### 五级标题: 边界之前\n\n下面是奇葩边界:\n\n**未闭合的粗体段\n单独一个反引号 ` 出现在行中\n空方括号链接 []() 应原样保留\n嵌套括号 URL [文字](https://en.wikipedia.org/wiki/Sleep_(disorder))\n行首**粗体**紧贴行首\n行尾粗体紧贴行尾**\n###### 六级标题: 尽头\n\n连续多个空行上方, 下方是缩进列表:\n\n  - 缩进两个空格的项\n\t- tab 开头的项(注意这是 tab)\n\n普通文字恢复。本段结束后整个探针结束。";
 
 #[test]
 fn markdown_probe_all_nine_list_items_survive() {
@@ -606,7 +619,7 @@ fn release_notes_asset_selects_each_apk_and_preserves_both_languages() {
             .iter()
             .map(|arch| {
                 format!(
-                    "{{\"name\":\"app-{arch}-release.apk\",\"browser_download_url\":\"https://github.com/lingion/sleepy/releases/download/v{version}/app-{arch}-release.apk\"}}"
+                    "{{\"name\":\"app-{arch}-release.apk\",\"browser_download_url\":\"https://github.com/lingion/sleepy-desktop/releases/download/v{version}/app-{arch}-release.apk\"}}"
                 )
             })
             .collect();
@@ -622,7 +635,7 @@ fn release_notes_asset_selects_each_apk_and_preserves_both_languages() {
         assert_eq!(info.changelog, markdown);
         assert_eq!(
             info.download_url,
-            format!("https://gh.qdp.qzz.io/lingion/sleepy/releases/download/v{version}/app-{abi}-release.apk")
+            format!("https://gh.qdp.qzz.io/lingion/sleepy-desktop/releases/download/v{version}/app-{abi}-release.apk")
         );
     }
     // 双语: 恰好两个一级标题 (# Sleepy v1.1.0 英中各一)。
@@ -832,7 +845,7 @@ fn diagnostic() -> Diagnostic {
 fn feedback_github_url_encodes_and_orders_template_title_body() {
     // githubUrl_encodesTitleBodyAndAppendsDiagnostics / githubUrl_includesTemplateBeforeTitle
     let url = github_issue_url("Bug: 中文 & 符号", "描述\n含 & 符号", &diagnostic(), None);
-    assert!(url.starts_with("https://github.com/lingion/sleepy/issues/new?"));
+    assert!(url.starts_with("https://github.com/lingion/sleepy-desktop/issues/new?"));
     assert!(url.contains("title="));
     assert!(url.contains("body="));
     assert!(!url.contains(' '));
@@ -1023,7 +1036,7 @@ fn top_version_label_shares_version_name_source() {
     // AboutScreen.kt:330-339 "v${BuildConfig.VERSION_NAME}", 与
     // about_version_detail 卡片内版本串同一真源常量, 不允许各自硬编码。
     assert_eq!(about_top_version_label(), format!("v{VERSION_NAME}"));
-    assert_eq!(about_top_version_label(), "v1.1.0");
+    assert_eq!(about_top_version_label(), "v0.1.0");
 }
 
 #[test]
@@ -1038,7 +1051,7 @@ fn update_button_text_key_switches_on_checking_state() {
 #[test]
 fn author_link_target_is_github_profile_not_repo() {
     // AboutScreen.kt:589 固定字面量 "https://github.com/lingion" 是作者个人主页,
-    // 与仓库地址 ABOUT_SOURCE_URL("https://github.com/lingion/sleepy")不同,
+    // 与仓库地址 ABOUT_SOURCE_URL("https://github.com/lingion/sleepy-desktop")不同,
     // 不得合并复用同一常量。
     assert_eq!(ABOUT_AUTHOR_GITHUB_URL, "https://github.com/lingion");
     assert_ne!(ABOUT_AUTHOR_GITHUB_URL, ABOUT_SOURCE_URL);

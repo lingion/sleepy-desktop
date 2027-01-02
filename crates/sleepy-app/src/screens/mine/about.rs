@@ -30,7 +30,7 @@ use sleepy_core::format::{kotlin_is_blank, kotlin_trim};
 
 // ── 卡序与外链 ─────────────────────────────────────────────────────────
 
-pub const ABOUT_SOURCE_URL: &str = "https://github.com/lingion/sleepy";
+pub const ABOUT_SOURCE_URL: &str = "https://github.com/lingion/sleepy-desktop";
 pub const ABOUT_PRIVACY_URL: &str = "https://sleepy.qdp.qzz.io/privacy";
 pub const ABOUT_LICENSE_URL: &str = "https://sleepy.is-my.app/licenses/";
 
@@ -80,9 +80,10 @@ pub fn about_external_links(_glass: bool) -> Vec<AboutExternalLink> {
 
 // ── 版本 ───────────────────────────────────────────────────────────────
 
-/// 版本常量对位基线 release tag v1.1.0 (build.gradle.kts:18-19 派生规则)。
-pub const VERSION_NAME: &str = "1.1.0";
-pub const VERSION_CODE: i32 = 10100;
+/// 版本名取工程版本 (CARGO_PKG_VERSION, 即工作区 Cargo.toml 的 version);
+/// 版本码沿用同一派生规则: 主版本×10000 + 次版本×100 + 修订号。
+pub const VERSION_NAME: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION_CODE: i32 = 100;
 
 /// 页顶应用名下的版本号文本 (AboutScreen.kt:330-339 "v${VERSION_NAME}"), 与
 /// about_version_detail 卡片内完整版本串共享同一真源常量 (G10-001)。
@@ -257,7 +258,7 @@ pub fn parse_release_json(
 
 /// github.com 下载地址 → 镜像 (目录 1:1); 非下载路径原样。
 pub fn mirror_download_url(url: &str) -> String {
-    let prefix = format!("{GITHUB_DOWNLOAD_HOST}/lingion/sleepy/releases/download/");
+    let prefix = format!("{GITHUB_DOWNLOAD_HOST}/lingion/sleepy-desktop/releases/download/");
     if url.starts_with(&prefix) {
         format!("{MIRROR_HOST}{}", &url[GITHUB_DOWNLOAD_HOST.len()..])
     } else {
@@ -267,7 +268,7 @@ pub fn mirror_download_url(url: &str) -> String {
 
 /// 镜像 → github 直连 (下载失败回退); 其余原样, 幂等。
 pub fn to_direct_github_url(url: &str) -> String {
-    let prefix = format!("{MIRROR_HOST}/lingion/sleepy/releases/download/");
+    let prefix = format!("{MIRROR_HOST}/lingion/sleepy-desktop/releases/download/");
     if url.starts_with(&prefix) {
         format!("{GITHUB_DOWNLOAD_HOST}{}", &url[MIRROR_HOST.len()..])
     } else {
@@ -621,7 +622,7 @@ pub fn github_issue_url(
     params.push(format!("title={encoded_title}"));
     params.push(format!("body={encoded_body}"));
     format!(
-        "https://github.com/lingion/sleepy/issues/new?{}",
+        "https://github.com/lingion/sleepy-desktop/issues/new?{}",
         params.join("&")
     )
 }

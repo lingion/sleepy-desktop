@@ -10550,7 +10550,7 @@ mod host_data_wiring {
         );
         assert_eq!(
             opened.borrow().as_slice(),
-            ["https://github.com/lingion/sleepy/releases/tag/v9.9.9"]
+            ["https://github.com/lingion/sleepy-desktop/releases/tag/v9.9.9"]
         );
     }
 

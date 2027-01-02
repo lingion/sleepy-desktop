@@ -72,7 +72,7 @@ const RELEASE_JSON: &str = r###"{
   "tag_name": "v1.2.0",
   "body": "## 更新\n- 修复课表\n- 液态玻璃",
   "assets": [
-    {"name": "app-arm64-v8a-release.apk", "browser_download_url": "https://github.com/lingion/sleepy/releases/download/v1.2.0/app-arm64-v8a-release.apk"},
+    {"name": "app-arm64-v8a-release.apk", "browser_download_url": "https://github.com/lingion/sleepy-desktop/releases/download/v1.2.0/app-arm64-v8a-release.apk"},
     {"name": "other.apk", "browser_download_url": "https://github.com/x/y/z.apk"}
   ]
 }"###;
@@ -85,7 +85,7 @@ fn release_json_picks_abi_asset_and_rewrites_download_to_mirror() {
     assert!(info.changelog.contains("修复课表"));
     assert_eq!(
         info.download_url,
-        "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/v1.2.0/app-arm64-v8a-release.apk",
+        "https://gh.qdp.qzz.io/lingion/sleepy-desktop/releases/download/v1.2.0/app-arm64-v8a-release.apk",
         "github 下载地址一律改写镜像"
     );
     // 同版本不算更新; 缺 asset 时候选拼不出 → 空串(调用方走镜像回退)。
@@ -110,10 +110,10 @@ fn release_json_force_flag_overrides_version_comparison() {
 
 #[test]
 fn mirror_and_direct_download_urls_round_trip_only_on_sleepy_download_prefix() {
-    let mirror = "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/v1/app.apk";
+    let mirror = "https://gh.qdp.qzz.io/lingion/sleepy-desktop/releases/download/v1/app.apk";
     assert_eq!(
         to_direct_github_url(mirror),
-        "https://github.com/lingion/sleepy/releases/download/v1/app.apk"
+        "https://github.com/lingion/sleepy-desktop/releases/download/v1/app.apk"
     );
     let other = "https://example.com/a.apk";
     assert_eq!(to_direct_github_url(other), other, "非镜像前缀原样返回");
@@ -214,7 +214,7 @@ fn host_swallows_failed_check_and_keeps_notice_hidden() {
 
 // ---- P1-4 偏差1(修复轮1): GitHub 分支异常语义 runCatching 整链回退镜像 ----
 
-const MIRROR_PAGE: &str = r#"<html><a href="/lingion/sleepy/releases/tag/v9.9.9">v9.9.9</a>
+const MIRROR_PAGE: &str = r#"<html><a href="/lingion/sleepy-desktop/releases/tag/v9.9.9">v9.9.9</a>
 <div class="markdown-body entry-content"><p>镜像更新</p></div></html>"#;
 
 /// GitHub 分支失败/坏 JSON/空 tag 时必须回退镜像; 否则吞掉 JSON 直接出结果。
@@ -222,10 +222,12 @@ fn fetch_fixture(github: Result<&str, &str>) -> Option<UpdateInfo> {
     fetch_update_info_with(
         "1.1.0",
         |url| match url {
-            "https://api.github.com/repos/lingion/sleepy/releases/latest" => {
+            "https://api.github.com/repos/lingion/sleepy-desktop/releases/latest" => {
                 github.map(str::to_string).map_err(str::to_string)
             }
-            "https://gh.qdp.qzz.io/lingion/sleepy/releases/latest" => Ok(MIRROR_PAGE.to_string()),
+            "https://gh.qdp.qzz.io/lingion/sleepy-desktop/releases/latest" => {
+                Ok(MIRROR_PAGE.to_string())
+            }
             other => panic!("意外 URL: {other}"),
         },
         |_| false,
@@ -257,7 +259,7 @@ fn fetch_blank_tag_constructs_empty_version_without_mirror_fallback() {
         fetch_update_info_with(
             "1.1.0",
             |url| match url {
-                "https://api.github.com/repos/lingion/sleepy/releases/latest" => {
+                "https://api.github.com/repos/lingion/sleepy-desktop/releases/latest" => {
                     Ok(github_json.to_string())
                 }
                 other => panic!("空 tag 不得回退镜像, 却请求了: {other}"),
@@ -307,7 +309,7 @@ fn fetch_mirror_candidates_use_local_version_name_in_third_form() {
     let info = fetch_update_info_with(
         "1.1.0",
         |url| match url {
-            "https://api.github.com/repos/lingion/sleepy/releases/latest" => {
+            "https://api.github.com/repos/lingion/sleepy-desktop/releases/latest" => {
                 Err("offline".to_string())
             }
             _ => Ok(MIRROR_PAGE.to_string()),
@@ -319,7 +321,7 @@ fn fetch_mirror_candidates_use_local_version_name_in_third_form() {
         },
     )
     .expect("镜像成功");
-    let prefix = "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/v9.9.9/";
+    let prefix = "https://gh.qdp.qzz.io/lingion/sleepy-desktop/releases/download/v9.9.9/";
     assert_eq!(
         probed.borrow().as_slice(),
         [
@@ -359,7 +361,7 @@ fn built_release_request_carries_headers_and_read_timeout() {
     // 构造参数锁: 真实建 Client/Request(零外呼, 不发 send), 断言头与请求级超时。
     let spec = release_request_spec("1.1.0");
     let request = build_release_get_request(
-        "https://api.github.com/repos/lingion/sleepy/releases/latest",
+        "https://api.github.com/repos/lingion/sleepy-desktop/releases/latest",
         &spec,
     )
     .expect("request 构造成功");

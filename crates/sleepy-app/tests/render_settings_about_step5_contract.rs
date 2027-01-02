@@ -131,7 +131,7 @@ fn source_card_blank_area_not_clickable_but_link_and_icon_are() {
         "clicking source card blank area must no-op"
     );
 
-    let detail = text_rect(&shapes, "github.com/lingion/sleepy").expect("source url text");
+    let detail = text_rect(&shapes, "github.com/lingion/sleepy-desktop").expect("source url text");
     let link_action = click(&ctx, detail.center());
     assert_eq!(link_action, Some(AboutPageAction::Card("about_source")));
 
