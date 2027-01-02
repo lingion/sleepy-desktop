@@ -1,8 +1,8 @@
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
-use sleepy_app::host::float_runtime::edit_preview_forms;
+use sleepy_app::host::float_runtime::{apply_prefs_to_forms, edit_preview_forms};
 use sleepy_app::render::strings::resolve_string_locale;
 use sleepy_app::widgets::forms::WidgetFamily;
-use sleepy_app::widgets::instance_data::WidgetWeekSource;
+use sleepy_app::widgets::instance_data::{assemble_widget_forms, WidgetWeekSource};
 use sleepy_app::widgets::week_display::{resolve, NearestBusyDayTrigger};
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
@@ -286,4 +286,38 @@ fn two_day_preview_final_fallback_uses_localized_samples_then_empty_tomorrow() {
             assert!(!data.is_dark);
         }
     }
+}
+
+#[test]
+fn widget_forms_follow_theme_visible_days_date_switch_and_holiday_grey() {
+    let mut prefs = AppPrefs::new(JsonFilePrefs::in_memory());
+    prefs.set_theme_key("ocean");
+    prefs.set_show_date(true);
+    prefs.set_visible_days(&[1, 3, 6].into_iter().collect());
+    prefs.set_holiday_grey_weekend(true);
+    let source = source(vec![course(10, 1), course(11, 6)], false);
+
+    let mut forms = assemble_widget_forms(&source, now());
+    apply_prefs_to_forms(&mut forms, Some(&source), &prefs, true);
+    assert!(forms.today.is_dark && forms.two_day.is_dark && forms.week.is_dark);
+    assert_eq!(forms.today.theme_key, "ocean");
+    assert_eq!(forms.two_day.theme_key, "ocean");
+    assert_eq!(forms.week.theme_key, "ocean");
+    assert!(forms.week.show_date);
+    assert_eq!(forms.week.visible_days, [1, 3, 6]);
+    let grey: Vec<i32> = forms
+        .week
+        .days
+        .iter()
+        .filter(|day| day.is_grey)
+        .map(|day| day.day_of_week)
+        .collect();
+    assert_eq!(grey, [6, 7]);
+
+    prefs.set_show_date(false);
+    prefs.set_holiday_grey_weekend(false);
+    let preview = edit_preview_forms(Some(&source), WidgetFamily::WeekList, now(), &prefs, false);
+    assert!(!preview.week.show_date);
+    assert_eq!(preview.week.visible_days, [1, 3, 6]);
+    assert!(preview.week.days.iter().all(|day| !day.is_grey));
 }

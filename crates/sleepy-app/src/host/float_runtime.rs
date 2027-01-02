@@ -37,12 +37,7 @@ pub fn edit_preview_forms(
         },
         |source| assemble_widget_forms(source, now),
     );
-    forms.today.is_dark = dark;
-    forms.two_day.is_dark = dark;
-    forms.week.is_dark = dark;
-    forms.today.theme_key = prefs.get_theme_key();
-    forms.two_day.theme_key = prefs.get_theme_key();
-    forms.week.theme_key = prefs.get_theme_key();
+    apply_prefs_to_forms(&mut forms, source, prefs, dark);
 
     if matches!(
         family,
@@ -152,25 +147,65 @@ pub fn edit_preview_forms(
     forms
 }
 
+/// 逐日节假日置灰判定(HolidayManager.shouldGrey)。自定义区间只取一次, 网络条目按年只读一次。
+pub fn day_grey_checker<'a>(
+    source: &'a crate::widgets::instance_data::WidgetWeekSource,
+    prefs: &'a sleepy_core::prefs::store::AppPrefs<sleepy_core::prefs::store::JsonFilePrefs>,
+) -> impl FnMut(chrono::NaiveDate) -> bool + 'a {
+    use chrono::Datelike as _;
+    let mut snapshot = sleepy_core::prefs::store::AppPrefs::new(prefs.store().clone());
+    let ranges = snapshot.get_holiday_ranges();
+    let mut entries_by_year = std::collections::BTreeMap::new();
+    move |date| {
+        let entries = entries_by_year.entry(date.year()).or_insert_with(|| {
+            crate::host::holiday_cache::disk_cache(prefs, date.year()).unwrap_or_default()
+        });
+        sleepy_core::holiday_manager::should_grey_pure(
+            date,
+            entries,
+            &ranges,
+            prefs.is_holiday_grey_holiday(),
+            prefs.is_holiday_grey_weekend(),
+            prefs.is_holiday_ignore_workday(),
+            Some(source.table.id),
+            &source.transfers,
+        )
+    }
+}
+
+/// 小窗与编辑页预览共用: 把深浅色、主题键、显示日期、可见天数和逐日置灰写进三族数据
+/// (WeekGridWidgetProvider.kt:1038-1086 及各族 loadData)。没有课表时不算置灰。
+pub fn apply_prefs_to_forms(
+    forms: &mut crate::widgets::instance_data::WidgetFormModels,
+    source: Option<&crate::widgets::instance_data::WidgetWeekSource>,
+    prefs: &sleepy_core::prefs::store::AppPrefs<sleepy_core::prefs::store::JsonFilePrefs>,
+    dark: bool,
+) {
+    forms.today.is_dark = dark;
+    forms.two_day.is_dark = dark;
+    forms.week.is_dark = dark;
+    let theme_key = prefs.get_theme_key();
+    forms.today.theme_key = theme_key.clone();
+    forms.two_day.theme_key = theme_key.clone();
+    forms.week.theme_key = theme_key;
+    forms.week.show_date = prefs.is_show_date();
+    let mut snapshot = sleepy_core::prefs::store::AppPrefs::new(prefs.store().clone());
+    forms.week.visible_days = snapshot.get_visible_days().into_iter().collect();
+    if let Some(source) = source {
+        let mut is_grey = day_grey_checker(source, prefs);
+        forms.today.is_grey = is_grey(forms.today.date);
+        for day in forms.two_day.days.iter_mut().chain(&mut forms.week.days) {
+            day.is_grey = is_grey(day.date);
+        }
+    }
+}
+
 fn preview_day_is_grey(
     source: &crate::widgets::instance_data::WidgetWeekSource,
     date: chrono::NaiveDate,
     prefs: &sleepy_core::prefs::store::AppPrefs<sleepy_core::prefs::store::JsonFilePrefs>,
 ) -> bool {
-    use chrono::Datelike as _;
-    let entries = crate::host::holiday_cache::disk_cache(prefs, date.year()).unwrap_or_default();
-    let mut snapshot = sleepy_core::prefs::store::AppPrefs::new(prefs.store().clone());
-    let ranges = snapshot.get_holiday_ranges();
-    sleepy_core::holiday_manager::should_grey_pure(
-        date,
-        &entries,
-        &ranges,
-        prefs.is_holiday_grey_holiday(),
-        prefs.is_holiday_grey_weekend(),
-        prefs.is_holiday_ignore_workday(),
-        Some(source.table.id),
-        &source.transfers,
-    )
+    day_grey_checker(source, prefs)(date)
 }
 
 fn preview_nearest_source(
