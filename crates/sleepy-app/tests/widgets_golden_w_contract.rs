@@ -1263,6 +1263,92 @@ fn today_first_course_block_starts_right_after_header() {
     );
 }
 
+/// 不变量: 无课表、学期外、当天无课时课程区画状态文字, 不留空白; 首行基线 = 30 + 字号,
+/// 提示行基线 = 52 + 字号。安卓 WidgetBitmapRenderers.kt:464-500。
+#[test]
+fn today_status_text_replaces_blank_body() {
+    use sleepy_app::widgets::models::SemesterStatus;
+    let scheme = light_scheme();
+    let prefs = JsonFilePrefs::in_memory();
+    let today = d("2026-12-07");
+    let week = standard_week();
+    let make = |has_table: bool, status: SemesterStatus| {
+        let mut data = WidgetData::new(today, Vec::new(), DEFAULT_TIME_JSON.to_string(), has_table);
+        data.semester_status = status;
+        data
+    };
+    let text = |key: &str| sleepy_app::render::strings::resolve_string(key);
+    for (data, title, title_size, hint) in [
+        (
+            make(false, SemesterStatus::InRange),
+            text("widget_create_schedule"),
+            15.0,
+            None,
+        ),
+        (
+            make(true, SemesterStatus::BeforeStart),
+            text("semester_not_started"),
+            15.0,
+            Some((text("today_semester_out_hint"), 11.0)),
+        ),
+        (
+            make(true, SemesterStatus::AfterEnd),
+            text("semester_ended"),
+            15.0,
+            Some((text("today_semester_out_hint"), 11.0)),
+        ),
+        (
+            make(true, SemesterStatus::InRange),
+            text("today_no_course"),
+            16.0,
+            Some((text("today_rest"), 12.0)),
+        ),
+    ] {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let input = RawInput {
+            screen_rect: Some(window(300.0, 250.0)),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| {
+            paint_widget_form(
+                ui,
+                &scheme,
+                &prefs,
+                WidgetFamily::Today,
+                &data,
+                &TwoDayData::new(Vec::new(), true),
+                &week,
+                today,
+                Some(600),
+                300.0,
+                250.0,
+                |_| 0xFF33_6699,
+            );
+        });
+        let shapes = shapes_of(output);
+        let mut lines = vec![(title, title_size, 30.0 + title_size)];
+        if let Some((hint, size)) = hint {
+            lines.push((hint, size, 52.0 + size));
+        }
+        for (line, size, expected) in lines {
+            let painted = shapes
+                .iter()
+                .find_map(|shape| match shape {
+                    Shape::Text(t) if t.galley.job.text == line => Some(t),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("应画出「{line}」"));
+            assert_eq!(painted.galley.job.sections[0].format.font_id.size, size);
+            let (baseline, _) = text_baseline_and_center(painted);
+            assert!(
+                (baseline - expected).abs() <= TEXT_POS_TOL,
+                "「{line}」基线应在 {expected}, 实际 {baseline}"
+            );
+        }
+    }
+}
+
 /// 宿主 paint_widget_form 必须用调用方传进来的偏好决议 custom: 主题键(安卓 WidgetContent.kt:101-136
 /// resolveSchemePublic 的 custom 分支从 CustomThemeStore 取主题, 取不到才退回默认预设), 不能在本层另起
 /// 内存空偏好。偏好里存一套自定义主题, 小组件主题键指向它: 四种形态无外观时时

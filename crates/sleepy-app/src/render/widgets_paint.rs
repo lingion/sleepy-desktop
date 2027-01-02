@@ -814,6 +814,69 @@ fn paint_today_header(ui: &mut egui::Ui, parts: &TodayHeaderParts, ink: &WidgetI
     response.clicked()
 }
 
+/// 小组件状态文字(WidgetBitmapRenderers.kt:464-500): 首行基线 = 顶边 + 字号, 次行起点再下移 22。
+fn paint_widget_status(
+    ui: &mut egui::Ui,
+    ink: &WidgetInk,
+    title_key: &str,
+    title_size: f32,
+    title_bold: bool,
+    hint: Option<(&str, f32)>,
+) {
+    let height = if hint.is_some() { 36.0 } else { 20.0 };
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let family = if title_bold {
+        crate::theme::fonts::bold_family()
+    } else {
+        FontFamily::Proportional
+    };
+    paint_widget_baseline_text_left(
+        ui.painter(),
+        &resolve_widget_string(title_key),
+        rect.left(),
+        rect.top() + title_size,
+        title_size,
+        family,
+        ink.on_surface,
+    );
+    if let Some((key, size)) = hint {
+        paint_widget_baseline_text_left(
+            ui.painter(),
+            &resolve_widget_string(key),
+            rect.left(),
+            rect.top() + 22.0 + size,
+            size,
+            FontFamily::Proportional,
+            ink.on_surface_variant,
+        );
+    }
+}
+
+/// 今日状态分支: 无课表 → 学期外 → 当天无课。画了状态返回 true, 课程行不再画。
+fn paint_today_status(ui: &mut egui::Ui, ink: &WidgetInk, data: &WidgetData) -> bool {
+    use crate::widgets::models::SemesterStatus;
+    if !data.has_table {
+        paint_widget_status(ui, ink, "widget_create_schedule", 15.0, false, None);
+    } else if data.semester_status != SemesterStatus::InRange {
+        let key = if data.semester_status == SemesterStatus::BeforeStart {
+            "semester_not_started"
+        } else {
+            "semester_ended"
+        };
+        let hint = Some(("today_semester_out_hint", 11.0));
+        paint_widget_status(ui, ink, key, 15.0, true, hint);
+    } else if data.courses.is_empty() {
+        let hint = Some(("today_rest", 12.0));
+        paint_widget_status(ui, ink, "today_no_course", 16.0, true, hint);
+    } else {
+        return false;
+    }
+    true
+}
+
 /// Today 族绘制(Today/TodaySmall/TodayWide 共用):
 /// 表头 → 固定窗行 → 胶囊/状态页脚。窗口切分与内容高走 geometry 单点。整幅底与表头、右槽、页脚文字取
 /// WidgetInk(小组件自身配色); scheme 只供窗行块内的块底与块内文字。
@@ -876,6 +939,9 @@ pub fn show_today_widget(
             ui.spacing_mut().item_spacing.y = 0.0;
             if paint_today_header(ui, &parts, &ink) {
                 action = Some(TodayPaintAction::BackToToday);
+            }
+            if paint_today_status(ui, &ink, data) {
+                return;
             }
             let width = ui.available_width();
             match mode {
@@ -1358,6 +1424,7 @@ fn widget_bitmap_scheme(
 struct WidgetInk {
     bg: Color32,
     secondary_container: u32,
+    on_surface: Color32,
     on_surface_variant: Color32,
     surface_variant: Color32,
     primary: Color32,
@@ -1375,6 +1442,7 @@ impl WidgetInk {
         Self {
             bg: argb_to_color32(s.bg),
             secondary_container: s.secondary_container,
+            on_surface: argb_to_color32(s.on_surface),
             on_surface_variant: argb_to_color32(s.on_surface_variant),
             surface_variant: argb_to_color32(s.surface_variant),
             primary: argb_to_color32(s.primary),
