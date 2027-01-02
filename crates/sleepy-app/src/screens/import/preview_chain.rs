@@ -248,6 +248,7 @@ pub fn build_import_preview_from_capture(capture: ParsedCapture) -> PreviewOutco
             capture.protocol_type.as_str(),
         ),
         jw_school_source_json,
+        undeclared: Default::default(),
     })
 }
 

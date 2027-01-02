@@ -196,6 +196,7 @@ fn p15_preview(courses: Vec<Course>) -> ImportPreview {
         import_source_json: METADATA.into(),
         combo_schedule_json: String::new(),
         jw_school_source_json: String::new(),
+        undeclared: Default::default(),
     };
     create_import_preview(parse, 0, "", &[], Vec::new(), "")
 }

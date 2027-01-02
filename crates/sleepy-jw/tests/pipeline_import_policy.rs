@@ -171,6 +171,7 @@ fn parsed(courses: Vec<Course>) -> ParseResult {
         import_source_json: String::new(),
         combo_schedule_json: String::new(),
         jw_school_source_json: String::new(),
+        undeclared: Default::default(),
     }
 }
 

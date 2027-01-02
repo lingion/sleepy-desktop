@@ -9,7 +9,7 @@
 //! - foldEligible 的 topLayer 恒取 chainGroups 首层, 与 topOverrideId 无关(:540-545)。
 //! - RAIL 测试注释写「默认 10」实码走 AppPrefs 默认 7(core CONFLICT_TOP_INSET_DEFAULT)。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use sleepy_core::conflict::{
     chain_groups, conflict_card_rect_frac, conflict_mark_rect_frac, find_clusters, ConflictCluster,
@@ -723,6 +723,43 @@ pub fn override_aware_layer_order(courses: &[Course], top_rep_id: Option<i64>) -
 /// hiddenLayerCount(:614): max(layerCount-2, 0)。基数 = 全量簇层数(不按可渲染层裁剪)。
 pub fn hidden_layer_count(layer_count: i32) -> i32 {
     (layer_count - 2).max(0)
+}
+
+/// daysWithHiddenLayers(ConflictLayoutEngine.kt 同名函数): 至少有一周的重叠层数超过默认显示层数的星期, 升序。
+/// 导入前用来提示, 课程可以还没有 id, 这里按输入顺序临时补上 id。
+pub fn days_with_hidden_layers(courses: &[Course], time_json: Option<&str>) -> Vec<i32> {
+    let mut by_day: BTreeMap<i32, Vec<Course>> = BTreeMap::new();
+    for (index, course) in courses.iter().enumerate() {
+        let mut indexed = course.clone();
+        indexed.id = index as i64 + 1;
+        by_day.entry(indexed.day).or_default().push(indexed);
+    }
+    by_day
+        .into_iter()
+        .filter(|(_, day_courses)| {
+            // 同时上课的一组课, 必在其中某门课的首周、次周(单双周)或列出的周次里同时出现
+            let weeks: BTreeSet<i32> = day_courses
+                .iter()
+                .flat_map(|c| {
+                    c.explicit_weeks()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .chain([c.start_week, c.start_week + 1])
+                })
+                .collect();
+            weeks.into_iter().any(|week| {
+                let in_week: Vec<Course> = day_courses
+                    .iter()
+                    .filter(|c| c.in_week(week))
+                    .cloned()
+                    .collect();
+                find_clusters(&in_week, time_json).iter().any(|cluster| {
+                    hidden_layer_count(chain_groups(&cluster.courses).len() as i32) > 0
+                })
+            })
+        })
+        .map(|(day, _)| day)
+        .collect()
 }
 
 /// memberToLayerRep(:620-627): 成员 id → 层代表 id(maxWith 三处同键)。

@@ -5,7 +5,7 @@
 //! 1:1 含缺陷保留: Excel Frameset 只认 frameset 不认 meta(issue#6)、
 //! intOrZero 显式非法值落 0 不触发默认、分享文本 raw 路径 note 恒空 color 恒默认。
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
 use chrono::{Datelike, Local, NaiveDate, NaiveTime, Timelike};
@@ -20,7 +20,7 @@ use crate::model::{decode_selected_weeks, encode_selected_weeks, Course};
 use crate::time_table::parse_nodes;
 
 pub use super::native::AUTO_COLOR;
-pub use super::native_parser::{ParseError, ParseResult, ParsedPeriodTable};
+pub use super::native_parser::{ParseError, ParseResult, ParsedPeriodTable, TableField};
 
 /// Java/Kotlin Regex \s/\d 是 ASCII 口径 — 展开为显式 ASCII 类。
 /// 只适用于 \s/\d 不出现在字符类内部的 pattern; 类内含 \s 的 pattern 手写展开。
@@ -310,7 +310,21 @@ fn lossless(
         import_source_json: String::new(),
         combo_schedule_json: String::new(),
         jw_school_source_json: String::new(),
+        undeclared: BTreeSet::new(),
     }
+}
+
+/// 输入没写的表名、开始日期(空白即未声明), 对位安卓 ScheduleParser.undeclaredFields。
+fn undeclared_fields(name: Option<&str>, start_date: Option<&str>) -> BTreeSet<TableField> {
+    let declared = |value: Option<&str>| value.is_some_and(|v| !kotlin_is_blank(v));
+    let mut out = BTreeSet::new();
+    if !declared(name) {
+        out.insert(TableField::Name);
+    }
+    if !declared(start_date) {
+        out.insert(TableField::StartDate);
+    }
+    out
 }
 
 struct HarvestedTime {
@@ -475,14 +489,13 @@ fn parse_wakeup_share_text(
     let root = get_obj(Some(&root_val))?
         .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
     let name = prim_content_at(root.get("name")).unwrap_or_else(|| "导入的课表".into());
-    let start_date = prim_content_at(root.get("startDate"))
-        .or_else(|| {
-            get_obj(root.get("tableInfo"))
-                .ok()
-                .flatten()
-                .and_then(|ti| prim_content_at(ti.get("startDate")))
-        })
-        .unwrap_or_else(today_app);
+    let declared_start = prim_content_at(root.get("startDate")).or_else(|| {
+        get_obj(root.get("tableInfo"))
+            .ok()
+            .flatten()
+            .and_then(|ti| prim_content_at(ti.get("startDate")))
+    });
+    let start_date = declared_start.clone().unwrap_or_else(today_app);
 
     let courses = if let Some(encoded) = prim_content_at(root.get("courseDetailJson")) {
         let decoded = url_decode(&encoded)?;
@@ -507,6 +520,10 @@ fn parse_wakeup_share_text(
         harvested.nodes_per_day,
         harvested.period_table,
     );
+    result.undeclared = undeclared_fields(
+        prim_content_at(root.get("name")).as_deref(),
+        declared_start.as_deref(),
+    );
     result.max_week = get_obj(root.get("tableInfo"))?
         .and_then(|ti| ti.get("maxWeek"))
         .and_then(KxValue::int_or_null)
@@ -527,7 +544,8 @@ fn parse_wakeup_json(
     let root = get_obj(Some(&root_val))?
         .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
     let name = prim_content_at(root.get("name")).unwrap_or_else(|| "导入的课表".into());
-    let start_date = prim_content_at(root.get("startDate")).unwrap_or_else(today_app);
+    let declared_start = prim_content_at(root.get("startDate"));
+    let start_date = declared_start.clone().unwrap_or_else(today_app);
     let table_info = get_obj(root.get("tableInfo"))?;
     let empty_courses: &[KxValue] = &[];
     let arr = match get_arr(root.get("courses"))? {
@@ -610,6 +628,10 @@ fn parse_wakeup_json(
         &harvested.time_json,
         harvested.nodes_per_day,
         harvested.period_table,
+    );
+    result.undeclared = undeclared_fields(
+        prim_content_at(root.get("name")).as_deref(),
+        declared_start.as_deref(),
     );
     result.max_week = table_info
         .and_then(|ti| ti.get("maxWeek"))
@@ -724,6 +746,8 @@ fn parse_ics(
     static NEU_PRODID: LazyLock<Regex> =
         LazyLock::new(|| jregex("(?im)^PRODID:.*NEU_Wisedu2Wakeup"));
     let is_neu = NEU_PRODID.is_match(text).unwrap_or(false);
+    let header = text.split("BEGIN:VEVENT").next().unwrap_or("");
+    let calendar_name = extract_ics_field(header, "X-WR-CALNAME").filter(|name| !name.is_empty());
     let neu_blocks = if is_neu {
         analyze_neu_blocks(text)
     } else {
@@ -959,14 +983,17 @@ fn parse_ics(
         node_times
     };
     let nodes_per_day = time_map.keys().next_back().copied().unwrap_or(0);
-    Ok(lossless(
-        "导入的 ICS 课表",
-        &anchor.format("%Y-%m-%d").to_string(),
+    let anchor_text = anchor.format("%Y-%m-%d").to_string();
+    let mut result = lossless(
+        calendar_name.as_deref().unwrap_or("导入的 ICS 课表"),
+        &anchor_text,
         courses,
         &build_time_json(&time_map),
         nodes_per_day,
         None,
-    ))
+    );
+    result.undeclared = undeclared_fields(calendar_name.as_deref(), Some(&anchor_text));
+    Ok(result)
 }
 
 /// 逐事件收割节次边界(:683-709)。
@@ -1562,6 +1589,7 @@ fn parse_simple_text(
     );
     dropped.extend(time_block_dropped);
     result.dropped_lines = dropped;
+    result.undeclared = undeclared_fields(None, None);
     Ok(result)
 }
 
@@ -1815,14 +1843,16 @@ fn parse_csv(
         return Err(ParseError::Internal("未能解析任何课程".into()));
     }
     let nodes_per_day = node_times.keys().next_back().copied().unwrap_or(0);
-    Ok(lossless(
+    let mut result = lossless(
         "导入的 CSV 课表",
         &today_app(),
         courses,
         &build_time_json(&node_times),
         nodes_per_day,
         None,
-    ))
+    );
+    result.undeclared = undeclared_fields(None, None);
+    Ok(result)
 }
 
 // ---- HTML(ScheduleParser.kt:1286-1443) ----
@@ -1850,14 +1880,9 @@ fn parse_html(
     if courses.is_empty() {
         return Err(ParseError::Internal("HTML 中未能解析出任何课程".into()));
     }
-    Ok(lossless(
-        "导入的 HTML 课表",
-        &today_app(),
-        courses,
-        "",
-        0,
-        None,
-    ))
+    let mut result = lossless("导入的 HTML 课表", &today_app(), courses, "", 0, None);
+    result.undeclared = undeclared_fields(None, None);
+    Ok(result)
 }
 
 /// 非 DOM 正则抽取(:1304-1331): tag 剥除 + 实体解码 + trim。

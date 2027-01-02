@@ -65,6 +65,7 @@ fn preview(
             import_source_json: String::new(),
             combo_schedule_json: String::new(),
             jw_school_source_json: String::new(),
+            undeclared: Default::default(),
         },
         existing_courses: Vec::new(),
         conflicts,
@@ -470,4 +471,72 @@ fn english_locale_strips_chinese_from_title_cards_switches_and_confirm() {
     );
 
     set_ui_locale(&original_locale);
+}
+
+fn overlap_json() -> String {
+    let rows: Vec<sleepy_core::time_table::TimeSlotRow> = (1..=14)
+        .map(|node| sleepy_core::time_table::TimeSlotRow {
+            node,
+            start: format!("{:02}:00", node + 7),
+            end: format!("{:02}:45", node + 7),
+            edge_class: None,
+        })
+        .collect();
+    sleepy_core::time_table::build_time_json_from_rows(&rows)
+}
+
+fn overlap_parse(courses: Vec<Course>) -> ParseResult {
+    ParseResult {
+        table_name: "导入名".to_string(),
+        start_date: "2026-09-07".to_string(),
+        courses,
+        time_json: String::new(),
+        nodes_per_day: 12,
+        dropped_lines: Vec::new(),
+        warnings: Vec::new(),
+        max_week: 20,
+        group_ids_authoritative: false,
+        period_table: None,
+        import_source_json: String::new(),
+        combo_schedule_json: String::new(),
+        jw_school_source_json: String::new(),
+        undeclared: Default::default(),
+    }
+}
+
+#[test]
+fn overlap_notice_lists_only_the_days_this_import_pushes_past_two_layers() {
+    let time_json = overlap_json();
+    let on = |name: &str, day: i32| course(name, day, 1, 2);
+    let existing = vec![on("A", 1), on("B", 1), on("C", 1), on("D", 3), on("E", 3)];
+    let incoming = overlap_parse(vec![
+        on("F", 1),
+        on("G", 3),
+        on("H", 5),
+        on("I", 5),
+        on("J", 5),
+    ]);
+    let preview = sleepy_jw::pipeline::preview::create_import_preview(
+        incoming,
+        42,
+        "Current semester",
+        &existing,
+        Vec::new(),
+        &time_json,
+    );
+
+    assert_eq!(
+        vec![3, 5],
+        sleepy_app::screens::import::preview_ui::newly_overlapped_days(&preview, true, true)
+    );
+    assert_eq!(
+        vec![5],
+        sleepy_app::screens::import::preview_ui::newly_overlapped_days(&preview, false, true),
+        "冲突课程不追加时, 周三仍是两层"
+    );
+    assert_eq!(
+        vec![5],
+        sleepy_app::screens::import::preview_ui::newly_overlapped_days(&preview, true, false),
+        "覆盖或新建时只看导入的课程"
+    );
 }
