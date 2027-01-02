@@ -34,6 +34,7 @@ impl AgendaNotificationAction {
 struct ClickInbox {
     // Coalesce rapid clicks to the latest one instead of growing an unbounded queue.
     pending: Option<AgendaNotificationAction>,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     repaint: Option<egui::Context>,
 }
 

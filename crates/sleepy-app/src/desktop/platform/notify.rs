@@ -92,6 +92,11 @@ pub struct NotifyRustSink;
 
 impl NotifyRustSink {
     pub fn new() -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            // 通知中心按应用标识归类; 未从 Sleepy.app 启动时系统查不到该标识, 沿用默认归类。
+            let _ = notify_rust::set_application("com.lingion.sleepy.desktop");
+        }
         Self
     }
 }
