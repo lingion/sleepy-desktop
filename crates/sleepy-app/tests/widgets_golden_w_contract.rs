@@ -813,6 +813,19 @@ fn bitmap_forms_paint_window_sized_backdrop_first_in_every_tier() {
             let inner = window(w, h).shrink(pad);
             for s in &visible[1..] {
                 let r = s.visual_bounding_rect();
+                // 今日标题行字号 15、基线在 pad + 13(WidgetBitmapRenderers.kt:438-443),
+                // 字形顶部高出 pad 约 1dp, 这一行改查基线与左缘。
+                if let (WidgetFamily::Today, Shape::Text(text)) = (family, *s) {
+                    let (baseline, _) = text_baseline_and_center(text);
+                    if (baseline - (inner.top() + 13.0)).abs() <= TEXT_POS_TOL {
+                        assert!(
+                            r.left() >= inner.left() - TEXT_POS_TOL,
+                            "{family:?} {w}x{h}: 标题行左缘应在 pad {pad} 内, 实际 {}",
+                            describe(s)
+                        );
+                        continue;
+                    }
+                }
                 assert!(
                     r.left() >= inner.left() - TEXT_POS_TOL
                         && r.top() >= inner.top() - TEXT_POS_TOL,
