@@ -1,8 +1,6 @@
 //! 拖入文件导入(ref #235): 拖入列表判定 + 拖入提示遮罩。
 //! 导入路径与双击关联文件共用 instance_wiring::launch_file_payload, 本层零宿主副作用。
 
-use std::path::Path;
-
 use egui::{Align2, CornerRadius, Id, LayerId, Order};
 
 use crate::host::instance_wiring::launch_file_payload;
@@ -44,7 +42,10 @@ pub fn paint_drop_hint(ctx: &egui::Context, scheme: &WakeUpColorScheme, message:
         return;
     }
     let screen = ctx.viewport_rect();
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("file_drop_hint")));
+    let painter = ctx.layer_painter(LayerId::new(
+        Order::Foreground,
+        Id::unique("file_drop_hint"),
+    ));
     painter.rect_filled(
         screen,
         CornerRadius::ZERO,
@@ -62,6 +63,7 @@ pub fn paint_drop_hint(ctx: &egui::Context, scheme: &WakeUpColorScheme, message:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use std::sync::Arc;
 
     #[derive(Debug)]
