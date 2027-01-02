@@ -189,6 +189,59 @@ fn press_escape(c: &Context, ed: &mut OccurrenceEditor) -> Vec<OccurrenceEditAct
     actions
 }
 
+/// 文本的左边缘 x (Shape::Text 的 pos.x); 找不到时 panic 并列出已画文字。
+fn text_left(output: &egui::FullOutput, text: &str) -> f32 {
+    output
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == text => Some(t.pos.x),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("找不到文本 {text}"))
+}
+
+/// 三帧点击(布局 → 按下 → 抬起), 点在给定坐标; 返回抬起帧动作。
+fn click_at(c: &Context, ed: &mut OccurrenceEditor, pos: egui::Pos2) -> Vec<OccurrenceEditAction> {
+    let scheme = light_scheme();
+    let base = base_input();
+    let mut warm = c.run_ui(base.clone(), |ui| {
+        show_occurrence_editor(ui, &scheme, ed, false);
+    });
+    warm.textures_delta.clear();
+    let press = RawInput {
+        events: vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ],
+        ..base.clone()
+    };
+    let mut mid = c.run_ui(press, |ui| {
+        show_occurrence_editor(ui, &scheme, ed, false);
+    });
+    mid.textures_delta.clear();
+    let release = RawInput {
+        events: vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
+        ..base
+    };
+    let mut actions = Vec::new();
+    let mut out = c.run_ui(release, |ui| {
+        actions = show_occurrence_editor(ui, &scheme, ed, false);
+    });
+    out.textures_delta.clear();
+    actions
+}
+
 // ---- 1. 取消钮两态×busy 四格 ----
 
 #[test]
@@ -400,6 +453,65 @@ fn date_card_is_inert_while_busy() {
     let mut ed = editor(true, true);
     click_text(&c, &mut ed, "2026年9月21日星期一");
     assert!(ed.date_picker.is_none(), "忙时点日期卡片不打开日期弹窗");
+}
+
+// ---- 2b. 表单排版 / 勾选行 / 保存按钮 ----
+
+#[test]
+fn save_button_shows_busy_text_and_is_inert_while_busy() {
+    let c = ctx();
+    let mut busy = editor(true, true);
+    let actions = click_text(&c, &mut busy, &resolve_string("occurrence_busy"));
+    assert!(
+        !actions.contains(&OccurrenceEditAction::Save),
+        "忙时保存键显示忙碌文案且不发 Save: {actions:?}"
+    );
+    let mut idle = editor(true, false);
+    let actions = click_text(&c, &mut idle, &resolve_string("occurrence_save"));
+    assert!(
+        actions.contains(&OccurrenceEditAction::Save),
+        "空闲时点保存发 Save: {actions:?}"
+    );
+}
+
+#[test]
+fn custom_time_toggles_only_from_the_box() {
+    let c = ctx();
+    let mut ed = editor(true, false);
+    let label = resolve_string("occurrence_custom_time");
+    click_text(&c, &mut ed, &label);
+    assert!(!ed.custom, "点文字不应切换勾选");
+    let scheme = light_scheme();
+    let mut out = c.run_ui(base_input(), |ui| {
+        show_occurrence_editor(ui, &scheme, &mut ed, false);
+    });
+    out.textures_delta.clear();
+    let left = text_left(&out, &label);
+    let y = text_pos(&out, &label).y;
+    click_at(&c, &mut ed, egui::pos2(left - 24.0, y));
+    assert!(ed.custom, "点方框热区应切换勾选");
+}
+
+#[test]
+fn custom_time_fields_share_the_width() {
+    let c = ctx();
+    let mut ed = editor(true, false);
+    ed.set_custom(true);
+    let scheme = light_scheme();
+    let mut warm = c.run_ui(base_input(), |ui| {
+        show_occurrence_editor(ui, &scheme, &mut ed, false);
+    });
+    warm.textures_delta.clear();
+    let mut out = c.run_ui(base_input(), |ui| {
+        show_occurrence_editor(ui, &scheme, &mut ed, false);
+    });
+    out.textures_delta.clear();
+    let start = text_left(&out, &resolve_string("occurrence_start"));
+    let end = text_left(&out, &resolve_string("occurrence_end"));
+    assert!(
+        (end - start - 290.0).abs() < 0.5,
+        "起止两框间距应为 290(278 + 间距 12): start={start} end={end}"
+    );
 }
 
 // ---- 3. 周次幽灵绘制发射(beeb5bd 模型锁的绘制路径补锁) ----
