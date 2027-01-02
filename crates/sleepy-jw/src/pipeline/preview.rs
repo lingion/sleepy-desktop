@@ -569,7 +569,6 @@ pub fn update_imported_courses<S: ScheduleImportStore>(
     })
 }
 
-/// importNewTable(ScheduleRepository.kt:264-328): 周数正数 + 覆盖率复核 +
 /// ReplacePrefill(ImportSheet.kt:1397-1402): 覆盖确认框的初始值。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplacePrefill {

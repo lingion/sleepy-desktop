@@ -3,7 +3,7 @@
 //! courseDetailJson 分享文本 → WakeUp JSON → ICS → HTML → CSV → 纯文本。
 //! native 命中转调 core-3 native_parser(传原始文本, 其内部重做 trim/归一/marker, 语义等价)。
 //! 1:1 含缺陷保留: Excel Frameset 只认 frameset 不认 meta(issue#6)、
-//! intOrZero 显式非法值落 0 不触发默认、分享文本 raw 路径 note 恒空 color 恒默认。
+//! intOrZero 显式非法值落 0 不触发默认。
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
@@ -41,21 +41,9 @@ fn today_app() -> String {
         .to_string()
 }
 
-/// kotlinx JsonPrimitive.content 语义(KxValue 单点真源在 kotlinx_json 模块):
-/// Null 的 content 是字面 "null"(不是 None), 容器类型 → None(基线 .jsonPrimitive 会抛,
-/// 本方案保留原有"缺省"容忍面, 只修 G3 三态)。
-fn prim_content(v: &KxValue) -> Option<String> {
-    v.content().map(str::to_string)
-}
-
-/// kotlinx contentOrNull: JsonNull → None, 其余同 content。
+/// kotlinx contentOrNull: 键缺或 JsonNull → None(按缺省值处理), 其余取原始字面量。
 fn prim_content_or_null(v: Option<&KxValue>) -> Option<String> {
     v?.content_or_null().map(str::to_string)
-}
-
-/// 键位版 .content(G3 态1): 键缺 → None; 显式 null → Some("null")。
-fn prim_content_at(v: Option<&KxValue>) -> Option<String> {
-    v.and_then(prim_content)
 }
 
 /// root/tableInfo 定位: 缺键 → None; 其余一律走 .jsonObject 访问闸(G3 态2:
@@ -476,7 +464,7 @@ fn original_jw_school_source(text: &str) -> String {
     .unwrap_or_default()
 }
 
-/// WakeUp 分享文本(:248-282)。courseDetailJson URL 解码 → raw 数组; 否则 courses 数组。
+/// WakeUp 分享文本(ScheduleParser.kt:248-282)。courseDetailJson URL 解码 → 课程数组; 否则 courses 数组。
 fn parse_wakeup_share_text(
     text: &str,
     default_table_id: i64,
@@ -488,30 +476,35 @@ fn parse_wakeup_share_text(
     let root_val = parse_to_json_element(&text[json_start..]).map_err(ParseError::Internal)?;
     let root = get_obj(Some(&root_val))?
         .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
-    let name = prim_content_at(root.get("name")).unwrap_or_else(|| "导入的课表".into());
-    let declared_start = prim_content_at(root.get("startDate")).or_else(|| {
+    let name = prim_content_or_null(root.get("name")).unwrap_or_else(|| "导入的课表".into());
+    let declared_start = prim_content_or_null(root.get("startDate")).or_else(|| {
         get_obj(root.get("tableInfo"))
             .ok()
             .flatten()
-            .and_then(|ti| prim_content_at(ti.get("startDate")))
+            .and_then(|ti| prim_content_or_null(ti.get("startDate")))
     });
     let start_date = declared_start.clone().unwrap_or_else(today_app);
 
-    let courses = if let Some(encoded) = prim_content_at(root.get("courseDetailJson")) {
-        let decoded = url_decode(&encoded)?;
-        let arr_val = parse_to_json_element(&decoded).map_err(ParseError::Internal)?;
-        let arr = get_arr(Some(&arr_val))?
-            .ok_or_else(|| ParseError::Internal("Element is not a JsonArray".into()))?;
-        parse_course_json_array_raw(arr, default_table_id)?
-    } else {
-        let ti_courses = get_obj(root.get("tableInfo"))?;
-        let arr = get_arr(root.get("courses"))?
-            .or(get_arr(ti_courses.and_then(|ti| ti.get("courses")))?)
-            .ok_or_else(|| ParseError::Internal("找不到 courses 字段".into()))?;
-        parse_course_json_array_raw(arr, default_table_id)?
+    let decoded = prim_content_or_null(root.get("courseDetailJson"))
+        .map(|value| -> Result<KxValue, ParseError> {
+            let json = url_decode(&value)?;
+            parse_to_json_element(&json).map_err(ParseError::Internal)
+        })
+        .transpose()?;
+    let arr = match &decoded {
+        Some(detail) => get_arr(Some(detail))?
+            .ok_or_else(|| ParseError::Internal("Element is not a JsonArray".into()))?,
+        None => {
+            let ti_courses = get_obj(root.get("tableInfo"))?;
+            get_arr(root.get("courses"))?
+                .or(get_arr(ti_courses.and_then(|ti| ti.get("courses")))?)
+                .ok_or_else(|| ParseError::Internal("找不到 courses 字段".into()))?
+        }
     };
 
     let harvested = harvest_time_from_table_info(root, &name)?;
+    let (courses, dropped) =
+        courses_from_json(arr, default_table_id, AUTO_COLOR, &harvested.time_json)?;
     let mut result = lossless(
         &name,
         &start_date,
@@ -521,7 +514,7 @@ fn parse_wakeup_share_text(
         harvested.period_table,
     );
     result.undeclared = undeclared_fields(
-        prim_content_at(root.get("name")).as_deref(),
+        prim_content_or_null(root.get("name")).as_deref(),
         declared_start.as_deref(),
     );
     result.max_week = get_obj(root.get("tableInfo"))?
@@ -530,10 +523,11 @@ fn parse_wakeup_share_text(
         .unwrap_or(0);
     result.import_source_json = original_import_source(source_text);
     result.jw_school_source_json = original_jw_school_source(source_text);
+    result.dropped_lines = dropped;
     Ok(result)
 }
 
-/// WakeUp JSON(:380-438)。startDate 无 tableInfo 回退; timeList 非空可空课。
+/// WakeUp JSON(ScheduleParser.kt:379-401)。startDate 无 tableInfo 回退; timeList 非空可空课。
 fn parse_wakeup_json(
     text: &str,
     default_table_id: i64,
@@ -543,8 +537,8 @@ fn parse_wakeup_json(
     let root_val = parse_to_json_element(text).map_err(ParseError::Internal)?;
     let root = get_obj(Some(&root_val))?
         .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
-    let name = prim_content_at(root.get("name")).unwrap_or_else(|| "导入的课表".into());
-    let declared_start = prim_content_at(root.get("startDate"));
+    let name = prim_content_or_null(root.get("name")).unwrap_or_else(|| "导入的课表".into());
+    let declared_start = prim_content_or_null(root.get("startDate"));
     let start_date = declared_start.clone().unwrap_or_else(today_app);
     let table_info = get_obj(root.get("tableInfo"))?;
     let empty_courses: &[KxValue] = &[];
@@ -563,64 +557,9 @@ fn parse_wakeup_json(
         }
     };
 
-    let mut courses = Vec::with_capacity(arr.len());
-    for el in arr {
-        let obj = get_obj(Some(el))?
-            .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
-        let own_start = prim_content_or_null(obj.get("startTime"));
-        let own_end = prim_content_or_null(obj.get("endTime"));
-        let own_time = own_start
-            .as_deref()
-            .map(|s| !kotlin_is_blank(s))
-            .unwrap_or(false)
-            && own_end
-                .as_deref()
-                .map(|s| !kotlin_is_blank(s))
-                .unwrap_or(false);
-        let course_name = prim_content_at(obj.get("name"))
-            .or_else(|| prim_content_at(obj.get("courseName")))
-            .unwrap_or_else(|| "未命名".into());
-        let fixed_date =
-            prim_content_or_null(obj.get("fixedDate")).and_then(|v| strict_iso_date(&v));
-        let room = prim_content_at(obj.get("position"))
-            .or_else(|| prim_content_at(obj.get("room")))
-            .unwrap_or_default();
-        let selected = prim_content_or_null(obj.get("selectedWeeks")).unwrap_or_default();
-        let selected_weeks =
-            encode_selected_weeks(&decode_selected_weeks(&selected).unwrap_or_default());
-        courses.push(Course {
-            id: 0,
-            group_id: String::new(),
-            table_id: default_table_id,
-            course_name,
-            fixed_date,
-            teacher: prim_content_at(obj.get("teacher")).unwrap_or_default(),
-            room,
-            note: prim_content_at(obj.get("note")).unwrap_or_default(),
-            day: obj.get("day").map(int_or_zero).unwrap_or(1),
-            start_node: obj.get("startNode").map(int_or_zero).unwrap_or(1),
-            step: obj.get("step").map(int_or_zero).unwrap_or(1),
-            start_week: obj.get("startWeek").map(int_or_zero).unwrap_or(1),
-            end_week: obj.get("endWeek").map(int_or_zero).unwrap_or(16),
-            week_type: obj.get("type").map(int_or_zero).unwrap_or(0),
-            selected_weeks,
-            color: prim_content_at(obj.get("color")).unwrap_or_else(|| default_color.to_string()),
-            own_time,
-            start_time: if own_time {
-                own_start.unwrap()
-            } else {
-                String::new()
-            },
-            end_time: if own_time {
-                own_end.unwrap()
-            } else {
-                String::new()
-            },
-            ..Course::default()
-        });
-    }
-
     let harvested = harvest_time_from_table_info(root, &name)?;
+    let (courses, dropped) =
+        courses_from_json(arr, default_table_id, default_color, &harvested.time_json)?;
     let mut result = lossless(
         &name,
         &start_date,
@@ -630,7 +569,7 @@ fn parse_wakeup_json(
         harvested.period_table,
     );
     result.undeclared = undeclared_fields(
-        prim_content_at(root.get("name")).as_deref(),
+        prim_content_or_null(root.get("name")).as_deref(),
         declared_start.as_deref(),
     );
     result.max_week = table_info
@@ -639,65 +578,114 @@ fn parse_wakeup_json(
         .unwrap_or(0);
     result.import_source_json = original_import_source(source_text);
     result.jw_school_source_json = original_jw_school_source(source_text);
+    result.dropped_lines = dropped;
     Ok(result)
 }
 
-/// raw 数组路径(:445-479): room 只读 position、note 恒空、color 恒默认。
-fn parse_course_json_array_raw(arr: &[KxValue], table_id: i64) -> Result<Vec<Course>, ParseError> {
+/// JSON 课程数组 → 课程与未导入条目(ScheduleParser.kt:409-466)。JSON 的 null 按缺省处理;
+/// 星期须在 1..7、步长须为正; 节次小于 1 只接受边缘节次(带标记、自定义时间或作息表里声明过)。
+fn courses_from_json(
+    arr: &[KxValue],
+    table_id: i64,
+    default_color: &str,
+    time_json: &str,
+) -> Result<(Vec<Course>, Vec<String>), ParseError> {
+    let declared_nodes: BTreeSet<i32> = parse_nodes(time_json).iter().map(|n| n.node).collect();
     let mut courses = Vec::with_capacity(arr.len());
+    let mut dropped = Vec::new();
     for el in arr {
         let obj = get_obj(Some(el))?
             .ok_or_else(|| ParseError::Internal("Element is not a JsonObject".into()))?;
-        let own_start = prim_content_or_null(obj.get("startTime"));
-        let own_end = prim_content_or_null(obj.get("endTime"));
-        let own_time = own_start
-            .as_deref()
-            .map(|s| !kotlin_is_blank(s))
-            .unwrap_or(false)
-            && own_end
-                .as_deref()
-                .map(|s| !kotlin_is_blank(s))
-                .unwrap_or(false);
-        let course_name = prim_content_at(obj.get("name"))
-            .or_else(|| prim_content_at(obj.get("courseName")))
-            .unwrap_or_else(|| "未命名".into());
-        let fixed_date =
-            prim_content_or_null(obj.get("fixedDate")).and_then(|v| strict_iso_date(&v));
-        let selected = prim_content_or_null(obj.get("selectedWeeks")).unwrap_or_default();
-        let selected_weeks =
-            encode_selected_weeks(&decode_selected_weeks(&selected).unwrap_or_default());
+        let text = |key: &str| prim_content_or_null(obj.get(key));
+        let number = |key: &str, default: i32| {
+            text(key).map_or(default, |value| kotlin_to_int(&value).unwrap_or(0))
+        };
+        let own_start = text("startTime");
+        let own_end = text("endTime");
+        let own_time = own_start.as_deref().is_some_and(|s| !kotlin_is_blank(s))
+            && own_end.as_deref().is_some_and(|s| !kotlin_is_blank(s));
+        let irregular_node = text("isIrregularNode").as_deref() == Some("true");
+        let day = number("day", 1);
+        let start_node = number("startNode", 1);
+        let step = number("step", 1);
+        let node_ok =
+            start_node >= 1 || irregular_node || own_time || declared_nodes.contains(&start_node);
+        if !(1..=7).contains(&day) || step < 1 || !node_ok {
+            dropped.push(json_text(el));
+            continue;
+        }
+        let selected = text("selectedWeeks").unwrap_or_default();
+        let color_mode = number("colorMode", 0);
         courses.push(Course {
             id: 0,
             group_id: String::new(),
             table_id,
-            course_name,
-            fixed_date,
-            teacher: prim_content_at(obj.get("teacher")).unwrap_or_default(),
-            room: prim_content_at(obj.get("position")).unwrap_or_default(),
-            note: String::new(),
-            day: obj.get("day").map(int_or_zero).unwrap_or(1),
-            start_node: obj.get("startNode").map(int_or_zero).unwrap_or(1),
-            step: obj.get("step").map(int_or_zero).unwrap_or(1),
-            start_week: obj.get("startWeek").map(int_or_zero).unwrap_or(1),
-            end_week: obj.get("endWeek").map(int_or_zero).unwrap_or(16),
-            week_type: obj.get("type").map(int_or_zero).unwrap_or(0),
-            selected_weeks,
-            color: prim_content_at(obj.get("color")).unwrap_or_else(|| AUTO_COLOR.to_string()),
+            course_name: text("name")
+                .or_else(|| text("courseName"))
+                .unwrap_or_else(|| "未命名".into()),
+            fixed_date: text("fixedDate").and_then(|value| strict_iso_date(&value)),
+            teacher: text("teacher").unwrap_or_default(),
+            room: text("position")
+                .or_else(|| text("room"))
+                .unwrap_or_default(),
+            note: text("note").unwrap_or_default(),
+            alias: text("alias").unwrap_or_default(),
+            day,
+            start_node,
+            step,
+            start_week: number("startWeek", 1),
+            end_week: number("endWeek", 16),
+            week_type: number("type", 0),
+            selected_weeks: encode_selected_weeks(
+                &decode_selected_weeks(&selected).unwrap_or_default(),
+            ),
+            color: text("color").unwrap_or_else(|| default_color.to_string()),
+            color_mode: if (0..=2).contains(&color_mode) {
+                color_mode
+            } else {
+                0
+            },
+            is_irregular_node: irregular_node,
             own_time,
             start_time: if own_time {
-                own_start.unwrap()
+                own_start.unwrap_or_default()
             } else {
                 String::new()
             },
             end_time: if own_time {
-                own_end.unwrap()
+                own_end.unwrap_or_default()
             } else {
                 String::new()
             },
             ..Course::default()
         });
     }
-    Ok(courses)
+    Ok((courses, dropped))
+}
+
+/// kotlinx JsonElement.toString 的紧凑形态, 供未导入条目记录原文。
+fn json_text(value: &KxValue) -> String {
+    match value {
+        KxValue::Null => "null".to_string(),
+        KxValue::Primitive(literal, true) => serde_json::to_string(literal).unwrap_or_default(),
+        KxValue::Primitive(literal, false) => literal.clone(),
+        KxValue::Array(items) => format!(
+            "[{}]",
+            items.iter().map(json_text).collect::<Vec<_>>().join(",")
+        ),
+        KxValue::Object(entries) => format!(
+            "{{{}}}",
+            entries
+                .iter()
+                .map(|(key, item)| format!(
+                    "{}:{}",
+                    serde_json::to_string(key).unwrap_or_default(),
+                    json_text(item)
+                ))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+    }
 }
 
 // ---- ICS(ScheduleParser.kt:497-882) ----
@@ -1370,7 +1358,10 @@ fn parse_day_col(s: &str) -> Option<i32> {
             return Some(n);
         }
     }
-    if t.contains('周') {
+    if ["周", "週", "星期", "礼拜", "禮拜"]
+        .iter()
+        .any(|p| t.contains(*p))
+    {
         for (k, v) in [
             ("一", 1),
             ("二", 2),
@@ -1752,27 +1743,33 @@ fn parse_csv(
 
     let mut courses: Vec<Course> = Vec::new();
     let mut node_times: BTreeMap<i32, (NaiveTime, NaiveTime)> = BTreeMap::new();
+    let mut dropped: Vec<String> = Vec::new();
     for row in rows.iter().skip(1) {
         if row.is_empty() || row.iter().all(|c| kotlin_is_blank(c)) {
             continue;
         }
         let name = cell(row, Some(name_idx));
         if kotlin_is_blank(&name) {
+            dropped.push(row.join(","));
             continue;
         }
         let Some(day) = parse_day_col(&cell(row, Some(day_idx))) else {
+            dropped.push(row.join(","));
             continue;
         };
         let (node_start, node_end) = if node_start_idx.is_some() && node_end_idx.is_some() {
             let Some(s) = kotlin_to_int(&cell(row, node_start_idx)) else {
+                dropped.push(row.join(","));
                 continue;
             };
             let Some(e) = kotlin_to_int(&cell(row, node_end_idx)) else {
+                dropped.push(row.join(","));
                 continue;
             };
             (s, e)
         } else {
             let Some(r) = parse_range(&cell(row, node_idx)) else {
+                dropped.push(row.join(","));
                 continue;
             };
             r
@@ -1804,6 +1801,7 @@ fn parse_csv(
 
         let week_ranges = parse_week_ranges(&cell(row, Some(week_idx)));
         if week_ranges.is_empty() {
+            dropped.push(row.join(","));
             continue;
         }
         let own_pair = if own_time_row {
@@ -1852,6 +1850,7 @@ fn parse_csv(
         None,
     );
     result.undeclared = undeclared_fields(None, None);
+    result.dropped_lines = dropped;
     Ok(result)
 }
 
@@ -1867,6 +1866,7 @@ fn parse_html(
         return Err(ParseError::Internal("HTML 中未找到表格".into()));
     }
     let mut courses: Vec<Course> = Vec::new();
+    let mut dropped: Vec<String> = Vec::new();
     for rows in tables {
         if rows.is_empty() {
             continue;
@@ -1875,13 +1875,15 @@ fn parse_html(
             &rows,
             default_table_id,
             default_color,
-        )?);
+            &mut dropped,
+        ));
     }
     if courses.is_empty() {
         return Err(ParseError::Internal("HTML 中未能解析出任何课程".into()));
     }
     let mut result = lossless("导入的 HTML 课表", &today_app(), courses, "", 0, None);
     result.undeclared = undeclared_fields(None, None);
+    result.dropped_lines = dropped;
     Ok(result)
 }
 
@@ -1932,7 +1934,8 @@ fn parse_html_table_rows(
     rows: &[Vec<String>],
     default_table_id: i64,
     default_color: &str,
-) -> Result<Vec<Course>, ParseError> {
+    dropped: &mut Vec<String>,
+) -> Vec<Course> {
     let header_idx = rows.iter().position(|row| {
         let t = row.join(" ").to_lowercase();
         t.contains("课程") || t.contains("course") || t.contains("name")
@@ -1944,16 +1947,18 @@ fn parse_html_table_rows(
             .cloned()
             .collect::<Vec<_>>()
             .join("\n");
-        return Ok(parse_simple_text(&text, default_table_id, default_color)
-            .map(|r| r.courses)
-            .unwrap_or_default());
+        let Ok(result) = parse_simple_text(&text, default_table_id, default_color) else {
+            return Vec::new();
+        };
+        dropped.extend(result.dropped_lines);
+        return result.courses;
     };
     let header: Vec<String> = rows[header_idx]
         .iter()
         .map(|h| kotlin_trim(h).to_lowercase())
         .collect();
     let Some(name_idx) = find_col(&header, &["课程", "course", "name"]) else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
     let teacher_idx = find_col(&header, &["教师", "老师", "teacher"]);
     let room_idx = find_col(&header, &["教室", "位置", "room", "position", "地点"]);
@@ -1978,10 +1983,10 @@ fn parse_html_table_rows(
     let time_start_idx = find_col(&header, TIME_START_KEYS);
     let time_end_idx = find_col(&header, TIME_END_KEYS);
     if node_start_idx.is_none() && node_end_idx.is_none() && node_idx.is_none() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     if week_idx.is_none() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
 
     let mut courses = Vec::new();
@@ -1991,21 +1996,26 @@ fn parse_html_table_rows(
         }
         let name = cell(row, Some(name_idx));
         if kotlin_is_blank(&name) {
+            dropped.push(row.join(" | "));
             continue;
         }
         let Some(day) = parse_day_col(&cell(row, day_idx)) else {
+            dropped.push(row.join(" | "));
             continue;
         };
         let (node_start, node_end) = if node_start_idx.is_some() && node_end_idx.is_some() {
             let Some(s) = kotlin_to_int(&cell(row, node_start_idx)) else {
+                dropped.push(row.join(" | "));
                 continue;
             };
             let Some(e) = kotlin_to_int(&cell(row, node_end_idx)) else {
+                dropped.push(row.join(" | "));
                 continue;
             };
             (s, e)
         } else {
             let Some(r) = parse_range(&cell(row, node_idx)) else {
+                dropped.push(row.join(" | "));
                 continue;
             };
             r
@@ -2013,6 +2023,7 @@ fn parse_html_table_rows(
         let step = (node_end - node_start + 1).max(1);
         let week_ranges = parse_week_ranges(&cell(row, week_idx));
         if week_ranges.is_empty() {
+            dropped.push(row.join(" | "));
             continue;
         }
         let own_pair = if own_time_idx.is_some() && own_time_marker(&cell(row, own_time_idx)) {
@@ -2047,5 +2058,5 @@ fn parse_html_table_rows(
             });
         }
     }
-    Ok(courses)
+    courses
 }

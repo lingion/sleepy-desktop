@@ -80,9 +80,12 @@ fn course_detail_json_and_courses_coexist_dispatches_share_text_raw() {
     // 判别二: raw 路径字段语义(与 WakeUp JSON 路径可区分)
     assert_eq!(
         "正教室", c.room,
-        "raw 路径 room 只读 position, 不回退 room 键"
+        "room 优先 position(v1.1.3 coursesFromJson)"
     );
-    assert_eq!("", c.note, "raw 路径 note 恒空");
+    assert_eq!(
+        "错误备注", c.note,
+        "note 读 note 键(v1.1.3 coursesFromJson)"
+    );
     assert_eq!(2, c.day);
     assert_eq!(8, c.end_week);
 }
@@ -180,15 +183,16 @@ fn wakeup_json_missing_fields_use_defaults() {
 
 #[test]
 fn wakeup_json_explicit_illegal_int_becomes_zero_not_default() {
-    // intOrZero() = content.toIntOrNull() ?: 0 — 显式非法值 elvis 到 0, 不触发外层默认
-    let json = r#"{"name":"T","startDate":"2026-09-07","courses":[{"name":"X","day":"abc","startNode":"x","step":"","startWeek":"1.5","endWeek":null,"type":"?"}]}"#;
+    // intOrZero() = content.toIntOrNull() ?: 0 — 显式非法值落 0, 不触发外层默认;
+    // 显式 null 按缺省处理(endWeek 默认 16)。day 非法值见 schedule_parser_v113_tests 丢弃用例。
+    let json = r#"{"name":"T","startDate":"2026-09-07","courses":[{"name":"X","day":"1","startNode":"1","step":"1","startWeek":"1.5","endWeek":null,"type":"?"}]}"#;
     let pr = parse(json).unwrap();
     let c = &pr.courses[0];
-    assert_eq!(0, c.day);
-    assert_eq!(0, c.start_node);
-    assert_eq!(0, c.step);
+    assert_eq!(1, c.day);
+    assert_eq!(1, c.start_node);
+    assert_eq!(1, c.step);
     assert_eq!(0, c.start_week);
-    assert_eq!(0, c.end_week);
+    assert_eq!(16, c.end_week);
     assert_eq!(0, c.week_type);
 }
 
@@ -262,20 +266,15 @@ fn wakeup_json_max_week_harvested_from_table_info() {
 // JsonTreeReader.readValue: lenient 值走 consumeStringLenient, 数字保留原始字面量。
 
 #[test]
-fn wakeup_json_explicit_null_name_reads_literal_null_string() {
-    // 显式 null: .jsonPrimitive.content 对 JsonNull 返回字面串 "null", 不落默认名。
-    // 探针输出: name=null(kotlinx 1.13.0, JsonNull.content)。
+fn wakeup_json_explicit_null_uses_defaults() {
+    // 显式 null: contentOrNull 为 None, 按缺省处理(v1.1.3), 不得得到字符串 "null"。
     let json = r#"{"name":null,"startDate":"2026-09-07","courses":[{"name":"X","teacher":null,"color":null,"day":null}]}"#;
     let pr = parse(json).unwrap();
-    assert_eq!("null", pr.table_name);
+    assert_eq!("导入的课表", pr.table_name);
     let c = &pr.courses[0];
-    assert_eq!(
-        "null", c.teacher,
-        "teacher 走 .content, JsonNull → \"null\""
-    );
-    assert_eq!("null", c.color, "color 走 .content, JsonNull → \"null\"");
-    // day 走 intOrZero(): "null".toIntOrNull() = null → 0(显式值不触发外层默认 1)
-    assert_eq!(0, c.day);
+    assert_eq!("", c.teacher);
+    assert_eq!(AUTO_COLOR, c.color);
+    assert_eq!(1, c.day);
 }
 
 #[test]
@@ -393,30 +392,22 @@ fn share_text_start_date_falls_back_to_table_info() {
 }
 
 #[test]
-fn share_text_courses_raw_room_only_reads_position() {
-    // courseDetailJson 解码后数组含 room/note/color — raw 路径 room 只读 position、
-    // note 恒空、color 恒默认(基线 parseCourseJsonArrayRaw 怪癖保留)
+fn share_text_courses_room_falls_back_and_note_is_read() {
+    // courseDetailJson 解码后的课程与 courses 键同规(v1.1.3 coursesFromJson):
+    // room 优先 position、缺省回退 room; note 读 note 键; color 读 color 键。
     let json = r##"{"name":"T","startDate":"2026-09-07","courseDetailJson":"%5B%7B%22name%22%3A%22X%22%2C%22room%22%3A%22R%22%2C%22note%22%3A%22N%22%2C%22color%22%3A%22%23112233%22%7D%5D"}"##;
     let pr = parse(json).unwrap();
     let c = &pr.courses[0];
-    assert_eq!("", c.room, "分享文本 raw 路径 room 只读 position");
-    assert_eq!("", c.note, "分享文本 raw 路径 note 恒空");
-    assert_eq!(
-        "#112233", c.color,
-        "color 读 obj.color, 缺失才默认(基线 :473)"
-    );
+    assert_eq!("R", c.room);
+    assert_eq!("N", c.note);
+    assert_eq!("#112233", c.color);
 }
 
 #[test]
 fn share_text_missing_courses_rejected_verbatim() {
-    // courseDetailJson 值为 null: 基线 :260 走 .content(JsonNull → 字面 "null"),
-    // URLDecoder.decode("null")="null" → parseToJsonElement("null")=JsonNull →
-    // .jsonArray 抛 IllegalArgumentException(1.13.0 jshell 实测)。不走 courses 回退链。
+    // courseDetailJson 值为 null: 按缺省走 courses 回退链(v1.1.3), 无 courses 即报错。
     let json = r#"{"name":"T","startDate":"2026-09-07","courseDetailJson":null}"#;
-    assert!(parse(json)
-        .unwrap_err()
-        .to_string()
-        .contains("not a JsonArray"));
+    assert_eq!("找不到 courses 字段", parse(json).unwrap_err().to_string());
 }
 
 #[test]
