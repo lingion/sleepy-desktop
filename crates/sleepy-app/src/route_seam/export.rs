@@ -565,8 +565,10 @@ fn paint_schedule_groups(
             }
             ScheduleExportEntry::CalendarImport => {
                 // G10-053: 有意不移植(MASTER_LEDGER_v2:251), 改走 ICS 导出。
-                state.status =
-                    Some("系统日历导入未迁移，请改用下方「ICS 日历」导出后手动导入。".to_string());
+                state.status = Some(
+                    "桌面版不直接写入系统日历。请用下方「ICS 日历」导出，再用日历应用打开导入。"
+                        .to_string(),
+                );
             }
             ScheduleExportEntry::Ics => {
                 // ExportScreen.kt:430：导出目标独立于主页当前课表。
@@ -593,7 +595,7 @@ fn paint_schedule_groups(
             ScheduleExportEntry::Xiaoai => {
                 // Android 的 voiceassist 接收宿主在桌面尚无等价接入；
                 // 协议、现有外链接口的边界及未核实部分见 docs/export-entry.md。
-                state.status = Some("小爱课程表导入尚未实现(G10-054, 待后续批次)。".to_string());
+                state.status = Some("小爱课程表需要手机上的小爱 App，桌面版暂不支持。可以用「分享文本」或「Sleepy 原生文件」把课表传到手机。".to_string());
             }
         }
     }

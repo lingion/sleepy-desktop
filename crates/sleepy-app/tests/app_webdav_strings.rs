@@ -25,7 +25,7 @@ const WEBDAV_DIALOG_KEYS: &[(&str, &str, &str)] = &[
     ("webdav_password_optional_hint", "无需认证的服务器可留空", "Leave blank if the server does not require authentication"),
     ("webdav_password_show", "显示密码", "Show password"),
     ("webdav_password_hide", "隐藏密码", "Hide password"),
-    ("webdav_privacy_notice", "仅在你点按上传时通过 HTTPS 传输。备份文件本身未加密，服务器管理员可能读取内容。密码在本机使用 Android Keystore 加密保存，不会加入备份包。", "Data is sent over HTTPS only when you tap upload. The backup file is not encrypted, so the server administrator may read it. The password is encrypted on this device with Android Keystore and is not included in backups."),
+    ("webdav_privacy_notice", "仅在你点按上传时通过 HTTPS 传输。备份文件本身未加密，服务器管理员可能读取内容。密码在本机保存在系统凭据库，不会加入备份包。", "Data is sent over HTTPS only when you tap upload. The backup file is not encrypted, so the server administrator may read it. The password is kept in this device's system credential store and is not included in backups."),
     ("webdav_directory_create_notice", "测试连接时，Sleepy 可能会在此账户下创建填写的备份目录。", "Testing the connection may create the directory you entered on this account."),
     ("webdav_password_reentry_notice", "之前保存的密码无法解密，请重新输入后测试连接。", "The saved password could not be decrypted. Enter it again, then test the connection."),
     ("webdav_test_and_save", "测试连接并保存", "Test connection and save"),
