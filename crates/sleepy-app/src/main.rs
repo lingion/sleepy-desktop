@@ -8280,8 +8280,12 @@ impl ShellApp {
                     let resolved = source.resolved_today(today);
                     let mut forms =
                         sleepy_app::widgets::instance_data::assemble_widget_forms(&source, now_dt);
-                    forms.today.is_dark = dark;
-                    forms.week.is_dark = dark;
+                    sleepy_app::host::float_runtime::apply_prefs_to_forms(
+                        &mut forms,
+                        Some(&source),
+                        self.repo.prefs(),
+                        dark,
+                    );
                     self.widget_edits.apply_to_forms(
                         &instance,
                         &source,
@@ -8289,20 +8293,26 @@ impl ShellApp {
                         today,
                         self.repo.prefs(),
                     );
-                    forms.two_day.is_dark = dark;
                     (forms.today, forms.two_day, forms.week, resolved)
                 }
                 None => {
-                    let tj = sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned();
-                    let mut today_data =
-                        sleepy_app::widgets::models::WidgetData::new(today, Vec::new(), tj, false);
-                    today_data.is_dark = dark;
-                    let mut week = sleepy_app::widgets::models::WeekData::new(Vec::new(), false);
-                    week.is_dark = dark;
-                    let mut two_day =
-                        sleepy_app::widgets::models::TwoDayData::new(Vec::new(), false);
-                    two_day.is_dark = dark;
-                    (today_data, two_day, week, today)
+                    let mut forms = sleepy_app::widgets::instance_data::WidgetFormModels {
+                        today: sleepy_app::widgets::models::WidgetData::new(
+                            today,
+                            Vec::new(),
+                            sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                            false,
+                        ),
+                        two_day: sleepy_app::widgets::models::TwoDayData::new(Vec::new(), false),
+                        week: sleepy_app::widgets::models::WeekData::new(Vec::new(), false),
+                    };
+                    sleepy_app::host::float_runtime::apply_prefs_to_forms(
+                        &mut forms,
+                        None,
+                        self.repo.prefs(),
+                        dark,
+                    );
+                    (forms.today, forms.two_day, forms.week, today)
                 }
             };
             // 小组件取色独立于课表底色开关(WidgetBitmapRenderers.kt:398)。

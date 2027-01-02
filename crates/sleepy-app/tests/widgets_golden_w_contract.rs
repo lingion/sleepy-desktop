@@ -2161,3 +2161,28 @@ fn week_grid_long_break_spacing_follows_preference() {
         "间隔带上下边各一条线: {ys:?}"
     );
 }
+
+/// 安卓 WidgetBitmapRenderers.kt:403: 今日表头右侧日期跟随 show_date, 默认显示。
+#[test]
+fn today_header_date_follows_show_date_preference() {
+    let week = standard_week();
+    let label = WidgetData::new(
+        d("2026-12-07"),
+        Vec::new(),
+        DEFAULT_TIME_JSON.to_string(),
+        true,
+    )
+    .date_label();
+    let mut hidden = JsonFilePrefs::in_memory();
+    hidden.put_bool(sleepy_core::prefs::keys::KEY_SHOW_DATE, false);
+    for family in [WidgetFamily::Today, WidgetFamily::WeekGridSmall] {
+        let shown = joined_text(&form_frame(family, &week, 300.0, 250.0));
+        assert!(shown.contains(&label), "{family:?} 默认应显示日期: {shown}");
+        let off = joined_text(&form_frame_with_prefs(family, &week, 300.0, 250.0, &hidden));
+        assert!(
+            !off.contains(&label),
+            "{family:?} 关闭后不应显示日期: {off}"
+        );
+        assert!(off.contains("今天"), "{family:?} 标题应保留: {off}");
+    }
+}
