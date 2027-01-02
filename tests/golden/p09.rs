@@ -31,10 +31,13 @@ pub enum DialogScene {
     DeleteTable,
     Duration,
     RangeHeld,
+    OccurrenceMenu,
+    OccurrenceForm,
+    OccurrenceCustom,
 }
 
 impl DialogScene {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 24] = [
         Self::Save,
         Self::SaveError,
         Self::DeleteCourse,
@@ -56,6 +59,9 @@ impl DialogScene {
         Self::DeleteTable,
         Self::Duration,
         Self::RangeHeld,
+        Self::OccurrenceMenu,
+        Self::OccurrenceForm,
+        Self::OccurrenceCustom,
     ];
     pub fn slug(self) -> &'static str {
         match self {
@@ -80,6 +86,9 @@ impl DialogScene {
             Self::DeleteTable => "p09_delete_table",
             Self::Duration => "p09_duration",
             Self::RangeHeld => "p09_range_held",
+            Self::OccurrenceMenu => "p09_occurrence_menu",
+            Self::OccurrenceForm => "p09_occurrence_form",
+            Self::OccurrenceCustom => "p09_occurrence_custom",
         }
     }
     pub fn from_slug(id: &str) -> Option<Self> {
@@ -311,6 +320,41 @@ pub fn paint(ui: &mut Ui, scheme: &WakeUpColorScheme, style: UiStyle, scene: Dia
                     }
                 };
                 sleepy_app::render::update_dialog::paint_update_dialog(&ctx, scheme, &state);
+            }
+            OccurrenceMenu | OccurrenceForm | OccurrenceCustom => {
+                use sleepy_app::screens::edit::course_occurrence::CourseOccurrence;
+                use sleepy_app::screens::edit::occurrence_editor::OccurrenceEditor;
+                let day = chrono::NaiveDate::from_ymd_opt(2026, 9, 21).expect("fixture date");
+                let occurrence = CourseOccurrence {
+                    course: sleepy_core::model::Course {
+                        id: 7,
+                        table_id: 1,
+                        group_id: "math".into(),
+                        course_name: "高等数学".into(),
+                        room: "教学楼 A101".into(),
+                        day: 1,
+                        start_node: 1,
+                        step: 2,
+                        start_week: 1,
+                        end_week: 16,
+                        ..Default::default()
+                    },
+                    source_date: day,
+                    display_date: day,
+                };
+                let table = sleepy_core::model::TimeTable {
+                    id: 1,
+                    start_date: "2026-09-07".into(),
+                    max_week: 16,
+                    time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.into(),
+                    ..Default::default()
+                };
+                let mut editor = OccurrenceEditor::new(occurrence, table, scene != OccurrenceMenu);
+                if scene == OccurrenceCustom {
+                    editor.set_custom(true);
+                    editor.error = Some(resolve_string("error_unknown"));
+                }
+                edit::show_occurrence_editor(ui, scheme, &mut editor, glass);
             }
             DeleteCourse | Candidate | NewSlot | EditSlot | SlotTime | GroupColor | Duration
             | RangeHeld => {

@@ -400,7 +400,8 @@
         "p09_new_slot", "p09_edit_slot", "p09_date", "p09_time",
         "p09_actions_pressed", "p09_actions_released", "p09_period_preview",
         "p09_period_delete", "p09_period_copy", "p09_update_download_failed",
-        "p09_group_color", "p09_delete_table", "p09_duration", "p09_range_held", "p09_slot_time"
+        "p09_group_color", "p09_delete_table", "p09_duration", "p09_range_held", "p09_slot_time",
+        "p09_occurrence_menu", "p09_occurrence_form", "p09_occurrence_custom"
       ],
       "width": 480,
       "height": 900,
