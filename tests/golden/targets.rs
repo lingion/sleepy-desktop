@@ -2520,17 +2520,6 @@ fn paint_component_frame(
                     configure_class_name: None,
                 });
                 let sections = build_edit_sections(state.receiver_simple_name.as_deref());
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let _ = ui.button("←");
-                    use sleepy_app::theme::type_scale::{text_format, TypeToken};
-                    let mut format = text_format(TypeToken::TitleLarge);
-                    format.color = scheme.on_background;
-                    ui.label(egui::text::LayoutJob::single_section(
-                        sleepy_app::render::strings::resolve_string("widget_edit_title"),
-                        format,
-                    ));
-                });
                 // 外观区预览夹具(截图要拍到预览图, 不留空): WeekListSmall 族 +
                 // golden 固定课表数据, 与其余族级截图同一批 golden_courses/
                 // course_colors 单点, 不另造第二份种子数据。
@@ -2598,13 +2587,28 @@ fn paint_component_frame(
                     colors: preview_colors,
                     neutral: preview_neutral,
                 };
-                sleepy_app::screens::widgets::ui::show_edit_page(
+                // 与正式路由同一外壳: 正文自带左右留白, 页头下不另加 8dp 间隔。
+                sleepy_app::render::subpage_shell::show_pinned_subpage_with(
                     ui,
                     scheme,
                     style,
-                    &state,
-                    &sections,
-                    Some(&preview),
+                    "widget_edit_title",
+                    glass.then_some(PipelineTier::Full),
+                    egui::Id::unique("golden-widget-edit"),
+                    sleepy_app::render::subpage_shell::PinnedSubpageOptions {
+                        content_inset: 0,
+                        trailing_width: 0.0,
+                    },
+                    |ui| {
+                        sleepy_app::screens::widgets::ui::show_edit_page(
+                            ui,
+                            scheme,
+                            style,
+                            &state,
+                            &sections,
+                            Some(&preview),
+                        );
+                    },
                 );
             }
             ComponentFamily::SubpageShell => {
