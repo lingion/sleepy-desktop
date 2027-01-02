@@ -46,7 +46,9 @@ use crate::theme::course_color::text_color_on_color;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{font_size, text_format, TypeToken};
 use crate::widgets::fixed_window::{Status, WindowResult};
-use crate::widgets::forms::{scroll_decision, WidgetFamily, WidgetScrollPolicy};
+use crate::widgets::forms::{
+    family_scroll_allowed, scroll_decision, WidgetFamily, WidgetScrollPolicy,
+};
 use crate::widgets::geometry::{
     compact_shown_days, compute_today_window, compute_two_day_windows, compute_week_list_windows,
     compute_week_view_windows, today_content_height_dp, two_day_content_height_dp,
@@ -90,6 +92,14 @@ pub fn form_body_mode(
     } else {
         BodyMode::Clipped
     }
+}
+
+/// 滚动开启时用来排下全部课程的窗高。
+const FULL_WINDOW_H: f32 = 1.0e6;
+
+/// 滚动开启且该族允许滚动: 不算固定窗口, 画全部课程(TodayWidget.kt:330-335 forceScroll)。
+fn shows_all_courses(family: WidgetFamily, policy: WidgetScrollPolicy) -> bool {
+    policy == WidgetScrollPolicy::Scroll && family_scroll_allowed(family)
 }
 
 /// 固定窗是否排得下全部内容: 无隐藏课且无页脚(统一口径, 两小档同源)。
@@ -983,9 +993,20 @@ pub fn show_today_widget(
         show_back_to_today,
         data.week_display_status,
     );
-    let window = compute_today_window(data, height_dp, now_min);
+    let all = shows_all_courses(family, policy);
+    let window = if all {
+        compute_today_window(data, FULL_WINDOW_H, None)
+    } else {
+        compute_today_window(data, height_dp, now_min)
+    };
     let content_h = today_content_height_dp(data, header_space);
-    let mode = form_body_mode(family, policy, content_h, height_dp, window_fits(&window));
+    let mode = form_body_mode(
+        family,
+        policy,
+        content_h,
+        height_dp,
+        !all && window_fits(&window),
+    );
     let mut action = None;
     let ink = WidgetInk::new(
         prefs,
@@ -1043,12 +1064,12 @@ pub fn show_today_widget(
             }
         });
     });
-    // 底部条胶囊恒画: 有隐藏课「+N」, 否则「+0」; 长状态行安卓已移除。开关关掉时不画(TodayWidget.kt:209)。
+    // 底部条胶囊恒画: 有隐藏课「+N」, 否则「+0」; 长状态行安卓已移除。开关关掉时不画(TodayWidget.kt:209)。滚动时安卓换成没有底部条的布局, 不画胶囊。
     let show_capsule = data
         .appearance
         .as_ref()
         .is_none_or(|a| a.show_remaining_course_capsule);
-    if show_capsule {
+    if show_capsule && mode == BodyMode::Clipped {
         let capsule = today_capsule_label(&window);
         let capsule_w = count_pill_text_w(ui.painter(), &capsule);
         paint_count_pill(
@@ -1162,9 +1183,14 @@ pub fn show_two_day_widget(
         .as_ref()
         .is_none_or(|a| a.show_remaining_course_capsule);
     let footer_h = if show_capsule { footer_h } else { 0.0 };
-    let windows = compute_two_day_windows(data, height_dp, now_min, footer_h, today);
+    let all = shows_all_courses(family, policy);
+    let windows = if all {
+        compute_two_day_windows(data, FULL_WINDOW_H, None, 0.0, today)
+    } else {
+        compute_two_day_windows(data, height_dp, now_min, footer_h, today)
+    };
     let content_h = two_day_content_height_dp(data);
-    let fits = windows.iter().all(window_fits);
+    let fits = !all && windows.iter().all(window_fits);
     let mode = form_body_mode(family, policy, content_h, height_dp, fits);
     let ink = WidgetInk::new(
         prefs,
@@ -1441,9 +1467,17 @@ pub fn show_week_list_widget(
         d.sort_by_key(|d| d.day_of_week);
         d
     };
-    let windows = compute_week_list_windows(&shown, height_dp, status_h);
-    let content_h = week_list_content_height_dp(data, &data.visible_days);
-    let fits = windows.iter().all(window_fits);
+    let all = shows_all_courses(family, policy);
+    let window_h = if all { FULL_WINDOW_H } else { height_dp };
+    let windows = compute_week_list_windows(&shown, window_h, status_h);
+    // 紧凑档只画邻近几天, 内容高也只按这几天算。
+    let content_days: Vec<i32> = if is_compact {
+        shown.iter().map(|d| d.day_of_week).collect()
+    } else {
+        data.visible_days.clone()
+    };
+    let content_h = week_list_content_height_dp(data, &content_days);
+    let fits = !all && windows.iter().all(window_fits);
     let mode = form_body_mode(family, policy, content_h, height_dp, fits);
     let s = widget_bitmap_scheme(
         prefs,
@@ -1919,7 +1953,9 @@ pub fn show_week_view_widget(
     } else {
         0.0
     };
-    let windows = compute_week_view_windows(&shown, height_dp, status_h, line_h, |c: &Course| {
+    let all = shows_all_courses(family, policy);
+    let window_h = if all { FULL_WINDOW_H } else { height_dp };
+    let course_h = |c: &Course| {
         wrap_max_2_lines(
             &display_name(c, use_alias),
             |t, w| break_chars(&measure9, t, w),
@@ -1929,12 +1965,19 @@ pub fn show_week_view_widget(
         .len() as f32
             * line_h
             + 3.0
-    });
-    let fits = windows.iter().all(window_fits);
-    let content_total: f32 = windows
-        .iter()
-        .map(|w| w.visible.len() as f32 * line_h)
-        .sum();
+    };
+    let windows = compute_week_view_windows(&shown, window_h, status_h, line_h, &course_h);
+    let fits = !all && windows.iter().all(window_fits);
+    // 内容高取最高一列(WidgetBitmapRenderers.kt:807-858): 外边距 6×2, 列头 12+14, 有课再加 14+4。
+    let content_total = 12.0
+        + shown
+            .iter()
+            .map(|day| {
+                let courses: f32 = day.courses.iter().map(&course_h).sum();
+                let gap = if day.courses.is_empty() { 0.0 } else { 18.0 };
+                status_h + 26.0 + gap + courses
+            })
+            .fold(0.0, f32::max);
     let mode = form_body_mode(family, policy, content_total, height_dp, fits);
     let show_separator = prefs.get_bool(KEY_WIDGET_SEPARATOR, true);
     let s = widget_bitmap_scheme(

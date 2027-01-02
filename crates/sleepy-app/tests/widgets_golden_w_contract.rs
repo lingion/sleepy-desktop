@@ -6,8 +6,9 @@
 use egui::{Color32, Context, CornerRadius, RawInput, Rect, Shape};
 use sleepy_app::host::float_runtime::paint_widget_form;
 use sleepy_app::render::widgets_paint::{
-    course_block_ink, show_today_widget, show_week_grid_compact_widget, week_family_column_rects,
-    week_grid_break_rows, week_grid_max_node,
+    course_block_ink, show_today_widget, show_two_day_widget, show_week_grid_compact_widget,
+    show_week_list_widget, show_week_view_widget, week_family_column_rects, week_grid_break_rows,
+    week_grid_max_node,
 };
 use sleepy_app::theme::custom::{CustomSchemeDeriver, CustomTheme, CustomThemeStore};
 use sleepy_app::theme::fonts::install_fonts;
@@ -2184,5 +2185,153 @@ fn today_header_date_follows_show_date_preference() {
             "{family:?} 关闭后不应显示日期: {off}"
         );
         assert!(off.contains("今天"), "{family:?} 标题应保留: {off}");
+    }
+}
+
+fn scroll_frame(
+    family: WidgetFamily,
+    policy: WidgetScrollPolicy,
+    h: f32,
+    courses: &[Course],
+) -> Vec<Shape> {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let app = light_scheme();
+    let prefs = JsonFilePrefs::in_memory();
+    let mut week = grid_week(&[(1, courses.to_vec())]);
+    week.visible_days = vec![1];
+    let today_data = WidgetData::new(
+        d("2026-12-07"),
+        courses.to_vec(),
+        DEFAULT_TIME_JSON.to_string(),
+        true,
+    );
+    let two_day = TwoDayData::new(week.days[..2].to_vec(), true);
+    let input = RawInput {
+        screen_rect: Some(window(300.0, h)),
+        ..Default::default()
+    };
+    let measure = |text: &str| text.chars().count() as f32 * 11.0;
+    let output = ctx.run_ui(input, |ui| match family {
+        WidgetFamily::Today => {
+            show_today_widget(
+                ui,
+                &app,
+                &prefs,
+                &today_data,
+                family,
+                h,
+                Some(1200),
+                true,
+                false,
+                false,
+                policy,
+                true,
+                &measure,
+                &|_| 0xFF33_6699,
+            );
+        }
+        WidgetFamily::TwoDay => {
+            show_two_day_widget(
+                ui,
+                &app,
+                &prefs,
+                &two_day,
+                family,
+                h,
+                Some(1200),
+                d("2026-12-07"),
+                20.0,
+                policy,
+                true,
+                &measure,
+                &|_| 0xFF33_6699,
+            );
+        }
+        WidgetFamily::WeekList => {
+            show_week_list_widget(
+                ui,
+                &app,
+                &prefs,
+                &week,
+                family,
+                h,
+                0.0,
+                policy,
+                true,
+                d("2026-12-07"),
+                &measure,
+                &|_| 0xFF33_6699,
+            );
+        }
+        _ => {
+            show_week_view_widget(
+                ui,
+                &app,
+                &prefs,
+                &week,
+                family,
+                d("2026-12-07"),
+                h,
+                policy,
+                true,
+            );
+        }
+    });
+    shapes_of(output)
+}
+
+fn course_ids(shapes: &[Shape]) -> std::collections::BTreeSet<String> {
+    let mut ids = std::collections::BTreeSet::new();
+    for shape in shapes {
+        if let Shape::Text(text) = shape {
+            let first = text.galley.job.text.lines().next().unwrap_or("");
+            if first.starts_with("课程") {
+                ids.insert(first.to_string());
+            }
+        }
+    }
+    ids
+}
+
+#[test]
+fn scrolling_widgets_paint_every_course_without_capsule() {
+    let courses: Vec<Course> = (1..=10_i64).map(|id| course(id, 1, id as i32, 1)).collect();
+    for family in [
+        WidgetFamily::Today,
+        WidgetFamily::TwoDay,
+        WidgetFamily::WeekList,
+        WidgetFamily::WeekView,
+    ] {
+        let scroll = scroll_frame(family, WidgetScrollPolicy::Scroll, 160.0, &courses);
+        let shown = course_ids(&scroll);
+        assert_eq!(shown.len(), 10, "{family:?} 滚动时应画全部课程: {shown:?}");
+        let capsule = scroll
+            .iter()
+            .any(|shape| matches!(shape, Shape::Text(t) if t.galley.job.text.starts_with('+')));
+        assert!(!capsule, "{family:?} 滚动时不应画「+N」胶囊");
+        let fixed = scroll_frame(family, WidgetScrollPolicy::Fixed, 160.0, &courses);
+        assert!(
+            course_ids(&fixed).len() < 10,
+            "{family:?} 固定窗应裁掉部分课程"
+        );
+    }
+}
+
+#[test]
+fn scrolling_widget_that_fits_still_shows_finished_courses() {
+    let courses = vec![course(1, 1, 1, 1), course(2, 1, 2, 1)];
+    for family in [WidgetFamily::Today, WidgetFamily::TwoDay] {
+        let shown = course_ids(&scroll_frame(
+            family,
+            WidgetScrollPolicy::Scroll,
+            250.0,
+            &courses,
+        ));
+        assert_eq!(
+            shown.len(),
+            2,
+            "{family:?} 内容放得下时滚动也应画全部课程: {shown:?}"
+        );
     }
 }
