@@ -5,6 +5,7 @@
 pub mod choice_menu;
 pub mod conflict_paint;
 pub mod conflict_picker;
+pub mod context_menu;
 pub mod date_time_pickers;
 pub mod dialog_actions;
 pub mod dialog_shell;
