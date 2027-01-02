@@ -47,7 +47,51 @@ unicode-normalization = "0.1.26"
 rfd = "0.15"
 
 [profile.release]
+# 整体按体积优化，绘制和图像相关的包保持 3。
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+[profile.release.package.egui]
+opt-level = 3
+
+[profile.release.package.epaint]
+opt-level = 3
+
+[profile.release.package.emath]
+opt-level = 3
+
+[profile.release.package.ecolor]
+opt-level = 3
+
+[profile.release.package.egui-wgpu]
+opt-level = 3
+
+[profile.release.package.sleepy-glass]
+opt-level = 3
+
+[profile.release.package.png]
+opt-level = 3
+
+[profile.release.package."miniz_oxide@0.8.9"]
+opt-level = 3
+
+[profile.release.package."miniz_oxide@0.9.1"]
+opt-level = 3
+
+[profile.release.package.skrifa]
+opt-level = 3
+
+[profile.release.package.read-fonts]
+opt-level = 3
+
+[profile.release.package.vello_cpu]
+opt-level = 3
+
+[profile.release.package.harfrust]
+opt-level = 3
+
+[profile.release.package.font-types]
+opt-level = 3
