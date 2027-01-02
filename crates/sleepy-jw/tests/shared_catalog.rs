@@ -366,7 +366,7 @@ fn normalize_status_follows_the_lifecycle_vocabulary() {
 
 #[test]
 fn registry_supports_only_resolvable_factory_keys() {
-    assert_eq!(sleepy_jw::catalog::FACTORY_KEYS.len(), 183);
+    assert_eq!(sleepy_jw::catalog::FACTORY_KEYS.len(), 184);
     assert!(supports(Some("zf_new")));
     assert!(supports(Some("ecupl_super")));
     assert!(supports(Some("jw_home")));

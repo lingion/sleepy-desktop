@@ -191,6 +191,14 @@ pub fn resolve_week_count(source: &str, ty: Option<&str>, school_name: &str) -> 
     if ty == "nwpu_post" {
         return 22;
     }
+    if ty == "studip" {
+        return orgjson::android_object(source)
+            .map(orgjson::AndroidValue::Object)
+            .as_ref()
+            .and_then(crate::parsers::studip::teaching_period)
+            .map(|period| period.weeks)
+            .unwrap_or(0);
+    }
     if ty == "wist" && school_name.contains("武汉船舶职业技术学院") {
         return 20;
     }
@@ -239,6 +247,14 @@ pub fn resolve_week_count(source: &str, ty: Option<&str>, school_name: &str) -> 
 
 pub fn resolve_start_date(source: &str, ty: Option<&str>, captured_date: &str) -> String {
     let ty = ty.unwrap_or("");
+    if ty == "studip" {
+        return orgjson::android_object(source)
+            .map(orgjson::AndroidValue::Object)
+            .as_ref()
+            .and_then(crate::parsers::studip::teaching_period)
+            .map(|period| period.monday.to_string())
+            .unwrap_or_default();
+    }
     if ty == "sg_asset" {
         let config = orgjson::strict_object(source)
             .filter(|root| opt_boolean(root, "sleepySgAsset"))

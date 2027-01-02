@@ -49,11 +49,11 @@ fn all_22_legacy_protocol_types_are_routable() {
     }
 }
 
-// ---- JwParserRegistryTest: ALL_TYPES 37 项优先级序 ----
+// ---- JwParserRegistryTest: ALL_TYPES 36 项优先级序 ----
 
 #[test]
-fn all_types_contains_37_routable_types_in_priority_order() {
-    assert_eq!(ALL_TYPES.len(), 37);
+fn all_types_contains_36_routable_types_in_priority_order() {
+    assert_eq!(ALL_TYPES.len(), 36);
     assert_eq!(ALL_TYPES[0], "wisedu");
     assert_eq!(ALL_TYPES[1], "cqu");
     assert_eq!(ALL_TYPES[2], "chaoxing");
@@ -106,12 +106,12 @@ fn select_best_returns_empty_for_unknown_protocol_all_parsers_empty() {
     assert!(attempts.iter().all(|a| a.course_count == 0));
 }
 
-// ---- 联动闸: 实现数 + 缺口数 = 183, 两表逐键相等 ----
+// ---- 联动闸: 实现数 + 缺口数 = 184, 两表逐键相等 ----
 
 #[test]
-fn factory_linkage_gate_implemented_plus_gaps_equals_183() {
-    assert_eq!(FACTORY_KEYS.len(), 183);
-    assert_eq!(FACTORY_DIAG_NAMES.len(), 183);
+fn factory_linkage_gate_implemented_plus_gaps_equals_184() {
+    assert_eq!(FACTORY_KEYS.len(), 184);
+    assert_eq!(FACTORY_DIAG_NAMES.len(), 184);
     for (i, key) in FACTORY_KEYS.iter().enumerate() {
         assert_eq!(
             FACTORY_DIAG_NAMES[i].0, *key,
@@ -119,7 +119,7 @@ fn factory_linkage_gate_implemented_plus_gaps_equals_183() {
         );
     }
     let gaps = factory_gap_keys();
-    assert_eq!(IMPLEMENTED_KEYS.len() + gaps.len(), 183);
+    assert_eq!(IMPLEMENTED_KEYS.len() + gaps.len(), 184);
     for k in IMPLEMENTED_KEYS {
         assert!(FACTORY_KEYS.contains(&k));
         assert!(!gaps.contains(&k));
@@ -134,7 +134,7 @@ fn factory_linkage_gate_implemented_plus_gaps_equals_183() {
 #[test]
 fn type_priority_insertion_order_is_locked() {
     let p = type_priority();
-    assert_eq!(p.len(), 54);
+    assert_eq!(p.len(), 55);
     let keys: Vec<&str> = p.keys().copied().collect();
     // 全序快照(基线 JwParserRegistry.kt:19-73 linkedMapOf 逐行)。
     assert_eq!(
@@ -194,6 +194,7 @@ fn type_priority_insertion_order_is_locked() {
             "scau",
             "sg_asset",
             "banner",
+            "studip",
         ]
     );
     // 值锁定关键行。
@@ -202,6 +203,7 @@ fn type_priority_insertion_order_is_locked() {
     assert_eq!(p.get("scau"), Some(&200));
     assert_eq!(p.get("sg_asset"), Some(&210));
     assert_eq!(p.get("banner"), Some(&220));
+    assert_eq!(p.get("studip"), Some(&230));
     // 顺序本身: kingo_zx 必须先于 scau(值 205>200 也不许排序重排)。
     assert!(
         keys.iter().position(|k| *k == "kingo_zx").unwrap()

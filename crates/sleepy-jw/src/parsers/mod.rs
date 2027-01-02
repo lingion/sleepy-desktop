@@ -89,6 +89,7 @@ pub mod shuwei;
 pub mod shuwei_new;
 pub mod simc;
 pub mod south_soft;
+pub mod studip;
 pub mod stum;
 pub mod suda;
 pub mod sues;
