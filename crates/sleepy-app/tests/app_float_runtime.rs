@@ -5,14 +5,14 @@
 use egui::{Context, RawInput, Rect, Shape};
 use sleepy_app::desktop::window_memory::WindowGeometry;
 use sleepy_app::host::float_runtime::{
-    family_for_receiver, float_drag_area, paint_widget_form, viewport_builder, FloatWidgetRuntime,
-    PositionState,
+    family_for_receiver, float_drag_area, paint_widget_form, paint_widget_form_with_policy,
+    viewport_builder, FloatWidgetRuntime, PositionState,
 };
 use sleepy_app::screens::widgets::create::CreateRequest;
 use sleepy_app::screens::widgets::settings::DesktopWidgetSettings;
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::light_scheme;
-use sleepy_app::widgets::forms::{all_widget_variants, WidgetFamily};
+use sleepy_app::widgets::forms::{all_widget_variants, WidgetFamily, WidgetScrollPolicy};
 use sleepy_app::widgets::models::{DayData, TwoDayData, WeekData, WidgetData};
 use sleepy_core::model::Course;
 
@@ -255,4 +255,61 @@ fn position_is_saved_once_after_it_settles() {
     assert_eq!(rt.track_position(1, p(50.0), 1.1), PositionState::Moving);
     assert_eq!(rt.track_position(1, p(50.0), 1.4), PositionState::Settled);
     assert_eq!(rt.track_position(1, p(50.0), 1.5), PositionState::Idle);
+}
+
+#[test]
+fn scroll_policy_reaches_today_form() {
+    let (mut today_data, two_day, week) = data();
+    today_data.courses = (1..=10)
+        .map(|i| Course {
+            id: i64::from(i),
+            day: 1,
+            start_node: i,
+            step: 1,
+            start_week: 1,
+            end_week: 20,
+            course_name: format!("课程{i}"),
+            ..Course::default()
+        })
+        .collect();
+    let count_courses = |policy: WidgetScrollPolicy| -> usize {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(300.0, 160.0),
+            )),
+            ..Default::default()
+        };
+        let scheme = light_scheme();
+        let mut output = ctx.run_ui(input, |ui| {
+            paint_widget_form_with_policy(
+                ui,
+                &scheme,
+                &sleepy_core::prefs::store::JsonFilePrefs::in_memory(),
+                WidgetFamily::Today,
+                &today_data,
+                &two_day,
+                &week,
+                dt("2026-12-07"),
+                Some(600),
+                300.0,
+                160.0,
+                policy,
+                |_| 0xFFE57373,
+            );
+        });
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter(|s| match &s.shape {
+                Shape::Text(t) => t.galley.job.text.starts_with("课程"),
+                _ => false,
+            })
+            .count()
+    };
+    assert_eq!(count_courses(WidgetScrollPolicy::Scroll), 10);
+    assert!(count_courses(WidgetScrollPolicy::Fixed) < 10);
 }

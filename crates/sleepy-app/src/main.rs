@@ -8373,6 +8373,15 @@ impl ShellApp {
             let scheme_copy = *scheme;
             let settings =
                 sleepy_app::screens::widgets::settings::read(&self.float_widget_settings, id);
+            // 实例滚动开关, 没设过时跟随全局开关。
+            let policy = if sleepy_app::widgets::cores::scroll::resolve(
+                sleepy_app::widgets::cores::scroll::read(&self.widget_edits.scroll, id),
+                self.repo.prefs().is_widget_scroll_enabled(),
+            ) {
+                sleepy_app::widgets::forms::WidgetScrollPolicy::Scroll
+            } else {
+                sleepy_app::widgets::forms::WidgetScrollPolicy::Fixed
+            };
             let mut should_close = false;
             let mut window_pos: Option<egui::Pos2> = None;
             ui.ctx()
@@ -8386,7 +8395,7 @@ impl ShellApp {
                         .show(vui, |vui| {
                             sleepy_app::host::float_runtime::float_drag_area(vui, id, &settings);
                             let size = vui.available_size();
-                            sleepy_app::host::float_runtime::paint_widget_form(
+                            sleepy_app::host::float_runtime::paint_widget_form_with_policy(
                                 vui,
                                 &scheme_copy,
                                 self.repo.prefs().store(),
@@ -8398,6 +8407,7 @@ impl ShellApp {
                                 now_min,
                                 size.x,
                                 size.y,
+                                policy,
                                 |c| colors.get(&c.id).copied().unwrap_or(neutral),
                             );
                         });

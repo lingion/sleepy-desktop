@@ -466,10 +466,7 @@ pub fn family_for_receiver(receiver: &str) -> Option<WidgetFamily> {
     })
 }
 
-/// 五形态绘制分发(widgets_paint 生产消费单点): 按 family 选绘制入口。
-/// 数据由宿主按实例装配后传入, 本层不读存储。偏好也由调用方传入, 宿主传应用真实偏好: custom: 主题键
-/// 要从偏好里的 CustomThemeStore 取主题, 取不到才退回默认预设(安卓 WidgetContent.kt:101-136), 本层若
-/// 另起内存空偏好, 自定义主题就一律退回默认预设。测试传内存空偏好。
+/// 固定策略的绘制入口, 供预览与截图使用; 真实小窗走 paint_widget_form_with_policy。
 #[allow(clippy::too_many_arguments)]
 pub fn paint_widget_form(
     ui: &mut egui::Ui,
@@ -485,8 +482,45 @@ pub fn paint_widget_form(
     h: f32,
     color_of: impl Fn(&sleepy_core::model::Course) -> u32,
 ) {
+    paint_widget_form_with_policy(
+        ui,
+        scheme,
+        prefs,
+        family,
+        today_data,
+        two_day,
+        week,
+        today,
+        now_min,
+        w,
+        h,
+        crate::widgets::forms::WidgetScrollPolicy::Fixed,
+        color_of,
+    );
+}
+
+/// 五形态绘制分发(widgets_paint 生产消费单点): 按 family 选绘制入口。
+/// 数据由宿主按实例装配后传入, 本层不读存储。偏好也由调用方传入, 宿主传应用真实偏好: custom: 主题键
+/// 要从偏好里的 CustomThemeStore 取主题, 取不到才退回默认预设(安卓 WidgetContent.kt:101-136), 本层若
+/// 另起内存空偏好, 自定义主题就一律退回默认预设。测试传内存空偏好。
+/// policy 由宿主按实例滚动开关决议后传入; 周网格族恒静止。
+#[allow(clippy::too_many_arguments)]
+pub fn paint_widget_form_with_policy(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
+    family: WidgetFamily,
+    today_data: &WidgetData,
+    two_day: &TwoDayData,
+    week: &WeekData,
+    today: chrono::NaiveDate,
+    now_min: Option<i32>,
+    w: f32,
+    h: f32,
+    policy: crate::widgets::forms::WidgetScrollPolicy,
+    color_of: impl Fn(&sleepy_core::model::Course) -> u32,
+) {
     use crate::render::widgets_paint::*;
-    use crate::widgets::forms::WidgetScrollPolicy;
     use sleepy_core::prefs::keys::{
         KEY_HOLIDAY_STYLE, KEY_PERIOD_HEADER_HIDE_TIME, KEY_SHOW_DATE, KEY_WIDGET_USE_ALIAS,
     };
@@ -522,7 +556,7 @@ pub fn paint_widget_form(
                 show_date,
                 false,
                 true,
-                WidgetScrollPolicy::Fixed,
+                policy,
                 use_alias,
                 &measure,
                 &color_of,
@@ -530,20 +564,8 @@ pub fn paint_widget_form(
         }
         WidgetFamily::Today | WidgetFamily::TodaySmall | WidgetFamily::TodayWide => {
             show_today_widget(
-                ui,
-                scheme,
-                prefs,
-                today_data,
-                family,
-                h,
-                now_min,
-                show_date,
-                false,
-                true,
-                WidgetScrollPolicy::Fixed,
-                use_alias,
-                &measure,
-                &color_of,
+                ui, scheme, prefs, today_data, family, h, now_min, show_date, false, true, policy,
+                use_alias, &measure, &color_of,
             );
         }
         WidgetFamily::TwoDay | WidgetFamily::TwoDaySmall | WidgetFamily::TwoDayWide => {
@@ -557,7 +579,7 @@ pub fn paint_widget_form(
                 now_min,
                 today,
                 crate::widgets::fixed_window::FOOTER_H_DP,
-                WidgetScrollPolicy::Fixed,
+                policy,
                 use_alias,
                 &measure,
                 &color_of,
@@ -565,32 +587,12 @@ pub fn paint_widget_form(
         }
         WidgetFamily::WeekList | WidgetFamily::WeekListSmall | WidgetFamily::WeekListWide => {
             show_week_list_widget(
-                ui,
-                scheme,
-                prefs,
-                week,
-                family,
-                h,
-                0.0,
-                WidgetScrollPolicy::Fixed,
-                use_alias,
-                today,
-                &measure,
+                ui, scheme, prefs, week, family, h, 0.0, policy, use_alias, today, &measure,
                 &color_of,
             );
         }
         WidgetFamily::WeekView | WidgetFamily::WeekViewSmall => {
-            show_week_view_widget(
-                ui,
-                scheme,
-                prefs,
-                week,
-                family,
-                today,
-                h,
-                WidgetScrollPolicy::Fixed,
-                use_alias,
-            );
+            show_week_view_widget(ui, scheme, prefs, week, family, today, h, policy, use_alias);
         }
         WidgetFamily::WeekGrid
         | WidgetFamily::WeekGridVertical
