@@ -1,37 +1,37 @@
-//! 托盘菜单模型与状态 (桌面新增能力, DESIGN.md:141: 显示主窗/今日速览/退出)。
+//! 托盘菜单模型与状态 (桌面新增能力, DESIGN.md:141: 显示/隐藏主窗、今日速览、退出)。
 //! 纯逻辑: 菜单三动作恒定顺序, 状态机管主窗可见性与退出请求。
-//! TODO(平台壳/CI): tray-icon 0.28 的 TrayIconBuilder/MenuEvent 接线归 shell-3;
-//! 本文件零 tray-icon 调用, CI xvfb+llvmpipe 冒烟真实托盘。
+//! 平台接线 (tray-icon 构建、菜单与图标点击事件转发) 在 platform/tray.rs, 本文件零平台调用。
 
-/// 托盘三动作 (DESIGN 桌面集成节)。
+/// 托盘动作。ShowMainWindow 只由托盘图标左键点击触发, 不进菜单。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
+    ToggleMainWindow,
     ShowMainWindow,
     TodayOverview,
     Quit,
 }
 
-/// 单个菜单项。
+/// 单个菜单项; label_key 为文案键, 由 tray_labels 按语言解析为显示文字。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrayMenuItem {
     pub action: TrayAction,
-    pub label: &'static str,
+    pub label_key: &'static str,
 }
 
-/// 菜单项恒定顺序: 显示主窗 → 今日速览 → 退出。
+/// 菜单项恒定顺序: 显示/隐藏主窗 → 今日速览 → 退出。
 pub fn menu_items() -> [TrayMenuItem; 3] {
     [
         TrayMenuItem {
-            action: TrayAction::ShowMainWindow,
-            label: "显示主窗",
+            action: TrayAction::ToggleMainWindow,
+            label_key: "tray_toggle_window",
         },
         TrayMenuItem {
             action: TrayAction::TodayOverview,
-            label: "今日速览",
+            label_key: "tray_today",
         },
         TrayMenuItem {
             action: TrayAction::Quit,
-            label: "退出",
+            label_key: "tray_quit",
         },
     ]
 }
@@ -40,6 +40,7 @@ pub fn menu_items() -> [TrayMenuItem; 3] {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayOutcome {
     ShowAndFocusMainWindow,
+    HideMainWindow,
     OpenTodayOverview,
     Quit,
     HideToTray,
@@ -78,14 +79,27 @@ impl TrayState {
         self.quit_requested
     }
 
-    /// 菜单激活: 显示主窗 (解除隐藏并聚焦) / 今日速览 / 退出 (幂等)。
+    /// 托盘激活: 切换主窗 (可见则隐藏, 否则显示并聚焦) / 显示主窗 /
+    /// 今日速览 (先显示主窗再请求速览) / 退出 (幂等)。
     pub fn activate(&mut self, action: TrayAction) -> TrayOutcome {
         match action {
+            TrayAction::ToggleMainWindow => {
+                if self.main_window_visible {
+                    self.main_window_visible = false;
+                    TrayOutcome::HideMainWindow
+                } else {
+                    self.main_window_visible = true;
+                    TrayOutcome::ShowAndFocusMainWindow
+                }
+            }
             TrayAction::ShowMainWindow => {
                 self.main_window_visible = true;
                 TrayOutcome::ShowAndFocusMainWindow
             }
-            TrayAction::TodayOverview => TrayOutcome::OpenTodayOverview,
+            TrayAction::TodayOverview => {
+                self.main_window_visible = true;
+                TrayOutcome::OpenTodayOverview
+            }
             TrayAction::Quit => {
                 self.quit_requested = true;
                 TrayOutcome::Quit
@@ -93,8 +107,12 @@ impl TrayState {
         }
     }
 
-    /// 主窗关闭按钮 = 隐藏驻留托盘, 不结束进程 (只有托盘退出才退出)。
-    pub fn main_window_close_requested(&mut self) -> TrayOutcome {
+    /// 主窗关闭按钮: 已请求退出, 或不驻留托盘 (keep_in_tray 为 false) 时返回 Quit 且可见性不变;
+    /// 否则隐藏驻留托盘, 不结束进程 (只有托盘退出才退出)。
+    pub fn main_window_close_requested(&mut self, keep_in_tray: bool) -> TrayOutcome {
+        if self.quit_requested || !keep_in_tray {
+            return TrayOutcome::Quit;
+        }
         self.main_window_visible = false;
         TrayOutcome::HideToTray
     }

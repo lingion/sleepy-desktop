@@ -3,9 +3,9 @@
 //! 禁真通知/真托盘/真注册表写入。
 
 use sleepy_app::desktop::notify::{DesktopNotification, NotificationSink};
-use sleepy_app::desktop::platform::autostart::AutoLaunchBackend;
+use sleepy_app::desktop::platform::autostart::{AutoLaunchBackend, HIDDEN_ARG};
 use sleepy_app::desktop::platform::notify::{notification_payload, NotifyRustSink};
-use sleepy_app::desktop::platform::tray::{action_from_menu_id, action_menu_id, tray_menu_spec};
+use sleepy_app::desktop::platform::tray::{action_from_menu_id, action_menu_id};
 use sleepy_app::desktop::tray::{menu_items, TrayAction};
 
 fn sample(id: i32, ongoing: bool) -> DesktopNotification {
@@ -246,16 +246,34 @@ fn tray_menu_ids_are_stable_and_roundtrip() {
         );
     }
     assert_eq!(action_from_menu_id("unknown"), None);
-    // 恒定顺序: 显示主窗 → 今日速览 → 退出。
-    assert_eq!(tray_menu_spec()[0].0, TrayAction::ShowMainWindow);
-    assert_eq!(tray_menu_spec()[1].0, TrayAction::TodayOverview);
-    assert_eq!(tray_menu_spec()[2].0, TrayAction::Quit);
+    assert_eq!(
+        action_menu_id(TrayAction::ToggleMainWindow),
+        "sleepy.tray.toggle_main"
+    );
+    assert_eq!(
+        action_menu_id(TrayAction::ShowMainWindow),
+        "sleepy.tray.show_main"
+    );
+    // 恒定顺序: 显示/隐藏主窗 → 今日速览 → 退出。
+    assert_eq!(
+        vec![
+            TrayAction::ToggleMainWindow,
+            TrayAction::TodayOverview,
+            TrayAction::Quit
+        ],
+        menu_items().iter().map(|i| i.action).collect::<Vec<_>>()
+    );
+    // ShowMainWindow 只走托盘图标左键, 不在菜单中, 菜单 id 无法反查到它。
+    assert_eq!(
+        action_from_menu_id(action_menu_id(TrayAction::ShowMainWindow)),
+        None
+    );
 }
 
 #[test]
 fn autostart_backend_builds_from_app_identity_without_writing() {
     // 构造 AutoLaunch 只存字段; enable/disable 才落平台 (CI 冒烟)。
-    let backend = AutoLaunchBackend::new("Sleepy", "/Applications/Sleepy.app");
+    let backend = AutoLaunchBackend::new("Sleepy", "/Applications/Sleepy.app", &[HIDDEN_ARG]);
     assert!(
         backend.is_ok(),
         "构造不得触注册表/plist: {:?}",
