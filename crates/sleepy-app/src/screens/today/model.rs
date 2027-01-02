@@ -360,7 +360,7 @@ pub struct TodayHeader {
 pub const BACK_TO_TODAY: &str = "回到今天";
 /// strings.xml:58 schedule_nearest_busy_day。
 pub const NEAREST_BUSY_DAY: &str = "最近有课的一天";
-/// strings.xml:8 day_names(R.array, index0=周一)。
+/// 写死的简体星期名, 只供测试与不随语言切换的场景; 界面文字一律用 [`current_day_name`]。
 pub const DAY_NAMES: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
 /// DateUtils.localizedDay(:106-109): 越界 → 空串。

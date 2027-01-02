@@ -1438,10 +1438,7 @@ pub(crate) fn register_quick_add_cell_semantics(app: &mut ShellApp, ui: &mut egu
                 ),
                 egui::vec2(snapshot.col_w, snapshot.row_h - snapshot.gap_h),
             );
-            let day_name = sleepy_app::screens::today::model::localized_day(
-                *day,
-                &sleepy_app::screens::today::model::DAY_NAMES,
-            );
+            let day_name = sleepy_app::screens::today::model::current_day_name(*day);
             let label = resolve_string("occurrence_add_cell")
                 .replace("%1$s", &day_name)
                 .replace("%2$d", &node.to_string());

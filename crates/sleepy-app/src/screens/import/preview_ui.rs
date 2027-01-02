@@ -5,7 +5,7 @@
 use sleepy_jw::pipeline::preview::{ImportDecision, ImportPreview};
 
 use crate::render::strings::resolve_string;
-use crate::screens::today::model::{localized_day, short_node_string, DAY_NAMES};
+use crate::screens::today::model::{current_day_name, short_node_string};
 
 // ==================== 文案模板 (按当前界面语言解析, 键 = strings.xml 资源名) ====================
 // fix(import): 原写死中文常量切换语言后仍是中文, 改走 resolve_string(key)
@@ -281,7 +281,7 @@ pub fn preview_metrics(preview: &ImportPreview) -> Vec<MetricCard> {
 /// L1533 冲突行模板: • {incoming.courseName} ↔ {existing.courseName}（{周几} {节次}）。
 /// 周几/节次消费 today/model 既有单点 (localizedDay/shortNodeString), 禁第二份。
 pub fn conflict_line(conflict: &sleepy_jw::pipeline::preview::CourseConflict) -> String {
-    let day = localized_day(conflict.incoming.day, &DAY_NAMES);
+    let day = current_day_name(conflict.incoming.day);
     let nodes = short_node_string(&conflict.incoming);
     format!(
         "• {} ↔ {}（{} {}）",

@@ -12,7 +12,7 @@ use sleepy_core::time_table::time_to_node;
 
 use crate::render::strings::resolve_string;
 use crate::screens::edit::course_occurrence::import_name_key;
-use crate::screens::today::model::{localized_day, DAY_NAMES};
+use crate::screens::today::model::current_day_name;
 use crate::theme::course_color::has_custom_color;
 
 /// MeetingBlockDraft(:151-230): 一张上课时段卡的编辑工作副本。
@@ -450,7 +450,7 @@ pub fn meeting_block_summary(
         sorted.sort_unstable();
         sorted
             .iter()
-            .map(|d| localized_day(*d, &DAY_NAMES))
+            .map(|d| current_day_name(*d))
             .collect::<Vec<_>>()
             .join(" / ")
     };

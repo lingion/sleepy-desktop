@@ -18,8 +18,8 @@ use crate::screens::schedule::grid::{
     row_gap_scaled_dp, select_visible_slots, GridGeometry,
 };
 use crate::screens::today::model::{
-    course_card, empty_state, ongoing_course_ids, section_action, section_title,
-    semester_status_label, today_header, EmptyState, TodayViewModel, DAY_NAMES,
+    course_card, current_day_name, empty_state, ongoing_course_ids, section_action, section_title,
+    semester_status_label, today_header, EmptyState, TodayViewModel,
 };
 
 // ---- 管理 tab 文案(strings.xml zh, 行号按基线 values-zh-rCN/strings.xml) ----
@@ -122,14 +122,6 @@ fn token_label(
         text.to_owned(),
         format,
     )));
-}
-
-fn day_name(dow: i32) -> String {
-    if dow >= 1 && (dow as usize) <= DAY_NAMES.len() {
-        DAY_NAMES[(dow - 1) as usize].to_string()
-    } else {
-        String::new()
-    }
 }
 
 // ==================== 今日页 ====================
@@ -837,7 +829,7 @@ pub fn show_schedule_page_dated(
             painter.text(
                 egui::pos2(head_rect.center().x, top),
                 Align2::CENTER_TOP,
-                day_name(*dow),
+                current_day_name(*dow),
                 FontId::proportional(name_size),
                 fg,
             );
@@ -852,7 +844,7 @@ pub fn show_schedule_page_dated(
             painter.text(
                 head_rect.center(),
                 Align2::CENTER_CENTER,
-                day_name(*dow),
+                current_day_name(*dow),
                 // G07-023(CourseTableView.kt:1845-1853 labelLarge 14sp): 安卓两侧
                 // (有/无日期)同取 14sp, labelLarge 不随 hasDate 变, 单行分支此前
                 // 遗留 12sp 字号未跟两行分支同步。
@@ -2203,7 +2195,7 @@ fn chip_overflows(natural_width: f32, avail_width: f32) -> bool {
 
 /// 日头文案(:2331): localizedDay + today_suffix + "·dateStr"。
 fn week_day_header(day: i32, is_today: bool, date_str: Option<&str>) -> String {
-    let mut text = day_name(day);
+    let mut text = current_day_name(day);
     if is_today {
         text.push_str(&resolve_string("today_suffix"));
     }
@@ -2464,7 +2456,7 @@ fn paint_day_summary_cell(
     // 日期(DayLabel 档: Theme.kt SleepyTextStyle.dayLabel(), size 13sp/line 18sp)。
     let day_g = week_galley(
         ui,
-        &day_name(day),
+        &current_day_name(day),
         WeekTextStyle {
             size: font_size(TypeToken::DayLabel) * scale,
             line: line_height(TypeToken::DayLabel) * scale,

@@ -20662,10 +20662,7 @@ mod app_closeout_quick_add_host {
         paint_grid_hidpi(&mut app, &c);
         let out = paint_grid_hidpi(&mut app, &c);
         let expected = real_cell_rect(&app, 2.0);
-        let day_name = sleepy_app::screens::today::model::localized_day(
-            3,
-            &sleepy_app::screens::today::model::DAY_NAMES,
-        );
+        let day_name = sleepy_app::screens::today::model::current_day_name(3);
         let label = resolve_string("occurrence_add_cell")
             .replace("%1$s", &day_name)
             .replace("%2$d", "5");
