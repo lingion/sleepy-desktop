@@ -1700,57 +1700,71 @@ fn edit_sections(
     action
 }
 
-/// 小窗行为设置接线(桌面新增三项): 行序/生效值消费 settings 单点,
-/// 回传被拨动的开关与目标值。
+/// 小窗行为设置卡(桌面新增三项): 行序与生效值取自 settings 单点,
+/// 回传被拨动的开关与目标值。穿透开启时锁定位恒生效, 拨它不回传。
 pub fn show_behavior_settings(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
     settings: &DesktopWidgetSettings,
 ) -> Option<(BehaviorToggleKind, bool)> {
     let mut changed = None;
-    for row in behavior_rows(settings) {
-        let (rect, resp) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 52.0), egui::Sense::click());
-        let mut value = row.value;
-        if ui.is_rect_visible(rect) {
-            ui.painter().text(
-                egui::pos2(rect.left() + 16.0, rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                crate::render::strings::resolve_string(row.label_res),
-                egui::FontId::proportional(14.0),
-                scheme.on_surface,
-            );
+    card_frame(scheme, style).inner_margin(0.0).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (index, row) in behavior_rows(settings).into_iter().enumerate() {
+            if index > 0 {
+                appearance_card_divider(ui, scheme, style);
+            }
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(16, 0))
+                .show(ui, |ui| {
+                    let mut on = row.value;
+                    let _ = padded_settings_toggle_row(
+                        ui,
+                        scheme,
+                        style,
+                        &crate::render::strings::resolve_string(row.label_res),
+                        None,
+                        &mut on,
+                    );
+                    let pinned =
+                        row.kind == BehaviorToggleKind::PositionLocked && settings.click_through;
+                    if on != row.value && !pinned {
+                        changed = Some((row.kind, on));
+                    }
+                });
         }
-        // 开关手柄: 右侧 32x18 轨道, 选中填充 primary。
-        let switch_rect = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 32.0, rect.center().y),
-            egui::vec2(32.0, 18.0),
-        );
-        ui.painter().rect_filled(
-            switch_rect,
-            9.0f32,
-            if value {
-                scheme.primary
-            } else {
-                scheme.surface_container_highest
-            },
-        );
-        let knob_x = if value {
-            switch_rect.right() - 9.0
-        } else {
-            switch_rect.left() + 9.0
-        };
-        ui.painter().circle_filled(
-            egui::pos2(knob_x, switch_rect.center().y),
-            7.0,
-            scheme.on_primary,
-        );
-        if resp.clicked() {
-            value = !value;
-            changed = Some((row.kind, value));
-        }
-    }
+    });
     changed
+}
+
+/// 删除小窗行: 整行可点, 文字用 error 色。返回是否被点击。
+pub fn show_widget_delete_row(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+) -> bool {
+    card_frame(scheme, style)
+        .inner_margin(0.0)
+        .show(ui, |ui| {
+            let (rect, resp) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 52.0), egui::Sense::click());
+            let label = crate::render::strings::resolve_string("delete");
+            if ui.is_rect_visible(rect) {
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &label,
+                    text_format(TypeToken::BodyMedium).font_id,
+                    scheme.error,
+                );
+            }
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &label)
+            });
+            resp.clicked()
+        })
+        .inner
 }
 
 /// 创建结果接线: REQUESTED → 请求模型交壳层(本批不创建真窗口);

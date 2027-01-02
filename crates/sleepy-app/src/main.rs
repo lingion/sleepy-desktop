@@ -8227,7 +8227,7 @@ impl ShellApp {
         let mut closed: Vec<i32> = Vec::new();
         for instance in instances {
             let id = instance.widget_id;
-            let request = instance.request.clone();
+            let mut request = instance.request.clone();
             let Some(family) =
                 sleepy_app::host::float_runtime::family_for_receiver(request.receiver_name)
             else {
@@ -8367,12 +8367,14 @@ impl ShellApp {
             let geometry = self.float_widgets.initial_geometry(id, || {
                 sleepy_app::desktop::window_memory::restore_widget_geometry(prefs, id, work)
             });
+            let settings =
+                sleepy_app::screens::widgets::settings::read(&self.float_widget_settings, id);
+            // 每帧交出实时设置, 置顶与穿透由 egui 对比上一帧后下发命令。
+            request.settings = settings;
             // egui 的窗口尺寸单位已是逻辑点, 1dp 对 1 点, 不再乘 pixels_per_point。
             let builder =
                 sleepy_app::host::float_runtime::viewport_builder(&request, 1.0, geometry);
             let scheme_copy = *scheme;
-            let settings =
-                sleepy_app::screens::widgets::settings::read(&self.float_widget_settings, id);
             // 实例滚动开关, 没设过时跟随全局开关。
             let policy = if sleepy_app::widgets::cores::scroll::resolve(
                 sleepy_app::widgets::cores::scroll::read(&self.widget_edits.scroll, id),
@@ -8439,15 +8441,20 @@ impl ShellApp {
             }
         }
         for id in closed {
-            // float_shell 清理单点: 设置三键 + 几何记忆 + 实例移除。
-            let _ = sleepy_app::host::float_shell::close_widget_commands(
-                id,
-                &mut self.float_widget_settings,
-                self.repo.prefs_mut(),
-            );
-            self.widget_edits.remove(id);
-            self.float_widgets.remove(id);
+            self.remove_float_widget(id);
         }
+    }
+
+    /// 删除悬浮小窗: 行为设置三键、几何记忆、编辑设置与实例一并清掉。
+    fn remove_float_widget(&mut self, id: i32) {
+        // float_shell 清理单点: 设置三键 + 几何记忆 + 实例移除。
+        let _ = sleepy_app::host::float_shell::close_widget_commands(
+            id,
+            &mut self.float_widget_settings,
+            self.repo.prefs_mut(),
+        );
+        self.widget_edits.remove(id);
+        self.float_widgets.remove(id);
     }
 
     fn paint_widget_gallery(

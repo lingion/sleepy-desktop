@@ -11,14 +11,18 @@ use sleepy_app::render::dialog_shell::{
 };
 use sleepy_app::render::edit_paint::{show_color_picker, CourseEditAction};
 use sleepy_app::render::strings::resolve_string_locale;
+use sleepy_app::render::subpage_shell::content_horizontal_inset_dp;
 use sleepy_app::screens::edit::color_picker::ColorPickerState;
-use sleepy_app::screens::mine::settings::layout::SettingsStyle;
+use sleepy_app::screens::mine::settings::layout::{SettingsStyle, CARD_GAP_DP};
 use sleepy_app::screens::widgets::edit::{
     add_custom_color_effects, appearance_store, build_edit_sections, build_edit_state,
     remove_custom_color_effects, scroll_confirm, EditAppearancePreview, EditPreviewData,
     EditReloadInputs, EditState, ScrollConfirmDecision, ScrollToggleDecision,
 };
-use sleepy_app::screens::widgets::ui::{show_edit_page, EditPaintAction};
+use sleepy_app::screens::widgets::settings::{self, BehaviorToggleKind};
+use sleepy_app::screens::widgets::ui::{
+    show_behavior_settings, show_edit_page, show_widget_delete_row, EditPaintAction,
+};
 use sleepy_app::theme::palette::WakeUpColorScheme;
 use sleepy_app::widgets::appearance::format_rgb_hex;
 use sleepy_app::widgets::cores::{compact_window, edit::display_binding, scroll};
@@ -408,6 +412,23 @@ fn rebuild_edit_preview(app: &mut ShellApp, scheme: &WakeUpColorScheme, dark: bo
     });
 }
 
+/// 行为开关落库; 小窗下一帧读到新值。
+fn apply_behavior(app: &mut ShellApp, id: i32, kind: BehaviorToggleKind, value: bool) {
+    let mut next = settings::read(&app.float_widget_settings, id);
+    match kind {
+        BehaviorToggleKind::AlwaysOnTop => next.always_on_top = value,
+        BehaviorToggleKind::ClickThrough => next.click_through = value,
+        BehaviorToggleKind::PositionLocked => next.position_locked = value,
+    }
+    settings::write(&mut app.float_widget_settings, id, &next);
+}
+
+/// 从编辑页删除小窗, 并退回上一页。
+fn delete_widget(app: &mut ShellApp, id: i32) {
+    app.remove_float_widget(id);
+    app.close_subpage();
+}
+
 pub(crate) fn paint(
     app: &mut ShellApp,
     ui: &mut egui::Ui,
@@ -479,6 +500,27 @@ pub(crate) fn paint(
             dispatch(app, id, action);
         }
         ui.ctx().request_repaint();
+    }
+    // 桌面新增: 悬浮小窗行为开关与删除入口, 接在安卓各分区之后。
+    let behavior = settings::read(&app.float_widget_settings, id);
+    let gap = CARD_GAP_DP - ui.spacing().item_spacing.y;
+    ui.add_space(gap);
+    let (toggled, delete) = egui::Frame::new()
+        .inner_margin(content_horizontal_inset_dp())
+        .show(ui, |ui| {
+            let toggled = show_behavior_settings(ui, scheme, settings_style, &behavior);
+            ui.add_space(gap);
+            (toggled, show_widget_delete_row(ui, scheme, settings_style))
+        })
+        .inner;
+    if let Some((kind, value)) = toggled {
+        apply_behavior(app, id, kind, value);
+        ui.ctx().request_repaint();
+    }
+    if delete {
+        delete_widget(app, id);
+        ui.ctx().request_repaint();
+        return;
     }
     if app.widget_edits.confirming {
         let locale = app.repo.prefs().get_language();
@@ -576,6 +618,7 @@ mod tests {
     use sleepy_app::screens::widgets::create::build_create_request;
     use sleepy_app::screens::widgets::edit::EditSection;
     use sleepy_app::screens::widgets::management::ManagementAction;
+    use sleepy_app::screens::widgets::settings::DesktopWidgetSettings;
     use sleepy_app::widgets::forms::all_widget_variants;
     use sleepy_app::widgets::geometry::WeekGridWideLabelSide;
 
@@ -983,5 +1026,37 @@ mod tests {
                 assert!(names.is_empty(), "{}: {names:?}", day.date);
             }
         }
+    }
+
+    #[test]
+    fn behavior_toggles_write_only_that_widget() {
+        let (mut app, first, second) = fixture("TodayWidgetReceiver");
+        apply_behavior(&mut app, first, BehaviorToggleKind::ClickThrough, true);
+        apply_behavior(&mut app, first, BehaviorToggleKind::AlwaysOnTop, false);
+        let written = settings::read(&app.float_widget_settings, first);
+        assert!(!written.always_on_top);
+        assert!(written.click_through);
+        assert!(!written.position_locked);
+        assert_eq!(
+            settings::read(&app.float_widget_settings, second),
+            DesktopWidgetSettings::default()
+        );
+    }
+
+    #[test]
+    fn deleting_from_edit_page_removes_widget_and_returns() {
+        let (mut app, first, second) = fixture("TodayWidgetReceiver");
+        open(&mut app, first);
+        apply_behavior(&mut app, first, BehaviorToggleKind::PositionLocked, true);
+        delete_widget(&mut app, first);
+        let remaining = app.float_widgets.instances();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].widget_id, second);
+        assert!(app.widget_edits.active.is_none());
+        assert_eq!(app.subpages, [Subpage::WidgetManagement]);
+        assert_eq!(
+            settings::read(&app.float_widget_settings, first),
+            DesktopWidgetSettings::default()
+        );
     }
 }

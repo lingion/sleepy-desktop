@@ -474,7 +474,12 @@ fn widget_behavior_rows_paint_zh_desktop_new() {
     let scheme = light_scheme();
     let texts = record(|ui| {
         let settings = sleepy_app::screens::widgets::settings::DesktopWidgetSettings::default();
-        sleepy_app::screens::widgets::ui::show_behavior_settings(ui, &scheme, &settings);
+        let _ = sleepy_app::screens::widgets::ui::show_behavior_settings(
+            ui,
+            &scheme,
+            style(),
+            &settings,
+        );
     });
     for want in ["总在最前", "点击穿透", "锁定位置"] {
         assert!(
