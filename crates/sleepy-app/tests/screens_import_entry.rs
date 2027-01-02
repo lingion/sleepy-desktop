@@ -186,6 +186,7 @@ fn parse_failure_maps_import_failed_and_read_failure_maps_read_failed() {
         "导入失败：格式不符"
     );
     assert_eq!(ImportError::ReadFailed.message("io"), "读取失败: io");
+    assert_eq!(ImportError::TooLarge.message(""), "文件超过 5 MB，无法导入");
     assert_eq!(ImportError::ContentEmpty.message(""), "内容为空");
 }
 

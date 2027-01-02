@@ -10,6 +10,7 @@ pub mod effective_period;
 pub mod format;
 pub mod holiday_manager;
 pub mod holiday_reminder_policy;
+pub mod import_text;
 pub mod migration;
 pub mod model;
 pub mod period_deletion;

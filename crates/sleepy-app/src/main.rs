@@ -6988,15 +6988,15 @@ impl ShellApp {
         }
     }
 
-    /// 选中文件(:264-278): UTF-8 读取(坏字节替换而非失败, 对位
-    /// `bufferedReader` 默认 UTF-8 宽容解码), 交同一
+    /// 选中文件(:264-278): 经 `import_text` 读取 (BOM 优先, 其次严格 UTF-8,
+    /// 再次严格 GB18030, 最后 UTF-8 宽容替换; 超过 5 MB 报 TooLarge 而非截断), 交同一
     /// `buildImportPreview`/`acceptPreview` 入口(:276, 与粘贴解析复用
-    /// `run_import_parse` 单点)。读取失败按 read_failed 文案报错, 保持
+    /// `run_import_parse` 单点)。其余读取失败按 read_failed 文案报错, 保持
     /// 页面不收(:279-282 catch 不关对话, 预览弹窗仅在有 preview 态时出现)。
     fn handle_import_file_picked(&mut self, path: std::path::PathBuf) {
-        match std::fs::read(&path) {
-            Ok(bytes) => {
-                self.import_text = String::from_utf8_lossy(&bytes).into_owned();
+        match sleepy_core::import_text::read_file(&path) {
+            Ok(text) => {
+                self.import_text = text;
                 if let Some(transport) = self.import_transport.clone() {
                     self.run_import_parse(&transport);
                 } else if let Some(state) = self.import_state.as_mut() {
@@ -7009,7 +7009,16 @@ impl ShellApp {
                     );
                 }
             }
-            Err(e) => {
+            Err(sleepy_core::import_text::ImportTextError::TooLarge) => {
+                if let Some(state) = self.import_state.as_mut() {
+                    state.set_loading(false);
+                    state.report_error(
+                        sleepy_app::screens::import::entry::ImportError::TooLarge,
+                        "",
+                    );
+                }
+            }
+            Err(sleepy_core::import_text::ImportTextError::Io(e)) => {
                 if let Some(state) = self.import_state.as_mut() {
                     state.set_loading(false);
                     state.report_error(

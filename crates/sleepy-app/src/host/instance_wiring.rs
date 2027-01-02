@@ -8,8 +8,12 @@
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 
-use crate::desktop::file_assoc::{decide_open, OpenDecision};
-use crate::desktop::import_seam::{encode_import_payload_bytes, frame_payload};
+use sleepy_core::import_text;
+
+use crate::desktop::file_assoc::{decide_open, AssocRoute, OpenDecision};
+use crate::desktop::import_seam::{
+    encode_import_payload, encode_import_payload_bytes, frame_payload,
+};
 use crate::desktop::single_instance::ChannelMessage;
 use crate::screens::import::receiver::{ImportReceiver, ReceiverOutcome};
 
@@ -38,13 +42,22 @@ impl InstanceWiring {
 /// 启动文件参数 → 通道载荷(双击关联文件/「打开方式」)。首实例放进自己的
 /// 通道, 二次启动送给首实例, 两路共用本函数。扩展名不认识或读不到文件 →
 /// None, 只打开主窗(ImportReceiverActivity finishWithError 语义);
-/// 空白内容由消费端 receive_channel_frame 判定。
+/// 空白内容由消费端 receive_channel_frame 判定。备份路由保持原始字节;
+/// 文本路由经 import_text 解码后以 UTF-8 载荷投递。
 pub fn launch_file_payload(path: &Path) -> Option<Vec<u8>> {
     let OpenDecision::ImportPreview(route) = decide_open(&path.to_string_lossy()) else {
         return None;
     };
-    let bytes = std::fs::read(path).ok()?;
-    Some(encode_import_payload_bytes(route, &bytes))
+    match route {
+        AssocRoute::BackupMigration => {
+            let bytes = std::fs::read(path).ok()?;
+            Some(encode_import_payload_bytes(route, &bytes))
+        }
+        AssocRoute::NativeSchedule | AssocRoute::ScheduleText => {
+            let text = import_text::read_file(path).ok()?;
+            Some(encode_import_payload(route, &text))
+        }
+    }
 }
 
 /// 每帧非阻塞 drain: Wake → 聚焦效果; Payload → 长度帧包装走
@@ -123,5 +136,22 @@ mod tests {
         let (effects, pending) = drain_payload(launch_file_payload(&blank).unwrap());
         assert!(effects.is_empty());
         assert!(pending.is_none());
+    }
+
+    #[test]
+    fn launch_gbk_csv_file_delivers_utf8_chinese_text() {
+        let gbk_yuwen = [0xD3, 0xEF, 0xCE, 0xC4];
+        let path = temp_file("语文.csv", &gbk_yuwen);
+        let payload = launch_file_payload(&path).unwrap();
+        assert!(std::str::from_utf8(&payload).is_ok());
+        let (effects, pending) = drain_payload(payload);
+        assert_eq!(effects, vec![ChannelEffect::OpenImportPreview]);
+        assert_eq!(
+            pending,
+            Some(PendingPayload::Text {
+                route: AssocRoute::ScheduleText,
+                text: "语文".into(),
+            })
+        );
     }
 }
