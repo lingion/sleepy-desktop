@@ -2058,3 +2058,61 @@ fn week_family_count_pill_text_is_bold() {
         );
     }
 }
+
+/// 只取正文网格线: 节次列内的时间短横右端不超过时间列右缘 46。
+fn grid_lines(shapes: &[Shape]) -> Vec<([egui::Pos2; 2], egui::Stroke)> {
+    shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::LineSegment { points, stroke } if points[0].x.max(points[1].x) > 46.01 => {
+                Some((*points, *stroke))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// WeekGridWidgetProvider.kt:409-421: 只有今天(周一)那一列铺 alpha 40 的直角底色, 高等于正文高。
+#[test]
+fn week_grid_paints_today_column_background_only_for_today() {
+    let shapes = form_frame(WidgetFamily::WeekGrid, &standard_week(), 300.0, 250.0);
+    let columns: Vec<Rect> = shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect(r) if r.fill.a() == 40 && r.corner_radius == CornerRadius::ZERO => {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .collect();
+    // 左缘 = 外边距 6 + 时间列 40 + 间隙 3; 列宽 = (288 - 40 - 3 × 8) / 7; 高 = 250 - 12 - 56。
+    assert_eq!(
+        columns,
+        vec![Rect::from_min_size(
+            egui::pos2(49.0, 62.0),
+            egui::vec2(32.0, 182.0)
+        )]
+    );
+}
+
+/// WeekGridWidgetProvider.kt:422-452: 分隔线默认不画; 打开后七列各两条竖线, 四节共五条横线。
+#[test]
+fn week_grid_separators_follow_preference() {
+    let week = standard_week();
+    let off = form_frame(WidgetFamily::WeekGrid, &week, 300.0, 250.0);
+    assert!(grid_lines(&off).is_empty(), "默认不应画分隔线");
+    let mut prefs = JsonFilePrefs::in_memory();
+    prefs.put_bool(sleepy_core::prefs::keys::KEY_GRID_SHOW_SEPARATORS, true);
+    let on = form_frame_with_prefs(WidgetFamily::WeekGrid, &week, 300.0, 250.0, &prefs);
+    let lines = grid_lines(&on);
+    let (vertical, horizontal): (Vec<_>, Vec<_>) = lines
+        .iter()
+        .partition(|(points, _)| points[0].x == points[1].x);
+    assert_eq!(vertical.len(), 14, "七列左右缘各一条竖线");
+    // 行高 43、间隙 2: 首线 63, 中间线在间隙中点, 末线 243。
+    let ys: Vec<f32> = horizontal.iter().map(|(points, _)| points[0].y).collect();
+    assert_eq!(ys, vec![63.0, 108.0, 153.0, 198.0, 243.0]);
+    assert!(lines
+        .iter()
+        .all(|(_, stroke)| stroke.width == 1.0 && stroke.color.a() == 90));
+}

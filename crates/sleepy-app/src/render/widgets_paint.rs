@@ -2184,6 +2184,84 @@ fn paint_week_grid_compact(
         );
     }
 
+    // 今天列底色(WeekGridWidgetProvider.kt:409-421): 直角矩形铺满正文高, bgToday 取 alpha 40。
+    let body_h = body_h as f32;
+    let column_x =
+        |idx: usize| rect.left() + outer_pad + time_w + gap_w + idx as f32 * (day_w + gap_w);
+    for (idx, day) in days.iter().enumerate() {
+        let is_today = data
+            .days
+            .iter()
+            .find(|d| d.day_of_week == day.day_of_week)
+            .is_some_and(|d| d.is_today(today));
+        if is_today {
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::pos2(column_x(idx), body_top),
+                    egui::vec2(day_w, body_h),
+                ),
+                0.0,
+                argb_with_alpha(header_colors.bg_today, 40),
+            );
+        }
+    }
+    // 网格分隔线(:422-452): 竖线贴每列左右缘并让开长休带, 横线画在行间隙中点, 长休带上下边各一条。
+    if prefs.get_bool(
+        sleepy_core::prefs::keys::KEY_GRID_SHOW_SEPARATORS,
+        sleepy_core::prefs::keys::DEFAULT_GRID_SHOW_SEPARATORS,
+    ) {
+        use crate::screens::schedule::grid::{vertical_segments, Span};
+        let stroke = egui::Stroke::new(
+            dp(0.7),
+            argb_with_alpha(crate::theme::palette::to_argb(scheme.surface_variant), 90),
+        );
+        let row_top = |row: i32| {
+            week_grid_row_top_px(body_top, gap_h, slot_h, row, break_after_rows, band_px)
+        };
+        let bands: Vec<Span> = break_after_rows
+            .iter()
+            .filter(|row| (0..max_node - 1).contains(*row))
+            .map(|row| Span {
+                start: row_top(*row) + slot_h,
+                end: row_top(*row + 1),
+            })
+            .collect();
+        let body_bottom = body_top + body_h - gap_h;
+        let segments = vertical_segments(body_top, body_bottom, &bands);
+        for idx in 0..days.len() {
+            for x in [column_x(idx), column_x(idx) + day_w] {
+                for segment in &segments {
+                    painter.line_segment(
+                        [egui::pos2(x, segment.start), egui::pos2(x, segment.end)],
+                        stroke,
+                    );
+                }
+            }
+        }
+        let line_left = rect.left() + outer_pad + time_w;
+        let line_right = line_left + day_count * (day_w + gap_w);
+        let boundary_y = |boundary: i32| {
+            if boundary <= 0 {
+                body_top + gap_h / 2.0
+            } else if boundary >= max_node {
+                body_bottom + gap_h / 2.0
+            } else if break_after_rows.contains(&(boundary - 1)) {
+                row_top(boundary)
+            } else {
+                row_top(boundary) - gap_h / 2.0
+            }
+        };
+        for y in (0..=max_node)
+            .map(boundary_y)
+            .chain(bands.iter().map(|band| band.start))
+        {
+            painter.line_segment(
+                [egui::pos2(line_left, y), egui::pos2(line_right, y)],
+                stroke,
+            );
+        }
+    }
+
     // 时间列节次标签(WeekGridWidgetProvider.kt:538-542、:642-669): 逐节 1..=maxNode, 中线
     // x + timeW / 2, 行顶与课卡同用 week_grid_row_top_px, 行高 slotH(:400)。六项节次表头偏好
     // 现与安卓同源读取(AppPrefs.kt:941-996 归一, prefs/store.rs:1133-1204 对位);
@@ -2336,7 +2414,6 @@ fn paint_week_grid_compact(
             }
         }
     }
-    let _ = body_h;
 }
 
 /// WeekGrid 宽档(Vertical/Horizontal): 壳走 wide_shell 已锁面, 恒静止。
