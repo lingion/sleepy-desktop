@@ -874,6 +874,8 @@ struct ShellApp {
     // 初值从 prefs 播种(read_segmented, 基线 remember getGridSubInfo/
     // getHolidayStyle 对位), 无对位键回退首项; 点击写穿 typed setter 并落盘。
     display_segments: HashMap<String, String>,
+    /// 已发给系统的主窗口标题, 语言变化后才重发。
+    window_title: String,
     general_high_refresh: bool,
     general_undo_state: sleepy_app::screens::mine::settings::general::UndoState,
     /// V09(M-156/I18N-07): 语言行下拉选择会话态, 跨帧记录展开/关闭阶段。
@@ -1399,6 +1401,7 @@ impl ShellApp {
             color_cache: CourseColorCache::new(),
             display_sliders: HashMap::new(),
             display_segments: HashMap::new(),
+            window_title: String::new(),
             general_high_refresh,
             general_undo_state,
             general_language_menu: ChoiceSession::idle(),
@@ -4193,6 +4196,16 @@ impl ShellApp {
     }
 }
 
+/// 主窗口标题取当前界面语言的应用名; 与已发出的相同时返回 None。
+fn next_window_title(sent: &mut String) -> Option<String> {
+    let title = resolve_string("app_name");
+    if *sent == title {
+        return None;
+    }
+    sent.clone_from(&title);
+    Some(title)
+}
+
 impl eframe::App for ShellApp {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         sleepy_app::host::back_input::map_mouse_back_to_escape(raw_input);
@@ -4247,6 +4260,10 @@ impl eframe::App for ShellApp {
         // resolve_string 调用(约 330 处)都跟随设置页当前语言, 而不是
         // 固定简体中文。语言未变时 set_ui_locale 内部不重复分配。
         set_ui_locale(&self.repo.prefs().get_language());
+        if let Some(title) = next_window_title(&mut self.window_title) {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
         // 主题注入 (义务8): prefs + OS 深浅 → ThemeResolution → egui Style,
         // 逐帧重解 (设置页改动下一帧生效), 无跨帧缓存。
         let os = EguiOsTheme(ui.ctx().system_theme());
@@ -24041,5 +24058,27 @@ mod week_display_refresh_edge_tests {
             shell_page_key(&[Subpage::ImportEntry]),
             shell_page_key(&[Subpage::ImportEntry, Subpage::ImportEntry]),
         );
+    }
+}
+
+#[cfg(test)]
+mod window_title_tests {
+    use super::{next_window_title, set_ui_locale};
+
+    #[test]
+    fn window_title_follows_ui_language() {
+        set_ui_locale("zh-CN");
+        let mut sent = String::new();
+        assert_eq!(
+            next_window_title(&mut sent),
+            Some("Sleepy 课程表".to_string())
+        );
+        assert_eq!(next_window_title(&mut sent), None);
+        set_ui_locale("en");
+        assert_eq!(
+            next_window_title(&mut sent),
+            Some("Sleepy Schedule".to_string())
+        );
+        set_ui_locale("zh-CN");
     }
 }
