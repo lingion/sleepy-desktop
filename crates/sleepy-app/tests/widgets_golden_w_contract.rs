@@ -1831,3 +1831,75 @@ fn two_day_capsule_follows_switch_in_every_column() {
         "今日小组件同受开关控制"
     );
 }
+
+fn tuesday_week_with(
+    appearance: sleepy_app::widgets::appearance::TodayWidgetAppearance,
+) -> WeekData {
+    let mut week = grid_week(&[(2, vec![course(1, 2, 1, 2)])]);
+    week.appearance = Some(appearance);
+    week
+}
+
+fn rects_sized(shapes: &[Shape], w: Option<f32>, h: f32) -> usize {
+    shapes
+        .iter()
+        .filter(|s| match s {
+            Shape::Rect(r) => {
+                (r.rect.height() - h).abs() < 0.01
+                    && w.is_none_or(|w| (r.rect.width() - w).abs() < 0.01)
+            }
+            _ => false,
+        })
+        .count()
+}
+
+/// 色标开关: 课块不画底色, 改画宽 3、高 20 的竖条(WidgetBitmapRenderers.kt:163-169)。
+#[test]
+fn course_marker_replaces_block_fill() {
+    use sleepy_app::widgets::appearance::TodayWidgetAppearance;
+    let plain = tuesday_week_with(TodayWidgetAppearance::default());
+    let shapes = form_frame(WidgetFamily::TwoDay, &plain, 300.0, 250.0);
+    assert_eq!(rects_sized(&shapes, None, 36.0), 1);
+    assert_eq!(rects_sized(&shapes, Some(3.0), 20.0), 0);
+    let marked = tuesday_week_with(TodayWidgetAppearance {
+        course_color_marker: true,
+        ..Default::default()
+    });
+    let shapes = form_frame(WidgetFamily::TwoDay, &marked, 300.0, 250.0);
+    assert_eq!(rects_sized(&shapes, None, 36.0), 0);
+    assert_eq!(rects_sized(&shapes, Some(3.0), 20.0), 1);
+}
+
+/// 背景全透明: 课块不画底色, 文字取极简档暖白(0xFFF8EB)。
+#[test]
+fn transparent_background_drops_block_fill_and_uses_minimal_ink() {
+    use sleepy_app::widgets::appearance::TodayWidgetAppearance;
+    let week = tuesday_week_with(TodayWidgetAppearance {
+        opacity: 0,
+        ..Default::default()
+    });
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    assert_eq!(rects_sized(&shapes, None, 36.0), 0);
+    let warm = Color32::from_rgb(0xFF, 0xF8, 0xEB);
+    let colors = text_colors(&shapes);
+    assert!(!colors.is_empty());
+    assert!(colors.iter().all(|(_, color)| *color == warm), "{colors:?}");
+}
+
+/// 课名加粗, 今日单栏 13(WidgetBitmapRenderers.kt:528), 两天单栏 10(:1513)。
+#[test]
+fn course_name_is_bold_at_android_size() {
+    use sleepy_app::render::widgets_paint::TODAY_ROW_STYLE;
+    assert_eq!(TODAY_ROW_STYLE.single_font, 13.0);
+    let week = tuesday_week_with(Default::default());
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    let bold = sleepy_app::theme::fonts::bold_family();
+    let found = shapes.iter().any(|s| match s {
+        Shape::Text(t) => t.galley.job.sections.iter().any(|section| {
+            section.format.font_id.family == bold
+                && (section.format.font_id.size - 10.0).abs() < 0.01
+        }),
+        _ => false,
+    });
+    assert!(found, "两天课名应为 10 号加粗");
+}
