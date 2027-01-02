@@ -890,3 +890,11 @@ fn change_bus_buffer_16_drops_oldest() {
     assert!(got[..6].iter().all(|k| k == KEY_GRID_EVENING_START));
     assert!(got[6..].iter().all(|k| k == KEY_GRID_ROW_SCALE));
 }
+
+#[test]
+fn close_to_tray_defaults_true_and_round_trips_false() {
+    let mut p = fresh();
+    assert!(p.is_close_to_tray());
+    p.set_close_to_tray(false);
+    assert!(!p.is_close_to_tray());
+}

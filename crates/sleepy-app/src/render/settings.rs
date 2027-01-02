@@ -1744,6 +1744,55 @@ pub fn show_general_page(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DesktopSwitches {
+    pub close_to_tray: bool,
+    pub autostart: bool,
+}
+
+pub fn show_general_desktop_rows(
+    ui: &mut egui::Ui,
+    scheme: &WakeUpColorScheme,
+    style: SettingsStyle,
+    switches: &mut DesktopSwitches,
+) {
+    ui.spacing_mut().item_spacing.y = CARD_GAP_DP;
+    styled_label(
+        ui,
+        "settings_desktop",
+        TypeToken::TitleSmall,
+        scheme.on_surface,
+    );
+    ui.push_id("settings_close_to_tray", |ui| {
+        ui.horizontal(|ui| {
+            ui.set_min_height(list_row_min_height(style, false));
+            styled_label(
+                ui,
+                "settings_close_to_tray",
+                TypeToken::BodyMedium,
+                scheme.on_surface,
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                material_switch(ui, scheme, &mut switches.close_to_tray);
+            });
+        });
+    });
+    ui.push_id("settings_autostart", |ui| {
+        ui.horizontal(|ui| {
+            ui.set_min_height(list_row_min_height(style, false));
+            styled_label(
+                ui,
+                "settings_autostart",
+                TypeToken::BodyMedium,
+                scheme.on_surface,
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                material_switch(ui, scheme, &mut switches.autostart);
+            });
+        });
+    });
+}
+
 /// 小组件设置页块间距(WidgetSettingsScreen.kt:142 LazyColumn spacedBy(12.dp))。
 const WIDGET_BLOCK_GAP_DP: f32 = 12.0;
 /// 高级标题上方额外留白(settingsSection 的 sectionGap-cardGap 补差在本页按单点

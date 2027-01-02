@@ -3430,6 +3430,15 @@ fn paint_settings_page_frame(
                         &mut high_refresh,
                         &mut undo_state,
                     );
+                    sleepy_app::render::settings::show_general_desktop_rows(
+                        ui,
+                        scheme,
+                        style,
+                        &mut sleepy_app::render::settings::DesktopSwitches {
+                            close_to_tray: true,
+                            autostart: false,
+                        },
+                    );
                 }
                 SettingsRoute::Appearance => {
                     let state = sleepy_app::render::settings::appearance_page::AppearancePageState {

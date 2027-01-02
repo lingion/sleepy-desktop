@@ -719,6 +719,14 @@ impl<S: PrefsStore> AppPrefs<S> {
         self.store.put_bool(KEY_HIGH_REFRESH, v);
     }
 
+    pub fn is_close_to_tray(&self) -> bool {
+        self.store.get_bool(KEY_CLOSE_TO_TRAY, true)
+    }
+
+    pub fn set_close_to_tray(&mut self, v: bool) {
+        self.store.put_bool(KEY_CLOSE_TO_TRAY, v);
+    }
+
     pub fn is_nav_dock(&self) -> bool {
         self.store.get_bool(KEY_NAV_DOCK, false)
     }
