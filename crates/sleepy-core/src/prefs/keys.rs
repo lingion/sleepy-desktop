@@ -1,4 +1,4 @@
-//! AppPrefs 93 键常量 + 每键类型与默认值表 (core-2)。
+//! AppPrefs 103 键常量 + 每键类型与默认值表 (core-2)。
 //! 安卓源: app/src/main/java/com/lingion/sleepy/util/AppPrefs.kt (基线 b356e2349)。
 //! 默认值以 getter 实码为准, 注释只是提示。
 
@@ -107,6 +107,16 @@ pub const DOCK_THEME_LIQUID_GLASS: &str = "liquid_glass";
 pub const KEY_PERIOD_HEADER_LAYOUT: &str = "period_header_layout";
 pub const KEY_PERIOD_HEADER_STYLE: &str = "period_header_style";
 pub const KEY_PERIOD_HEADER_HANGING: &str = "period_header_hanging";
+pub const KEY_PERIOD_HEADER_FONT_SCALE: &str = "period_header_font_scale";
+pub const KEY_PERIOD_HEADER_WIDTH_SCALE: &str = "period_header_width_scale";
+pub const KEY_GRID_NAME_TEXT_SCALE: &str = "grid_name_text_scale";
+pub const KEY_GRID_NAME_MAX_LINES: &str = "grid_name_max_lines";
+pub const KEY_GRID_NAME_POS_X: &str = "grid_name_pos_x";
+pub const KEY_GRID_NAME_POS_Y: &str = "grid_name_pos_y";
+pub const KEY_GRID_SUB_TEXT_SCALE: &str = "grid_sub_text_scale";
+pub const KEY_GRID_SUB_MAX_LINES: &str = "grid_sub_max_lines";
+pub const KEY_GRID_SUB_POS_X: &str = "grid_sub_pos_x";
+pub const KEY_GRID_SUB_POS_Y: &str = "grid_sub_pos_y";
 pub const KEY_PERIOD_HEADER_SHOW_X: &str = "period_header_show_x";
 pub const KEY_PERIOD_HEADER_HIDE_TIME: &str = "period_header_hide_time";
 pub const KEY_PERIOD_HEADER_TIME_ALIGNMENT: &str = "period_header_time_alignment";
@@ -177,8 +187,8 @@ macro_rules! stopped_spec {
     };
 }
 
-/// 93 键规格表, 顺序与 AppPrefs.kt 声明一致。
-pub const KEY_SPECS: [KeySpec; 93] = [
+/// 103 键规格表, 顺序与 AppPrefs.kt 声明一致。
+pub const KEY_SPECS: [KeySpec; 103] = [
     spec!(KEY_DARK, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_REMINDER, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_DAILY_ENABLED, BOOL, KeyDefault::Bool(true)),
@@ -338,6 +348,16 @@ pub const KEY_SPECS: [KeySpec; 93] = [
     spec!(KEY_PERIOD_HEADER_LAYOUT, STRING, KeyDefault::Str("legacy")),
     spec!(KEY_PERIOD_HEADER_STYLE, STRING, KeyDefault::Str("arabic")),
     spec!(KEY_PERIOD_HEADER_HANGING, FLOAT, KeyDefault::Float(0.0)),
+    spec!(KEY_PERIOD_HEADER_FONT_SCALE, FLOAT, KeyDefault::Float(1.0)),
+    spec!(KEY_PERIOD_HEADER_WIDTH_SCALE, FLOAT, KeyDefault::Float(1.0)),
+    spec!(KEY_GRID_NAME_TEXT_SCALE, FLOAT, KeyDefault::Float(1.0)),
+    spec!(KEY_GRID_NAME_MAX_LINES, INT, KeyDefault::Int(6)),
+    spec!(KEY_GRID_NAME_POS_X, FLOAT, KeyDefault::Float(0.5)),
+    spec!(KEY_GRID_NAME_POS_Y, FLOAT, KeyDefault::Float(0.5)),
+    spec!(KEY_GRID_SUB_TEXT_SCALE, FLOAT, KeyDefault::Float(1.0)),
+    spec!(KEY_GRID_SUB_MAX_LINES, INT, KeyDefault::Int(2)),
+    spec!(KEY_GRID_SUB_POS_X, FLOAT, KeyDefault::Float(0.5)),
+    spec!(KEY_GRID_SUB_POS_Y, FLOAT, KeyDefault::Float(1.0)),
     spec!(KEY_PERIOD_HEADER_SHOW_X, BOOL, KeyDefault::Bool(false)),
     spec!(KEY_PERIOD_HEADER_HIDE_TIME, BOOL, KeyDefault::Bool(false)),
     spec!(

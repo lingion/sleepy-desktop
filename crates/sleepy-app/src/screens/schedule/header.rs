@@ -218,6 +218,11 @@ pub const BASE_TIME_SP: f32 = 11.0;
 /// 三行总占高↔label 字号精确反比(:157): 2.5×time+1.25×label, time=label-1。
 const HEIGHT_TO_LABEL_RATIO: f32 = 3.75;
 
+/// labelSpForHeight(PeriodHeaderLayoutModel.kt:176): 三行行盒总高恰好等于卡高时的标签字号。
+pub fn label_sp_for_height(card_height_sp: f32) -> f32 {
+    (card_height_sp.max(1.0) + 2.5) / HEIGHT_TO_LABEL_RATIO
+}
+
 /// 卡片内边距单一真源(PeriodHeaderCellContent.kt:60), 预览/网格/widget 同源。
 pub const PERIOD_HEADER_CARD_PAD_DP: f32 = 3.0;
 
@@ -250,7 +255,7 @@ pub fn adaptive_font_compute(
     _time_max_width_sp: f32,
     _label_width_sp: f32,
 ) -> AdaptiveFont {
-    let height_cap = (card_height_sp.max(1.0) + 2.5) / HEIGHT_TO_LABEL_RATIO;
+    let height_cap = label_sp_for_height(card_height_sp);
     let label_size = if height_cap >= MIN_LABEL_SP {
         height_cap.min(MAX_LABEL_SP)
     } else {

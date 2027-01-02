@@ -5,6 +5,7 @@
 //! 落盘路径由 app 层注入 (JsonFilePrefs::open), core 不定路径。
 
 use super::codec::{PrefType, PrefValue};
+use super::grid_text::{clamp_period_header_scale, GridCardTextSpec, GridTextSpec};
 use super::holiday::{
     decode_overrides, decode_transfers, encode_overrides, encode_transfers,
     with_target_exclusivity, HolidayRange, HolidayTransferEntry,
@@ -1288,6 +1289,65 @@ impl<S: PrefsStore> AppPrefs<S> {
         self.store
             .put_float(KEY_PERIOD_HEADER_HANGING, value.clamp(-1.0, 1.0));
         self.emit(KEY_PERIOD_HEADER_HANGING);
+    }
+
+    pub fn get_period_header_font_scale(&self) -> f32 {
+        clamp_period_header_scale(self.store.get_float(KEY_PERIOD_HEADER_FONT_SCALE, 1.0))
+    }
+
+    pub fn set_period_header_font_scale(&mut self, value: f32) {
+        self.store.put_float(
+            KEY_PERIOD_HEADER_FONT_SCALE,
+            clamp_period_header_scale(value),
+        );
+        self.emit(KEY_PERIOD_HEADER_FONT_SCALE);
+    }
+
+    pub fn get_period_header_width_scale(&self) -> f32 {
+        clamp_period_header_scale(self.store.get_float(KEY_PERIOD_HEADER_WIDTH_SCALE, 1.0))
+    }
+
+    pub fn set_period_header_width_scale(&mut self, value: f32) {
+        self.store.put_float(
+            KEY_PERIOD_HEADER_WIDTH_SCALE,
+            clamp_period_header_scale(value),
+        );
+        self.emit(KEY_PERIOD_HEADER_WIDTH_SCALE);
+    }
+
+    pub fn get_grid_card_text(&self) -> GridCardTextSpec {
+        let d = GridCardTextSpec::default();
+        GridCardTextSpec {
+            name: GridTextSpec {
+                scale: self.store.get_float(KEY_GRID_NAME_TEXT_SCALE, d.name.scale),
+                max_lines: self
+                    .store
+                    .get_int(KEY_GRID_NAME_MAX_LINES, d.name.max_lines),
+                x: self.store.get_float(KEY_GRID_NAME_POS_X, d.name.x),
+                y: self.store.get_float(KEY_GRID_NAME_POS_Y, d.name.y),
+            },
+            sub: GridTextSpec {
+                scale: self.store.get_float(KEY_GRID_SUB_TEXT_SCALE, d.sub.scale),
+                max_lines: self.store.get_int(KEY_GRID_SUB_MAX_LINES, d.sub.max_lines),
+                x: self.store.get_float(KEY_GRID_SUB_POS_X, d.sub.x),
+                y: self.store.get_float(KEY_GRID_SUB_POS_Y, d.sub.y),
+            },
+        }
+        .clamped()
+    }
+
+    pub fn set_grid_card_text(&mut self, value: &GridCardTextSpec) {
+        let v = value.clamped();
+        self.store.put_float(KEY_GRID_NAME_TEXT_SCALE, v.name.scale);
+        self.store
+            .put_int(KEY_GRID_NAME_MAX_LINES, v.name.max_lines);
+        self.store.put_float(KEY_GRID_NAME_POS_X, v.name.x);
+        self.store.put_float(KEY_GRID_NAME_POS_Y, v.name.y);
+        self.store.put_float(KEY_GRID_SUB_TEXT_SCALE, v.sub.scale);
+        self.store.put_int(KEY_GRID_SUB_MAX_LINES, v.sub.max_lines);
+        self.store.put_float(KEY_GRID_SUB_POS_X, v.sub.x);
+        self.store.put_float(KEY_GRID_SUB_POS_Y, v.sub.y);
+        self.emit(KEY_GRID_NAME_TEXT_SCALE);
     }
 
     pub fn is_period_header_show_x(&self) -> bool {

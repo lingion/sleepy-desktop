@@ -6,8 +6,8 @@ use sleepy_core::prefs::codec::PrefType;
 use sleepy_core::prefs::keys::{self, KeyDefault, KEY_SPECS};
 
 #[test]
-fn key_table_has_exactly_93_unique_entries() {
-    assert_eq!(KEY_SPECS.len(), 93);
+fn key_table_has_exactly_103_unique_entries() {
+    assert_eq!(KEY_SPECS.len(), 103);
     let mut names: Vec<&str> = KEY_SPECS.iter().map(|s| s.key).collect();
     names.sort();
     let total = names.len();
@@ -16,8 +16,8 @@ fn key_table_has_exactly_93_unique_entries() {
 }
 
 #[test]
-fn all_93_key_literals_match_android_verbatim() {
-    let expected: [(&str, &str); 93] = [
+fn all_103_key_literals_match_android_verbatim() {
+    let expected: [(&str, &str); 103] = [
         ("KEY_DARK", "dark_mode"),
         ("KEY_REMINDER", "reminder_master"),
         ("KEY_DAILY_ENABLED", "daily_reminder"),
@@ -127,6 +127,16 @@ fn all_93_key_literals_match_android_verbatim() {
         ("KEY_PERIOD_HEADER_LAYOUT", "period_header_layout"),
         ("KEY_PERIOD_HEADER_STYLE", "period_header_style"),
         ("KEY_PERIOD_HEADER_HANGING", "period_header_hanging"),
+        ("KEY_PERIOD_HEADER_FONT_SCALE", "period_header_font_scale"),
+        ("KEY_PERIOD_HEADER_WIDTH_SCALE", "period_header_width_scale"),
+        ("KEY_GRID_NAME_TEXT_SCALE", "grid_name_text_scale"),
+        ("KEY_GRID_NAME_MAX_LINES", "grid_name_max_lines"),
+        ("KEY_GRID_NAME_POS_X", "grid_name_pos_x"),
+        ("KEY_GRID_NAME_POS_Y", "grid_name_pos_y"),
+        ("KEY_GRID_SUB_TEXT_SCALE", "grid_sub_text_scale"),
+        ("KEY_GRID_SUB_MAX_LINES", "grid_sub_max_lines"),
+        ("KEY_GRID_SUB_POS_X", "grid_sub_pos_x"),
+        ("KEY_GRID_SUB_POS_Y", "grid_sub_pos_y"),
         ("KEY_PERIOD_HEADER_SHOW_X", "period_header_show_x"),
         ("KEY_PERIOD_HEADER_HIDE_TIME", "period_header_hide_time"),
         (
@@ -294,6 +304,22 @@ fn all_93_key_literals_match_android_verbatim() {
     assert_eq!(keys::KEY_PERIOD_HEADER_LAYOUT, "period_header_layout");
     assert_eq!(keys::KEY_PERIOD_HEADER_STYLE, "period_header_style");
     assert_eq!(keys::KEY_PERIOD_HEADER_HANGING, "period_header_hanging");
+    assert_eq!(
+        keys::KEY_PERIOD_HEADER_FONT_SCALE,
+        "period_header_font_scale"
+    );
+    assert_eq!(
+        keys::KEY_PERIOD_HEADER_WIDTH_SCALE,
+        "period_header_width_scale"
+    );
+    assert_eq!(keys::KEY_GRID_NAME_TEXT_SCALE, "grid_name_text_scale");
+    assert_eq!(keys::KEY_GRID_NAME_MAX_LINES, "grid_name_max_lines");
+    assert_eq!(keys::KEY_GRID_NAME_POS_X, "grid_name_pos_x");
+    assert_eq!(keys::KEY_GRID_NAME_POS_Y, "grid_name_pos_y");
+    assert_eq!(keys::KEY_GRID_SUB_TEXT_SCALE, "grid_sub_text_scale");
+    assert_eq!(keys::KEY_GRID_SUB_MAX_LINES, "grid_sub_max_lines");
+    assert_eq!(keys::KEY_GRID_SUB_POS_X, "grid_sub_pos_x");
+    assert_eq!(keys::KEY_GRID_SUB_POS_Y, "grid_sub_pos_y");
     assert_eq!(keys::KEY_PERIOD_HEADER_SHOW_X, "period_header_show_x");
     assert_eq!(keys::KEY_PERIOD_HEADER_HIDE_TIME, "period_header_hide_time");
     assert_eq!(
@@ -333,7 +359,7 @@ fn all_93_key_literals_match_android_verbatim() {
 
 #[test]
 fn every_key_type_and_default_matches_getter_code() {
-    let expected: [(&str, PrefType, KeyDefault); 93] = [
+    let expected: [(&str, PrefType, KeyDefault); 103] = [
         ("dark_mode", PrefType::BOOL, KeyDefault::Bool(false)),
         ("reminder_master", PrefType::BOOL, KeyDefault::Bool(false)),
         ("daily_reminder", PrefType::BOOL, KeyDefault::Bool(true)),
@@ -582,6 +608,32 @@ fn every_key_type_and_default_matches_getter_code() {
             PrefType::FLOAT,
             KeyDefault::Float(0.0),
         ),
+        (
+            "period_header_font_scale",
+            PrefType::FLOAT,
+            KeyDefault::Float(1.0),
+        ),
+        (
+            "period_header_width_scale",
+            PrefType::FLOAT,
+            KeyDefault::Float(1.0),
+        ),
+        (
+            "grid_name_text_scale",
+            PrefType::FLOAT,
+            KeyDefault::Float(1.0),
+        ),
+        ("grid_name_max_lines", PrefType::INT, KeyDefault::Int(6)),
+        ("grid_name_pos_x", PrefType::FLOAT, KeyDefault::Float(0.5)),
+        ("grid_name_pos_y", PrefType::FLOAT, KeyDefault::Float(0.5)),
+        (
+            "grid_sub_text_scale",
+            PrefType::FLOAT,
+            KeyDefault::Float(1.0),
+        ),
+        ("grid_sub_max_lines", PrefType::INT, KeyDefault::Int(2)),
+        ("grid_sub_pos_x", PrefType::FLOAT, KeyDefault::Float(0.5)),
+        ("grid_sub_pos_y", PrefType::FLOAT, KeyDefault::Float(1.0)),
         (
             "period_header_show_x",
             PrefType::BOOL,
