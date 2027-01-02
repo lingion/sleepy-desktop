@@ -165,6 +165,19 @@ impl WidgetWeekSource {
         out
     }
 
+    /// 三天窗口取课(WidgetCompactWindow.kt:30-41): 未调休且早于学期的日期预览第 1 周周课, 其余按真实日期。
+    pub fn compact_courses_on(&self, date: NaiveDate) -> Vec<Course> {
+        if course_date_for_date(date, &self.transfers) == Some(date)
+            && semester_status(&self.table.start_date, self.table.max_week, date)
+                == SemesterStatus::BeforeStart
+        {
+            let mut out = self.courses_for(date.weekday().number_from_monday() as i32, 1);
+            out.retain(|course| course.fixed_date.is_none());
+            return out;
+        }
+        self.courses_on(date, false)
+    }
+
     /// coursesFor(:43-47)。
     pub fn courses_for(&self, day_of_week: i32, week: i32) -> Vec<Course> {
         let mut out: Vec<Course> = self

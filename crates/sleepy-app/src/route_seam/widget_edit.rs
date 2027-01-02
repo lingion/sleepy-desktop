@@ -122,7 +122,7 @@ impl WidgetEdits {
                     let mut day = DayData::new(
                         date,
                         date.weekday().number_from_monday() as i32,
-                        source.courses_on(date, false),
+                        source.compact_courses_on(date),
                         source.table_for(date).time_json,
                     );
                     day.is_grey = is_grey(date);
@@ -925,5 +925,63 @@ mod tests {
             .compact_window;
         assert!(days.iter().any(|day| day.is_grey));
         assert!(days.iter().all(|day| day.is_grey == (day.day_of_week >= 6)));
+    }
+
+    #[test]
+    fn compact_window_previews_first_week_before_term() {
+        let (mut app, _, id) = fixture("WeekListSmallWidgetReceiver");
+        app.test_now = Some(
+            NaiveDate::from_ymd_opt(2026, 8, 31)
+                .unwrap()
+                .and_hms_opt(10, 0, 0)
+                .unwrap(),
+        );
+        open(&mut app, id);
+        let scheme = sleepy_app::theme::palette::light_scheme();
+        let table_id = app
+            .repo
+            .insert_table(sleepy_core::model::TimeTable {
+                name: "甲".to_owned(),
+                start_date: "2026-09-07".to_owned(),
+                max_week: 20,
+                nodes_per_day: 12,
+                time_json: sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned(),
+                created_at: 100,
+                ..sleepy_core::model::TimeTable::default()
+            })
+            .unwrap();
+        sleepy_jw::pipeline::preview::ScheduleImportStore::insert_courses(
+            &mut app.repo,
+            &[sleepy_core::model::Course {
+                table_id,
+                course_name: "预习课".to_owned(),
+                day: 1,
+                start_node: 1,
+                step: 2,
+                start_week: 1,
+                end_week: 16,
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+        dispatch(&mut app, id, EditPaintAction::BindTable(Some(table_id)));
+        rebuild_edit_preview(&mut app, &scheme, false, id);
+        let days = &app
+            .widget_edits
+            .preview
+            .as_ref()
+            .unwrap()
+            .week
+            .compact_window;
+        let first = NaiveDate::from_ymd_opt(2026, 8, 31).unwrap();
+        assert!(days.iter().any(|day| day.date == first), "窗口应含 8-31");
+        for day in days {
+            let names: Vec<&str> = day.courses.iter().map(|c| c.course_name.as_str()).collect();
+            if day.date == first {
+                assert_eq!(names, ["预习课"]);
+            } else {
+                assert!(names.is_empty(), "{}: {names:?}", day.date);
+            }
+        }
     }
 }
