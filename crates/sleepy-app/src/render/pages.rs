@@ -19,7 +19,7 @@ use crate::screens::schedule::grid::{
 };
 use crate::screens::today::model::{
     course_card, current_day_name, empty_state, ongoing_course_ids, section_action, section_title,
-    semester_status_label, today_header, EmptyState, TodayViewModel,
+    today_header, EmptyState, TodayViewModel,
 };
 
 // ---- 管理 tab 文案(strings.xml zh, 行号按基线 values-zh-rCN/strings.xml) ----
@@ -47,10 +47,6 @@ pub const MANAGE_PERIOD_TABLES_SUB: &str = "添加、修改或删除作息表";
 /// :66/:67 备份与导出。
 pub const MANAGE_EXPORT: &str = "备份与导出";
 pub const MANAGE_EXPORT_SUB: &str = "导出课表/作息表";
-/// :563 today_no_course。
-pub const TODAY_NO_COURSE: &str = "今日无课程";
-/// :857 today_semester_out_hint。
-pub const TODAY_SEMESTER_OUT_HINT: &str = "学期范围外，课程仅供参考";
 
 /// 管理 tab 帧动作(子页路由归宿主)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,19 +81,14 @@ pub fn manage_table_summary(
     }
 }
 
-/// 今日空态文案(EmptyToday, TodayScreen.kt:505-535 + strings.xml)。
-pub fn today_empty_message(state: EmptyState) -> (&'static str, Option<&'static str>) {
-    match state {
-        EmptyState::NoCourseToday => (TODAY_NO_COURSE, None),
-        EmptyState::SemesterNotStarted => (
-            semester_status_label(crate::desktop::reminder::SemesterStatus::BeforeStart),
-            Some(TODAY_SEMESTER_OUT_HINT),
-        ),
-        EmptyState::SemesterEnded => (
-            semester_status_label(crate::desktop::reminder::SemesterStatus::AfterEnd),
-            Some(TODAY_SEMESTER_OUT_HINT),
-        ),
-    }
+/// 今日空态文案(EmptyToday, TodayScreen.kt:493-549)。
+pub fn today_empty_message(state: EmptyState) -> (String, String) {
+    let (title_key, hint_key) = match state {
+        EmptyState::NoCourseToday => ("schedule_no_course_today", "today_no_course"),
+        EmptyState::SemesterNotStarted => ("semester_not_started", "today_semester_out_hint"),
+        EmptyState::SemesterEnded => ("semester_ended", "today_semester_out_hint"),
+    };
+    (resolve_string(title_key), resolve_string(hint_key))
 }
 
 fn label(ui: &mut Ui, text: &str, size: f32, color: Color32) {
@@ -269,12 +260,38 @@ pub fn show_today_page(
                         });
                     if model.courses.is_empty() {
                         let (title, hint) = today_empty_message(empty_state(model));
-                        ui.vertical_centered(|ui| {
-                            label(ui, title, 16.0, scheme.on_surface_variant);
-                            if let Some(hint) = hint {
-                                label(ui, hint, 12.0, scheme.on_surface_variant);
-                            }
-                        });
+                        egui::Frame::new()
+                            .fill(scheme.surface_container)
+                            .corner_radius(header_corner)
+                            .inner_margin(egui::Margin::same(32))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.vertical_centered(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 12.0;
+                                    let (icon_rect, _) =
+                                        ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+                                    crate::render::icons::paint_icon(
+                                        ui.painter(),
+                                        &crate::render::icons::SCHEDULE_OUTLINED,
+                                        icon_rect,
+                                        scheme.on_surface_variant,
+                                    );
+                                    token_label(
+                                        ui,
+                                        &title,
+                                        crate::theme::type_scale::TypeToken::TitleMedium,
+                                        scheme.on_surface,
+                                        false,
+                                    );
+                                    token_label(
+                                        ui,
+                                        &hint,
+                                        crate::theme::type_scale::TypeToken::BodyMedium,
+                                        scheme.on_surface_variant,
+                                        false,
+                                    );
+                                });
+                            });
                         return;
                     }
                     // SectionHead(:150-152)。

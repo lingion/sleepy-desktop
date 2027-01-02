@@ -6,8 +6,8 @@
 
 use sleepy_app::render::pages::{
     manage_table_summary, today_empty_message, MANAGE_NO_TABLE, MANAGE_NO_TABLE_HINT,
-    TODAY_NO_COURSE, TODAY_SEMESTER_OUT_HINT,
 };
+use sleepy_app::render::strings::set_ui_locale;
 use sleepy_app::screens::today::model::EmptyState;
 use sleepy_core::model::TimeTable;
 
@@ -39,22 +39,28 @@ fn manage_summary_without_table_shows_empty_hint() {
 }
 
 #[test]
-fn today_empty_message_no_course_has_no_hint() {
+fn today_empty_message_no_course_has_title_and_hint() {
     let (title, hint) = today_empty_message(EmptyState::NoCourseToday);
-    assert_eq!(title, TODAY_NO_COURSE);
-    assert_eq!(title, "今日无课程");
-    assert!(hint.is_none());
+    assert_eq!(title, "今天没有课哦");
+    assert_eq!(hint, "今日无课程");
 }
 
 #[test]
 fn today_empty_message_semester_out_carries_reference_hint() {
     let (before, before_hint) = today_empty_message(EmptyState::SemesterNotStarted);
     assert_eq!(before, "学期未开始");
-    assert_eq!(before_hint, Some(TODAY_SEMESTER_OUT_HINT));
-    assert_eq!(before_hint, Some("学期范围外，课程仅供参考"));
+    assert_eq!(before_hint, "学期范围外，课程仅供参考");
     let (after, after_hint) = today_empty_message(EmptyState::SemesterEnded);
     assert_eq!(after, "学期已结束");
-    assert_eq!(after_hint, Some(TODAY_SEMESTER_OUT_HINT));
+    assert_eq!(after_hint, "学期范围外，课程仅供参考");
+}
+
+#[test]
+fn today_empty_message_follows_ui_language() {
+    set_ui_locale("en");
+    let (title, _) = today_empty_message(EmptyState::NoCourseToday);
+    set_ui_locale("zh-CN");
+    assert_eq!(title, "No classes today");
 }
 
 // ==================== 修复轮 P2-3: 今日页字阶/透明度/前景色 ====================
@@ -71,6 +77,10 @@ mod today_page_fix {
     const DARK_ARGB: u32 = 0xFF303F9F;
 
     fn model() -> sleepy_app::screens::today::model::TodayViewModel {
+        model_with_courses(true)
+    }
+
+    fn model_with_courses(with_courses: bool) -> sleepy_app::screens::today::model::TodayViewModel {
         let course = Course {
             id: 1,
             day: 1,
@@ -93,7 +103,11 @@ mod today_page_fix {
                 ..TimeTable::default()
             }),
             current_week: 14,
-            courses: vec![course],
+            courses: if with_courses {
+                vec![course]
+            } else {
+                Vec::new()
+            },
             time_json: Some(sleepy_core::time_table::DEFAULT_TIME_JSON.to_owned()),
             ..TodayInput::default()
         };
@@ -106,10 +120,14 @@ mod today_page_fix {
     }
 
     fn record(argb: u32) -> Rec {
+        record_with(argb, true)
+    }
+
+    fn record_with(argb: u32, with_courses: bool) -> Rec {
         let ctx = Context::default();
         install_fonts(&ctx);
         let scheme = light_scheme();
-        let m = model();
+        let m = model_with_courses(with_courses);
         let now = NaiveDate::from_ymd_opt(2026, 12, 7)
             .unwrap()
             .and_hms_opt(7, 0, 0)
@@ -296,6 +314,36 @@ mod today_page_fix {
         assert_ne!(
             fg, scheme.on_surface,
             "暗色 onSurface 为浅字, 浅底浅字不可读"
+        );
+    }
+
+    #[test]
+    fn today_empty_state_draws_card_with_title_and_hint() {
+        let scheme = light_scheme();
+        let rec = record_with(0xFFFFF8EB, false);
+        let title = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t == "今天没有课哦")
+            .expect("空态标题");
+        assert_eq!(title.1, scheme.on_surface, "空态标题色 onSurface");
+        let hint = rec
+            .texts
+            .iter()
+            .find(|(t, ..)| t == "今日无课程")
+            .expect("空态副文");
+        assert_eq!(
+            hint.1, scheme.on_surface_variant,
+            "空态副文色 onSurfaceVariant"
+        );
+        let cards = rec
+            .rects
+            .iter()
+            .filter(|(fill, corner)| *fill == scheme.surface_container && *corner != 0)
+            .count();
+        assert!(
+            cards >= 2,
+            "头卡与空态卡应各为圆角 surfaceContainer 矩形, 实际 {cards}"
         );
     }
 }
