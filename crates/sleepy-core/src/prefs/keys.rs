@@ -98,6 +98,7 @@ pub const KEY_WIDGET_SCROLL_ENABLED: &str = "widget_scroll_enabled";
 pub const KEY_UPDATE_CHECK_ENABLED: &str = "update_check_enabled";
 pub const KEY_UPDATE_NOTICE_DISMISSED_VERSION: &str = "update_notice_dismissed_version";
 pub const KEY_HIGH_REFRESH: &str = "high_refresh_rate";
+pub const KEY_CLOSE_TO_TRAY: &str = "desktop_close_to_tray";
 pub const KEY_NAV_DOCK: &str = "nav_dock";
 pub const KEY_UI_STYLE: &str = "ui_style";
 /// Legacy read-only migration source。
