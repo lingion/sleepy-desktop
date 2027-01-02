@@ -84,6 +84,8 @@ jobs:
             container: ""
           - os: ubuntu-latest
             container: ubuntu:22.04
+          - os: macos-latest
+            container: ""
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container || '' }}
     steps:
@@ -129,6 +131,9 @@ jobs:
           - os: ubuntu-latest
             container: ubuntu:22.04
             artifact: linux-deb-appimage
+          - os: macos-latest
+            container: ""
+            artifact: macos-universal
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container || '' }}
     steps:
@@ -148,7 +153,31 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: build release
+        if: matrix.os != 'macos-latest'
         run: cargo build --release -p sleepy-app
+      - name: build release (macOS universal)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release -p sleepy-app --target aarch64-apple-darwin
+          cargo build --release -p sleepy-app --target x86_64-apple-darwin
+          mkdir -p target/universal
+          lipo -create -output target/universal/sleepy-app \
+            target/aarch64-apple-darwin/release/sleepy-app \
+            target/x86_64-apple-darwin/release/sleepy-app
+          bash packaging/macos/build_dmg.sh target/universal/sleepy-app dist
+          bash packaging/macos/launch_check.sh dist/Sleepy-*-macos-universal.dmg launch-check
+      - name: upload macOS launch check
+        if: always() && matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-launch-check
+          path: launch-check/*
+          if-no-files-found: warn
       - name: package windows portable zip
         if: matrix.os == 'windows-latest'
         shell: pwsh
