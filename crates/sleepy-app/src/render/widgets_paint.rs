@@ -1724,7 +1724,7 @@ fn paint_week_family_columns(
                 painter,
                 &chip_text,
                 dp(font_size(TypeToken::Micro)),
-                FontFamily::Proportional,
+                crate::theme::fonts::bold_family(),
                 chip_color,
             );
             painter.galley(

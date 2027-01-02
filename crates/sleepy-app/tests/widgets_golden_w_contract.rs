@@ -2033,3 +2033,28 @@ fn week_grid_follows_holiday_style_preference() {
         "删除线样式应改变灰日课名的画法"
     );
 }
+
+/// WidgetBitmapRenderers.kt:975-990 与 :1296-1322: 胶囊文字沿用星期标题的粗体画笔。
+#[test]
+fn week_family_count_pill_text_is_bold() {
+    let week = wednesday_only_week();
+    for family in [WidgetFamily::WeekList, WidgetFamily::WeekView] {
+        let shapes = form_frame(family, &week, 300.0, 250.0);
+        let families: Vec<egui::FontFamily> = shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text(text) if text.galley.text().ends_with(" 门") => {
+                    Some(text.galley.job.sections[0].format.font_id.family.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!families.is_empty(), "{family:?} 应画出课程数胶囊");
+        assert!(
+            families
+                .iter()
+                .all(|f| *f == sleepy_app::theme::fonts::bold_family()),
+            "{family:?} 胶囊文字应为粗体: {families:?}"
+        );
+    }
+}
