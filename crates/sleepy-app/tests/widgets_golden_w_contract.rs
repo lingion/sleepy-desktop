@@ -1952,3 +1952,84 @@ fn week_list_pills_use_color_passed_by_host() {
         "课程胶囊底色应为传入的 {expected:?}, 实际 {pills:?}"
     );
 }
+
+/// 画面上全部文字按绘制顺序连起来(周网格逐字竖排, 单字断言不受拆行影响)。
+fn joined_text(shapes: &[Shape]) -> String {
+    shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Text(text) => Some(text.galley.text().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 安卓 AppPrefs.isWidgetUseAlias 默认 false: 各族默认显示原名, 打开开关后显示别名。
+#[test]
+fn widget_forms_follow_use_alias_preference() {
+    let named = |id: i64, day: i32| Course {
+        course_name: "甲".to_string(),
+        alias: "乙".to_string(),
+        ..course(id, day, 5, 2)
+    };
+    let week = grid_week(&[(1, vec![named(1, 1)]), (2, vec![named(2, 2)])]);
+    let mut alias_on = JsonFilePrefs::in_memory();
+    alias_on.put_bool(sleepy_core::prefs::keys::KEY_WIDGET_USE_ALIAS, true);
+    for family in [
+        WidgetFamily::WeekGridSmall,
+        WidgetFamily::TwoDay,
+        WidgetFamily::WeekList,
+        WidgetFamily::WeekView,
+        WidgetFamily::WeekGrid,
+    ] {
+        let plain = joined_text(&form_frame(family, &week, 300.0, 250.0));
+        assert!(
+            plain.contains('甲') && !plain.contains('乙'),
+            "{family:?} 默认应显示原名: {plain}"
+        );
+        let aliased = joined_text(&form_frame_with_prefs(
+            family, &week, 300.0, 250.0, &alias_on,
+        ));
+        assert!(
+            aliased.contains('乙') && !aliased.contains('甲'),
+            "{family:?} 开关打开应显示别名: {aliased}"
+        );
+    }
+}
+
+/// WeekGridWidgetProvider.kt:240: 隐藏时间开关打开后, 节次列只剩节次号。
+#[test]
+fn week_grid_follows_hide_time_preference() {
+    let week = standard_week();
+    let shown = joined_text(&form_frame(WidgetFamily::WeekGrid, &week, 300.0, 250.0));
+    assert!(shown.contains(':'), "默认应画节次时间: {shown}");
+    let mut hidden = JsonFilePrefs::in_memory();
+    hidden.put_bool(sleepy_core::prefs::keys::KEY_PERIOD_HEADER_HIDE_TIME, true);
+    let text = joined_text(&form_frame_with_prefs(
+        WidgetFamily::WeekGrid,
+        &week,
+        300.0,
+        250.0,
+        &hidden,
+    ));
+    assert!(!text.contains(':'), "隐藏时间后不应再画时间: {text}");
+}
+
+/// WeekGridWidgetProvider.kt:762: 灰日课名删除线由节假日样式偏好决定。
+#[test]
+fn week_grid_follows_holiday_style_preference() {
+    let mut week = standard_week();
+    for day in week.days.iter_mut().chain(week.compact_window.iter_mut()) {
+        day.is_grey = true;
+    }
+    let frame = |style: &str| {
+        let mut prefs = JsonFilePrefs::in_memory();
+        prefs.put_string(sleepy_core::prefs::keys::KEY_HOLIDAY_STYLE, style);
+        form_frame_with_prefs(WidgetFamily::WeekGrid, &week, 300.0, 250.0, &prefs)
+    };
+    assert!(frame("grey") == frame("grey"), "同一偏好两帧应一致");
+    assert!(
+        frame("grey") != frame("strikethrough"),
+        "删除线样式应改变灰日课名的画法"
+    );
+}
