@@ -1,7 +1,7 @@
 //! 课程编辑批修复轮 3: 绘制层发射点持久回归锁(egui 逐帧探针, 纯 CPU 无窗口)。
 //! 复审记档"三处发射点无持久回归锁"收口:
 //! 1. 取消钮两态×busy 门禁四格(基线 OccurrenceEditor.kt:135 两态一律 if(!busy));
-//! 2. 日期行 TextEdit 粘贴整串 → 解析闸发射/拒发 SetDate;
+//! 2. 日期卡片点开日期弹窗, 选中确定发射 SetDate;
 //! 3. 周次幽灵绘制发射(initial_start_week/initial_end_week 有值才画, 新卡永不画;
 //!    beeb5bd 模型锁只锁判据函数, 本文件锁绘制层真实发射路径, 不重复)。
 
@@ -358,95 +358,48 @@ fn delete_menu_busy_does_not_emit_delete() {
     );
 }
 
-// ---- 2. 日期行粘贴整串 → 解析闸 ----
-
-fn paste_date(c: &Context, ed: &mut OccurrenceEditor, payload: &str) -> Vec<OccurrenceEditAction> {
-    let scheme = light_scheme();
-    let base = base_input();
-    let mut warm = c.run_ui(base.clone(), |ui| {
-        show_occurrence_editor(ui, &scheme, ed, false);
-    });
-    warm.textures_delta.clear();
-    let mut first = c.run_ui(base.clone(), |ui| {
-        show_occurrence_editor(ui, &scheme, ed, false);
-    });
-    first.textures_delta.clear();
-    let pos = text_pos(&first, "2026-09-21");
-    // 帧2: 点击聚焦日期 TextEdit。
-    let focus = RawInput {
-        events: vec![
-            Event::PointerMoved(pos),
-            Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed: true,
-                modifiers: Modifiers::default(),
-            },
-            Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed: false,
-                modifiers: Modifiers::default(),
-            },
-        ],
-        ..base.clone()
-    };
-    let mut mid = c.run_ui(focus, |ui| {
-        show_occurrence_editor(ui, &scheme, ed, false);
-    });
-    mid.textures_delta.clear();
-    // 帧3: 全选 + 粘贴整串。
-    let paste = RawInput {
-        events: vec![
-            // egui 全选绑定 = Key::A + modifiers.command(平台规范键, macOS=CMD)。
-            Event::Key {
-                key: Key::A,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::COMMAND,
-            },
-            Event::Key {
-                key: Key::A,
-                physical_key: None,
-                pressed: false,
-                repeat: false,
-                modifiers: Modifiers::COMMAND,
-            },
-            Event::Paste(payload.to_owned()),
-        ],
-        ..base
-    };
-    let mut actions = Vec::new();
-    let mut out = c.run_ui(paste, |ui| {
-        actions = show_occurrence_editor(ui, &scheme, ed, false);
-    });
-    out.textures_delta.clear();
-    actions
-}
+// ---- 2. 日期卡片 → 日期弹窗 ----
 
 #[test]
-fn date_row_paste_valid_full_string_emits_set_date() {
+fn date_card_picks_a_day_and_emits_set_date() {
     let c = ctx();
     let mut ed = editor(true, false);
-    let actions = paste_date(&c, &mut ed, "2026-09-23");
+    click_text(&c, &mut ed, "2026年9月21日星期一");
+    assert!(ed.date_picker.is_some(), "点日期卡片应打开日期弹窗");
+    click_text(&c, &mut ed, "23");
+    let actions = click_text(&c, &mut ed, &resolve_string("ok"));
     assert!(
         actions.contains(&OccurrenceEditAction::SetDate(date("2026-09-23"))),
-        "粘贴合法整串发射 SetDate: {actions:?}"
+        "选中 23 日后点确定应发射 SetDate: {actions:?}"
+    );
+    assert!(ed.date_picker.is_none(), "确定后日期弹窗应关闭");
+}
+
+#[test]
+fn escape_closes_only_the_date_picker() {
+    let c = ctx();
+    let mut ed = editor(true, false);
+    click_text(&c, &mut ed, "2026年9月21日星期一");
+    assert!(ed.date_picker.is_some(), "点日期卡片应打开日期弹窗");
+    let actions = press_escape(&c, &mut ed);
+    assert!(
+        !actions.contains(&OccurrenceEditAction::Dismiss),
+        "日期弹窗开着时按 Esc 只关日期弹窗: {actions:?}"
+    );
+    assert!(ed.date_picker.is_none(), "按 Esc 后日期弹窗应关闭");
+    let actions = press_escape(&c, &mut ed);
+    assert!(
+        actions.contains(&OccurrenceEditAction::Dismiss),
+        "日期弹窗关闭后再按 Esc 应关闭整个面板: {actions:?}"
     );
 }
 
 #[test]
-fn date_row_paste_invalid_string_does_not_emit() {
+fn date_card_is_inert_while_busy() {
     let c = ctx();
-    let mut ed = editor(true, false);
-    let actions = paste_date(&c, &mut ed, "bad");
-    assert!(
-        !actions
-            .iter()
-            .any(|a| matches!(a, OccurrenceEditAction::SetDate(_))),
-        "非法串不发射(parse 闸): {actions:?}"
-    );
+    let mut ed = editor(true, true);
+    click_text(&c, &mut ed, "2026年9月21日星期一");
+    assert!(ed.date_picker.is_none(), "忙时点日期卡片不打开日期弹窗");
 }
 
 // ---- 3. 周次幽灵绘制发射(beeb5bd 模型锁的绘制路径补锁) ----

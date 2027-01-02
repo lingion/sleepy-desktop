@@ -3506,21 +3506,6 @@ pub enum OccurrenceEditAction {
     SetDate(chrono::NaiveDate),
 }
 
-/// 修复轮 2 P2: 日期行编辑闸 — 合法 yyyy-MM-dd 且与当前值不同才发 SetDate。
-/// 基线日期行 onClick → DatePicker(OccurrenceEditor.kt:158-175), selectableDates 拒
-/// 非学期内日期; 桌面以最小文本编辑+解析闸对位(控制器裁决允许的等价交互)。
-pub fn date_edit_action(raw: &str, current: chrono::NaiveDate) -> Option<OccurrenceEditAction> {
-    let parsed = chrono::NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d").ok()?;
-    // SMART 解析同口径: 非法月日拒(如 02-31)。
-    if parsed.format("%Y-%m-%d").to_string() != raw.trim() {
-        return None;
-    }
-    if parsed == current {
-        return None;
-    }
-    Some(OccurrenceEditAction::SetDate(parsed))
-}
-
 /// 单次课面板里的全宽色块按钮: 可见高至少 40, 点击区至少 48, 禁用时按 Material 规则变灰。
 fn occurrence_tonal_button(
     ui: &mut Ui,
@@ -3568,6 +3553,69 @@ fn occurrence_tonal_button(
     response.clicked()
 }
 
+/// 单次课表单的日期卡片: 整行可点, 左侧标签与完整日期, 右侧日历图标。
+fn occurrence_date_card(
+    ui: &mut Ui,
+    scheme: &WakeUpColorScheme,
+    glass: bool,
+    date: chrono::NaiveDate,
+    enabled: bool,
+) -> bool {
+    use crate::screens::mine::settings::layout::{group_corner_dp, SettingsStyle};
+    let label = resolve_string("occurrence_date");
+    let locale = crate::render::strings::current_ui_locale();
+    let value = crate::render::date_time_pickers::full_date_text(date, &locale);
+    let width = ui.available_width();
+    let text_width = (width - 32.0 - 12.0 - 24.0).max(0.0);
+    let layout = |text: &str, token: TypeToken, color: Color32| {
+        let mut format = text_format(token);
+        format.color = color;
+        let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
+        job.wrap.max_width = text_width;
+        ui.painter().layout_job(job)
+    };
+    let label_galley = layout(&label, TypeToken::LabelMedium, scheme.on_surface_variant);
+    let value_galley = layout(&value, TypeToken::BodyLarge, scheme.on_surface);
+    let text_height = label_galley.size().y + value_galley.size().y;
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, text_height.max(24.0) + 32.0), sense);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("{label} {value}"))
+    });
+    let style = SettingsStyle::resolve(glass, glass);
+    ui.painter()
+        .rect_filled(rect, group_corner_dp(style), scheme.surface_container);
+    let text_top = rect.center().y - text_height / 2.0;
+    let text_left = rect.left() + 16.0;
+    let label_height = label_galley.size().y;
+    ui.painter().galley(
+        egui::pos2(text_left, text_top),
+        label_galley,
+        scheme.on_surface_variant,
+    );
+    ui.painter().galley(
+        egui::pos2(text_left, text_top + label_height),
+        value_galley,
+        scheme.on_surface,
+    );
+    let icon = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - 16.0 - 12.0, rect.center().y),
+        egui::vec2(24.0, 24.0),
+    );
+    crate::render::icons::paint_icon(
+        ui.painter(),
+        &crate::render::icons::CALENDAR_MONTH_TAB,
+        icon,
+        scheme.primary,
+    );
+    response.clicked()
+}
+
 /// 单次课调整弹窗(OccurrenceEditor ModalBottomSheet :135-243):
 /// 菜单态(调整本次/删除本次) vs 表单态(日期/节次滑杆或文本框/自定义时间/地点/保存)。
 /// 决策全消费 screens/edit::occurrence_editor 已锁模型。
@@ -3596,6 +3644,7 @@ pub fn show_occurrence_editor(
     } else {
         sleepy_core::prefs::store::UiStyle::Classic
     };
+    let picker_was_open = editor.date_picker.is_some();
     let sheet = crate::render::sheet_shell::show_bottom_sheet_with_material(
         &ctx,
         scheme,
@@ -3674,30 +3723,13 @@ pub fn show_occurrence_editor(
                         }
                     } else {
                         // 表单态: 日期 + 节次(标准域滑杆/非常规文本框) + 自定义时间 + 地点。
-                        // 修复轮 2 P2: 日期行可编辑(基线 :158-175 可点开日期选择器)。
-                        {
-                            let date_label = resolve_string("occurrence_date");
-                            let mut date_text = editor.date.format("%Y-%m-%d").to_string();
-                            if crate::render::filled_text_field::filled_text_field(
-                                ui,
-                                scheme,
-                                &mut date_text,
-                                crate::render::filled_text_field::FilledTextFieldOptions {
-                                    label: Some(&date_label),
-                                    supporting_text: Some("yyyy-MM-dd"),
-                                    enabled: !editor.busy,
-                                    width: Some(160.0),
-                                    id_salt: Some("occurrence_date"),
-                                    ..Default::default()
-                                },
-                            )
-                            .text
-                            .changed()
-                            {
-                                if let Some(a) = date_edit_action(&date_text, editor.date) {
-                                    actions.push(a);
-                                }
-                            }
+                        if occurrence_date_card(ui, scheme, glass, editor.date, !editor.busy) {
+                            editor.date_picker = Some(
+                                crate::render::date_time_pickers::DatePickerState::from_value(
+                                    &editor.date.format("%Y-%m-%d").to_string(),
+                                    chrono::Local::now().date_naive(),
+                                ),
+                            );
                         }
                         if editor.standard_range {
                             // 标准区间卡: 双头滑杆替换两文本框(:176-205, 用户裁决「跟编辑节次完全对齐」)。
@@ -3819,9 +3851,47 @@ pub fn show_occurrence_editor(
                 });
         },
     );
-    // 点遮罩、Esc、下拉都等同安卓 onDismissRequest: 忙时不关。
-    if sheet.dismissed && !editor.busy {
+    // 点遮罩、Esc、下拉都等同安卓 onDismissRequest: 忙时不关; 日期弹窗开着时只关日期弹窗。
+    if sheet.dismissed && !editor.busy && !picker_was_open {
         actions.push(A::Dismiss);
+    }
+    if let Some(mut state) = editor.date_picker.take() {
+        use crate::render::date_time_pickers::{show_date_picker_modal, DatePickerOutcome};
+        let picker_theme = theme.unwrap_or(crate::render::dialog_shell::DialogTheme {
+            style: if glass {
+                crate::shell::nav::UiStyle::LiquidGlass
+            } else {
+                crate::shell::nav::UiStyle::Classic
+            },
+            dark,
+            tier,
+        });
+        let original = editor.occurrence.display_date;
+        let table = &editor.table;
+        let outcome = show_date_picker_modal(
+            &ctx,
+            scheme,
+            &mut state,
+            picker_theme,
+            egui::Id::unique("occurrence_date_picker"),
+            &|date| {
+                date == original
+                    || sleepy_core::date_utils::semester_status(
+                        &table.start_date,
+                        table.max_week,
+                        date,
+                    ) == sleepy_core::date_utils::SemesterStatus::InRange
+            },
+        );
+        match outcome {
+            DatePickerOutcome::Confirm(text) => {
+                if let Ok(date) = chrono::NaiveDate::parse_from_str(&text, "%Y-%m-%d") {
+                    actions.push(A::SetDate(date));
+                }
+            }
+            DatePickerOutcome::Cancel => {}
+            DatePickerOutcome::None => editor.date_picker = Some(state),
+        }
     }
     crate::render::dialog_shell::set_self_closing_dialog_open(&ctx, !actions.contains(&A::Dismiss));
     actions

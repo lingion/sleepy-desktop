@@ -334,6 +334,53 @@ fn headline_date_text(date: NaiveDate, locale: &str) -> String {
     }
 }
 
+/// 完整日期文案（对应安卓 `FormatStyle.FULL`），随界面语种显示。
+pub fn full_date_text(date: NaiveDate, locale: &str) -> String {
+    let month = date.month() as usize - 1;
+    let weekday = date.weekday().num_days_from_monday() as usize;
+    let (year, number, day) = (date.year(), date.month(), date.day());
+    match locale {
+        "zh-CN" => format!(
+            "{year}年{number}月{day}日星期{}",
+            ["一", "二", "三", "四", "五", "六", "日"][weekday]
+        ),
+        "zh-TW" => format!(
+            "{year}年{number}月{day}日 星期{}",
+            ["一", "二", "三", "四", "五", "六", "日"][weekday]
+        ),
+        "ja" => format!(
+            "{year}年{number}月{day}日{}曜日",
+            ["月", "火", "水", "木", "金", "土", "日"][weekday]
+        ),
+        "es" => format!(
+            "{}, {day} de {} de {year}",
+            [
+                "lunes",
+                "martes",
+                "miércoles",
+                "jueves",
+                "viernes",
+                "sábado",
+                "domingo"
+            ][weekday],
+            SPANISH_MONTH_NAMES[month]
+        ),
+        _ => format!(
+            "{}, {} {day}, {year}",
+            [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday"
+            ][weekday],
+            ENGLISH_MONTH_NAMES[month]
+        ),
+    }
+}
+
 /// 星期表头（周一..周日，窄体），随界面语种显示。
 fn narrow_weekday_headers(locale: &str) -> [&'static str; 7] {
     match locale {
@@ -1266,6 +1313,19 @@ mod tests {
         assert!(cancel_rect.max.x <= ok_rect.min.x);
         assert!((cancel_rect.center().y - ok_rect.center().y).abs() < 0.5);
         assert!((title_rect.min.x - (origin.x + 24.0)).abs() < 0.5);
+    }
+
+    #[test]
+    fn full_date_text_follows_locale() {
+        let date = d(2026, 9, 21);
+        assert_eq!(full_date_text(date, "zh-CN"), "2026年9月21日星期一");
+        assert_eq!(full_date_text(date, "zh-TW"), "2026年9月21日 星期一");
+        assert_eq!(full_date_text(date, "ja"), "2026年9月21日月曜日");
+        assert_eq!(
+            full_date_text(date, "es"),
+            "lunes, 21 de septiembre de 2026"
+        );
+        assert_eq!(full_date_text(date, "en"), "Monday, September 21, 2026");
     }
 
     #[test]
