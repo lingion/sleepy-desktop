@@ -80,9 +80,9 @@ impl UpdateNoticeHost {
 
 // ---- 生产拉取链(UpdateManager.fetchUpdateInfo 对位; 只在生产 main() 线程外调用) ----
 
-const GITHUB_API: &str = "https://api.github.com/repos/lingion/sleepy/releases/latest";
-const MIRROR_RELEASE: &str = "https://gh.qdp.qzz.io/lingion/sleepy/releases/latest";
-const MIRROR_PREFIX: &str = "https://gh.qdp.qzz.io/lingion/sleepy/releases/download/";
+const GITHUB_API: &str = "https://api.github.com/repos/lingion/sleepy-desktop/releases/latest";
+const MIRROR_RELEASE: &str = "https://gh.qdp.qzz.io/lingion/sleepy-desktop/releases/latest";
+const MIRROR_PREFIX: &str = "https://gh.qdp.qzz.io/lingion/sleepy-desktop/releases/download/";
 
 /// 桌面无 Build.SUPPORTED_ABIS 概念: 对齐基线 currentAbiAsset 的 else 兜底分支
 /// (UpdateManager.kt:25-30, else -> "arm64-v8a" 在 :29); 控制器裁决 1: 1:1 真相源优先。
@@ -216,7 +216,7 @@ where
         }
     }
     let page = get_text(MIRROR_RELEASE).ok()?;
-    let tag = fancy_regex::Regex::new(r"/lingion/sleepy/releases/tag/(v[0-9A-Za-z.+_-]+)")
+    let tag = fancy_regex::Regex::new(r"/lingion/sleepy-desktop/releases/tag/(v[0-9A-Za-z.+_-]+)")
         .ok()?
         .find(&page)
         .ok()
