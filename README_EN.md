@@ -237,7 +237,7 @@ You can also upload to, and restore from, your own WebDAV server. Only HTTPS add
 
 ## Development
 
-Building, testing and packaging run on [GitHub Actions](.github/workflows/ci.yml). Each pull request produces installers for all three systems. See the [build policy](docs/BUILD_POLICY.md) (in Chinese).
+Building, testing and packaging run on [GitHub Actions](.github/workflows/ci.yml). Each pull request produces packages for Windows and Linux. See the [build policy](docs/BUILD_POLICY.md) (in Chinese).
 
 ```bash
 git clone https://github.com/lingion/sleepy-desktop.git

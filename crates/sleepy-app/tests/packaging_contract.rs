@@ -95,7 +95,7 @@ fn deb_control_identity_and_deps() {
 /// 子进程返回空 stdout 且原代码未检查 exit status, 导致误判为空哈希失败
 /// (icon_asset_matches_reference_sha256), 根因是依赖了未经验证的、随 runner
 /// 镜像变化的外部工具行为。改为进程内计算, 消除对 PATH 上任何外部二进制的依赖,
-/// 三平台(Windows/Linux/macOS)行为完全确定。
+/// Windows 与 Linux 行为完全确定。
 fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,

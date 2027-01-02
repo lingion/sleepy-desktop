@@ -290,7 +290,7 @@ Sleepy 不会自动上传课表，也不调用任何 AI 服务。AI 可能认错
 
 ### 构建
 
-编译、测试和打包都由 [GitHub Actions](.github/workflows/ci.yml) 完成，提交 PR 后会自动产出三个系统的安装包，规则见[构建约定](docs/BUILD_POLICY.md)。
+编译、测试和打包都由 [GitHub Actions](.github/workflows/ci.yml) 完成，每个 PR 都会产出 Windows 和 Linux 的安装包，规则见[构建约定](docs/BUILD_POLICY.md)。
 
 ```bash
 git clone https://github.com/lingion/sleepy-desktop.git
