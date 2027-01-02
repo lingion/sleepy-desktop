@@ -71,7 +71,7 @@ impl PlatformTray {
     /// 语言切换后逐项重写菜单文案。
     pub fn set_labels(&self, label: &dyn Fn(&'static str) -> String) {
         for (_, key, item) in &self.items {
-            item.set_text(label(*key));
+            item.set_text(label(key));
         }
     }
 }
