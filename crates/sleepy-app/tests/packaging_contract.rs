@@ -218,29 +218,3 @@ fn deb_control_depends_include_mime_and_desktop_utils() {
         "missing desktop-file-utils: {depends}"
     );
 }
-
-#[test]
-fn macos_bundle_layout_is_complete() {
-    let plist = read("packaging/macos/Info.plist");
-    let script = read("packaging/macos/build_dmg.sh");
-    let ci = read(".github/workflows/ci.yml");
-    assert!(plist.contains("com.lingion.sleepy.desktop"));
-    assert!(plist.contains("@VERSION@"));
-    assert!(plist.contains("<string>11.0</string>"));
-    let exe_key = plist
-        .find("<key>CFBundleExecutable</key>")
-        .expect("CFBundleExecutable key");
-    let exe = plist[exe_key..]
-        .split("<string>")
-        .nth(1)
-        .and_then(|rest| rest.split("</string>").next())
-        .expect("CFBundleExecutable value");
-    assert!(
-        script.contains(&format!("MacOS/{exe}")),
-        "build_dmg.sh must install MacOS/{exe}"
-    );
-    assert!(script.contains("codesign"));
-    assert!(script.contains("-macos-universal.dmg"));
-    assert!(ci.contains("packaging/macos/build_dmg.sh"));
-    assert!(ci.contains("packaging/macos/launch_check.sh"));
-}

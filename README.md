@@ -5,15 +5,15 @@
 <h1 align="center">Sleepy · 轻课表 桌面版</h1>
 
 <p align="center">
-  A free and open-source class schedule for Windows, macOS and Linux. No ads, no account.<br>
-  Windows、macOS 和 Linux 上的开源课表，没有广告，不用注册。
+  A free and open-source class schedule for Windows and Linux. No ads, no account.<br>
+  Windows 和 Linux 上的开源课表，没有广告，不用注册。
 </p>
 
 <p align="center">
   <a href="https://github.com/lingion/sleepy-desktop/releases"><img src="https://img.shields.io/github/v/release/lingion/sleepy-desktop?style=flat-square&label=version" alt="version"></a>
   <a href="https://github.com/lingion/sleepy-desktop/stargazers"><img src="https://img.shields.io/github/stars/lingion/sleepy-desktop?style=flat-square&logo=github" alt="stars"></a>
   <a href="https://github.com/lingion/sleepy-desktop/releases"><img src="https://img.shields.io/github/downloads/lingion/sleepy-desktop/total?style=flat-square" alt="downloads"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4285F4?style=flat-square" alt="platform">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-4285F4?style=flat-square" alt="platform">
   <img src="https://img.shields.io/badge/lang-Rust-DEA584?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/UI-egui%20%2B%20wgpu-6750A4?style=flat-square" alt="egui + wgpu">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="GPL-3.0"></a>
@@ -76,23 +76,23 @@
 | 系统 | 文件 | 安装方法 |
 |---|---|---|
 | Windows 10 / 11（x64） | `sleepy-desktop-<版本>-windows-x64-portable.zip` | 解压后运行 `sleepy-desktop.exe` |
-| macOS 11 及以上（Apple 芯片和 Intel） | `Sleepy-<版本>-macos-universal.dmg` | 打开后把 Sleepy 拖进「应用程序」 |
 | Ubuntu 22.04 及以上、Debian 系 | `sleepy-desktop_<版本>_amd64.deb` | `sudo apt install ./sleepy-desktop_<版本>_amd64.deb` |
 | 其他 Linux（x86_64） | `Sleepy-<版本>-x86_64.AppImage` | 加上可执行权限后直接运行 |
-
-**macOS 第一次打开**：安装包没有经过 Apple 公证，系统会拦一次。先打开一次 Sleepy，再到「系统设置 → 隐私与安全性」点「仍要打开」。
+| Mac（Apple M1 及以上芯片，macOS 12.5 及以上） | [App Store](https://apps.apple.com/app/id6827001840) | 下载 iOS 版，可以直接装在 Mac 上 |
 
 **Windows 第一次打开**：程序没有代码签名，SmartScreen 可能弹出提示，点「更多信息 → 仍要运行」。教务登录页需要 WebView2，Windows 11 自带。
 
 **Linux**：教务登录页需要 WebKitGTK 4.1。deb 包会自动装上，用 AppImage 时要自己安装。
 
+**Mac**：桌面版不再提供 macOS 安装包，请从 App Store 安装 [iOS 版](https://github.com/lingion/sleepy-ios)。Intel 芯片的 Mac 装不了 iOS 版。
+
 ## 概要
 
 | 项 | 值 |
 |---|---|
-| 系统 | Windows x64 · macOS 11+（arm64 / x86_64）· Linux x86_64 |
+| 系统 | Windows x64 · Linux x86_64 |
 | 语言 | 简体中文 · 繁体中文 · English · 日本語 · Español |
-| 数据目录 | Windows `%LOCALAPPDATA%`，macOS `~/Library/Application Support`，Linux `$XDG_DATA_HOME`（默认 `~/.local/share`） |
+| 数据目录 | Windows `%LOCALAPPDATA%`，Linux `$XDG_DATA_HOME`（默认 `~/.local/share`） |
 | 可打开的文件 | `.sleepy` · `.sleepybackup` · `.ics`，也可以用「打开方式」打开 `.json`、`.csv`、`.html`、`.txt` |
 
 **什么时候联网**：教务导入访问学校站点（清华大学还会从 `schedule-data.netlify.app` 读取校历），WakeUp 口令导入访问 WakeUp 服务，刷新节假日访问 `unpkg.com`，检查更新访问 GitHub，连不上时改用项目镜像。WebDAV 备份只连接你填写的服务器。启动时默认检查更新，可以在「我的 → 关于」里关闭。
@@ -282,7 +282,7 @@ Sleepy 不会自动上传课表，也不调用任何 AI 服务。AI 可能认错
 | 系统取色 | 不支持，该选项使用默认配色 |
 | 找同城学校 | 手动选城市，不读取位置 |
 | 应用内更新 | 只提示新版本，点击后在浏览器打开下载页 |
-| 文件关联 | deb 包安装后自动生效；Windows 便携版需要导入压缩包里的 `file_assoc.reg`；macOS 暂不支持 |
+| 文件关联 | deb 包安装后自动生效；Windows 便携版需要导入压缩包里的 `file_assoc.reg` |
 
 ---
 
@@ -323,7 +323,7 @@ Linux 需要先装 GTK 3 和 WebKitGTK 4.1 的开发包，完整列表见 [CI �
 | `crates/sleepy-jw/` | 教务协议与解析器 |
 | `crates/sleepy-glass/` | 液态玻璃渲染 |
 | `crates/sleepy-app/` | 界面、桌面小窗、提醒和各系统的适配 |
-| `packaging/` | Windows、macOS 和 Linux 的打包脚本 |
+| `packaging/` | Windows 和 Linux 的打包脚本 |
 | `tests/golden/` | 界面截图基线 |
 | `docs/` | 构建约定和移植说明 |
 
