@@ -152,7 +152,7 @@ fn paint_menu(
 ) -> ContextMenuOutcome {
     let screen = ctx.content_rect();
     let menu = menu_rect(state.anchor, state.options.len(), screen, glass);
-    let overlay_id = egui::Id::new("context_menu_shell");
+    let overlay_id = egui::Id::unique("context_menu_shell");
     let pointer_moved = ctx.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
     let focused = state.focused;
     let mut hovered_row = None;
