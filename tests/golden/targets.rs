@@ -3552,11 +3552,18 @@ fn paint_settings_page_frame(
                         update_check_enabled: true,
                         checking: false,
                     };
+                    let version = sleepy_app::render::strings::resolve_string("about_version_detail")
+                        .replacen("%1$s", sleepy_app::screens::mine::about::VERSION_NAME, 1)
+                        .replacen(
+                            "%2$d",
+                            &sleepy_app::screens::mine::about::VERSION_CODE.to_string(),
+                            1,
+                        );
                     let _ = sleepy_app::render::settings::show_about_page(
                         ui,
                         scheme,
                         style,
-                        "1.1.0",
+                        &version,
                         &mut update,
                     );
                 }
@@ -4131,7 +4138,7 @@ fn paint_mine_pane(
         reminder_enabled: true,
         language: "zh-CN".to_string(),
         update_notice_visible: false,
-        version_name: "1.1.0".to_string(),
+        version_name: sleepy_app::screens::mine::about::VERSION_NAME.to_string(),
     };
     let view = build_mine_view_model(&input);
     let style = sleepy_app::glass_host::availability::glass_settings_style(
