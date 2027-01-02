@@ -19,8 +19,8 @@ pub const STATUS_GRAD_PENDING: &str = "grad_pending";
 pub const STATUS_LEGACY: &str = "legacy";
 
 /// JwParserRegistry.FACTORIES keys in linkedMapOf insertion order, resolved
-/// from the JwProtocol TYPE_ constants at b356e2349 (182 entries).
-pub const FACTORY_KEYS: [&str; 182] = [
+/// from the JwProtocol TYPE_ constants at b356e2349 (183 entries).
+pub const FACTORY_KEYS: [&str; 183] = [
     "shuwei_m",
     "xatu_shuwei",
     "sias_shuwei",
@@ -203,6 +203,7 @@ pub const FACTORY_KEYS: [&str; 182] = [
     "scau",
     "sg_asset",
     "jw_home",
+    "banner",
 ];
 
 /// JwParserRegistry.supports: registration check only, no parser construction.

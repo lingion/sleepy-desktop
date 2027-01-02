@@ -269,6 +269,7 @@ pub fn resolve_start_date(source: &str, ty: Option<&str>, captured_date: &str) -
             opt_object(&root, "calendar").map(|calendar| opt_string(calendar, "startTime"))
         }),
         "cppu" => orgjson::strict_object(source).map(|root| opt_string(&root, "startDate")),
+        "banner" => crate::parsers::banner::term_start_date(source).map(|date| date.to_string()),
         _ => None,
     };
     let Some(date) = parse_date(declared.as_deref()).or_else(|| parse_date(Some(captured_date)))

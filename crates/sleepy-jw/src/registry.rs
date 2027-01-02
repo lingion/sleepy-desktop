@@ -42,7 +42,7 @@ pub struct ParserOutput {
     pub exception: Option<String>,
 }
 
-/// TYPE_PRIORITY(:19-73): linkedMapOf 插入序即平票裁决序。53 项, 值照抄基线。
+/// TYPE_PRIORITY(:19-73): linkedMapOf 插入序即平票裁决序。54 项, 值照抄基线。
 pub fn type_priority() -> &'static IndexMap<&'static str, i32> {
     static PRIORITY: LazyLock<IndexMap<&'static str, i32>> = LazyLock::new(|| {
         IndexMap::from([
@@ -99,6 +99,7 @@ pub fn type_priority() -> &'static IndexMap<&'static str, i32> {
             ("kingo_zx", 205),
             ("scau", 200),
             ("sg_asset", 210),
+            ("banner", 220),
         ])
     });
     &PRIORITY
@@ -106,7 +107,7 @@ pub fn type_priority() -> &'static IndexMap<&'static str, i32> {
 
 /// FACTORIES 诊断名表(nameForDiag 对位; zf 带 type 后缀, hnust 待 jw-3 真参)。
 /// 顺序与 FACTORY_KEYS 一致, 联动闸锁两表逐键相等。
-pub const FACTORY_DIAG_NAMES: [(&str, &str); 182] = [
+pub const FACTORY_DIAG_NAMES: [(&str, &str); 183] = [
     ("shuwei_m", "JwShuweiParser"),
     ("xatu_shuwei", "JwShuweiParser"),
     ("sias_shuwei", "JwShuweiParser"),
@@ -289,6 +290,7 @@ pub const FACTORY_DIAG_NAMES: [(&str, &str); 182] = [
     ("scau", "JwScauParser"),
     ("sg_asset", "JwSgAssetParser"),
     ("jw_home", "JwHomeParser"),
+    ("banner", "JwBannerParser"),
 ];
 
 /// 已接线真解析器(jw-0 已交付且 confidence 真值可用)。
@@ -557,6 +559,12 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
             courses: crate::parsers::sg_asset::generate(html),
             confidence: crate::parsers::sg_asset::confidence(html),
             matched_features: crate::parsers::sg_asset::matched_features(html),
+            exception: None,
+        }),
+        "banner" => Some(ParserOutput {
+            courses: crate::parsers::banner::generate(html),
+            confidence: crate::parsers::banner::confidence(html),
+            matched_features: crate::parsers::banner::matched_features(html),
             exception: None,
         }),
         // jw-4 shuwei 族: 八源别名 + shuwei_json 同工厂 JwShuweiParser
@@ -1152,8 +1160,8 @@ fn run_implemented(ty: &str, html: &str) -> Option<ParserOutput> {
     }
 }
 
-/// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 182)。
-pub const IMPLEMENTED_KEYS: [&str; 182] = [
+/// stub 阶段已实现键(联动闸: 实现数 + 缺口数 = 183)。
+pub const IMPLEMENTED_KEYS: [&str; 183] = [
     "ecupl_script",
     "ecupl_super",
     "jw_home",
@@ -1336,6 +1344,7 @@ pub const IMPLEMENTED_KEYS: [&str; 182] = [
     "bjtu",
     "ucas",
     "scau",
+    "banner",
 ];
 
 /// 缺口键表: FACTORY_KEYS 中未接线真解析器的键(归 jw-2/jw-3)。

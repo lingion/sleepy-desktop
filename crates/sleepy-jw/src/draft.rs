@@ -1038,8 +1038,8 @@ pub fn diag_message(diag: &DiagResult, school: &School) -> String {
 // JwImportReport.kt + JwProtocol.displayName
 // ---------------------------------------------------------------------------
 
-/// JwProtocol.ALL_TYPES(:460-468), 36 项 UI 顺序。
-pub const ALL_TYPES: [&str; 36] = [
+/// JwProtocol.ALL_TYPES(:460-468), 37 项 UI 顺序。
+pub const ALL_TYPES: [&str; 37] = [
     "wisedu",
     "cqu",
     "chaoxing",
@@ -1076,6 +1076,7 @@ pub const ALL_TYPES: [&str; 36] = [
     "ucas",
     "qz_old",
     "sg_asset",
+    "banner",
 ];
 
 /// JwProtocol.WAKEUP_COMPAT_TYPES(:471-499), 与 ALL_TYPES 互不重叠。
@@ -1415,6 +1416,7 @@ pub fn protocol_display_name(ty: Option<&str>) -> String {
         ("login", "特殊登录（v1 暂不支持）"),
         ("help", "如何选择教务类型"),
         ("maintain", "维护中"),
+        ("banner", "Ellucian Banner 自助服务（美/加高校）"),
     ];
     match ty {
         None => String::new(),
@@ -1496,6 +1498,7 @@ pub fn protocol_category(ty: Option<&str>) -> String {
         ("cf_new", "cf"),
         ("pku", "other"),
         ("bnuz", "other"),
+        ("banner", "other"),
     ];
     match ty {
         None => "other".to_string(),

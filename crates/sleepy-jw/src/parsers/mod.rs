@@ -5,6 +5,7 @@
 
 pub mod ahmu;
 pub mod aic;
+pub mod banner;
 pub mod bfa;
 pub mod bjtu;
 pub mod bjtu_capture;
