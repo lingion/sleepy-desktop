@@ -5,9 +5,11 @@
 //!   buildImportPreview)。本层零 GUI: drain 产效果列表, 焦点/导航/解析
 //!   副作用由 ShellApp 帧循环消费。
 
+use std::path::Path;
 use std::sync::mpsc::Receiver;
 
-use crate::desktop::import_seam::frame_payload;
+use crate::desktop::file_assoc::{decide_open, OpenDecision};
+use crate::desktop::import_seam::{encode_import_payload_bytes, frame_payload};
 use crate::desktop::single_instance::ChannelMessage;
 use crate::screens::import::receiver::{ImportReceiver, ReceiverOutcome};
 
@@ -33,6 +35,18 @@ impl InstanceWiring {
     }
 }
 
+/// 启动文件参数 → 通道载荷(双击关联文件/「打开方式」)。首实例放进自己的
+/// 通道, 二次启动送给首实例, 两路共用本函数。扩展名不认识或读不到文件 →
+/// None, 只打开主窗(ImportReceiverActivity finishWithError 语义);
+/// 空白内容由消费端 receive_channel_frame 判定。
+pub fn launch_file_payload(path: &Path) -> Option<Vec<u8>> {
+    let OpenDecision::ImportPreview(route) = decide_open(&path.to_string_lossy()) else {
+        return None;
+    };
+    let bytes = std::fs::read(path).ok()?;
+    Some(encode_import_payload_bytes(route, &bytes))
+}
+
 /// 每帧非阻塞 drain: Wake → 聚焦效果; Payload → 长度帧包装走
 /// receive_channel_frame(坏帧/空内容静默, finishWithError 语义),
 /// 成功投递 → OpenImportPreview。
@@ -54,4 +68,60 @@ pub fn drain_channel_messages(
         }
     }
     effects
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop::file_assoc::AssocRoute;
+    use crate::screens::import::receiver::PendingPayload;
+
+    fn temp_file(name: &str, content: &[u8]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sleepy-launch-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, content).unwrap();
+        path
+    }
+
+    fn drain_payload(payload: Vec<u8>) -> (Vec<ChannelEffect>, Option<PendingPayload>) {
+        let wiring = InstanceWiring::new();
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(ChannelMessage::Payload(payload)).unwrap();
+        let effects = drain_channel_messages(&rx, &wiring.receiver);
+        (effects, wiring.receiver.consume_pending())
+    }
+
+    #[test]
+    fn launch_text_file_opens_import_preview() {
+        let path = temp_file("课表.ics", "外部课表".as_bytes());
+        let (effects, pending) = drain_payload(launch_file_payload(&path).unwrap());
+        assert_eq!(effects, vec![ChannelEffect::OpenImportPreview]);
+        assert_eq!(
+            pending,
+            Some(PendingPayload::Text {
+                route: AssocRoute::ScheduleText,
+                text: "外部课表".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn launch_backup_file_keeps_raw_bytes() {
+        let raw = [0x50, 0x4b, 0x03, 0x04, 0x00, 0xff];
+        let path = temp_file("backup.sleepybackup", &raw);
+        let (effects, pending) = drain_payload(launch_file_payload(&path).unwrap());
+        assert_eq!(effects, vec![ChannelEffect::OpenImportPreview]);
+        assert_eq!(pending, Some(PendingPayload::BackupBytes(raw.to_vec())));
+    }
+
+    #[test]
+    fn launch_file_unknown_missing_or_blank_only_opens_main_window() {
+        assert!(launch_file_payload(&temp_file("photo.png", b"x")).is_none());
+        assert!(launch_file_payload(Path::new("/sleepy-no-such-dir/a.ics")).is_none());
+        let blank = temp_file("blank.ics", b" \n ");
+        let (effects, pending) = drain_payload(launch_file_payload(&blank).unwrap());
+        assert!(effects.is_empty());
+        assert!(pending.is_none());
+    }
 }

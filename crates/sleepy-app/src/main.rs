@@ -505,24 +505,20 @@ fn main() -> eframe::Result {
     // 锁与唤起通道的基准路径见 launch_single_instance。
     let instance = launch_single_instance(data.as_ref());
     let (channel_tx, channel_rx) = std::sync::mpsc::channel();
+    // argv[1] 文件打开(双击关联文件/「打开方式」): 读内容 → 载荷帧。
+    let launch_payload = std::env::args_os().nth(1).and_then(|path| {
+        sleepy_app::host::instance_wiring::launch_file_payload(std::path::Path::new(&path))
+    });
+    let launch_tx = channel_tx.clone();
     let primary = match instance {
         Some((backend, sleepy_app::desktop::single_instance::InstanceLaunch::Secondary)) => {
-            // argv[1] 文件打开: 读内容 → 载荷帧送 Primary(file_assoc
-            // 路由/空白判定由 Primary 消费端 receive_channel_frame 承担)。
-            if let Some(path) = std::env::args().nth(1) {
-                if let Ok(bytes) = std::fs::read(&path) {
-                    let route = sleepy_app::desktop::file_assoc::decide_open(&path);
-                    if let sleepy_app::desktop::file_assoc::OpenDecision::ImportPreview(route) =
-                        route
-                    {
-                        let payload = sleepy_app::desktop::import_seam::encode_import_payload_bytes(
-                            route, &bytes,
-                        );
-                        let _ = sleepy_app::desktop::single_instance::PayloadChannel::notify_primary_payload(
-                            backend.as_ref(), &payload,
-                        );
-                    }
-                }
+            // 载荷送 Primary, 空白判定由其消费端 receive_channel_frame 承担。
+            if let Some(payload) = launch_payload {
+                let _ =
+                    sleepy_app::desktop::single_instance::PayloadChannel::notify_primary_payload(
+                        backend.as_ref(),
+                        &payload,
+                    );
             }
             return Ok(());
         }
@@ -536,6 +532,11 @@ fn main() -> eframe::Result {
         // 没有数据根目录, 或锁与通道都不可用: 降级单进程直启(不崩启动)。
         None => None,
     };
+    // 首实例(含单实例降级直启)自己消费文件参数, 首帧走同一条导入预览链。
+    if let Some(payload) = launch_payload {
+        let _ =
+            launch_tx.send(sleepy_app::desktop::single_instance::ChannelMessage::Payload(payload));
+    }
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
