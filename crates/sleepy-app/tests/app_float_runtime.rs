@@ -262,7 +262,7 @@ fn scroll_policy_reaches_today_form() {
     let (mut today_data, two_day, week) = data();
     today_data.courses = (1..=10)
         .map(|i| Course {
-            id: i,
+            id: i64::from(i),
             day: 1,
             start_node: i,
             step: 1,
