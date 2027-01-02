@@ -7,9 +7,8 @@ use egui::{Color32, Context, CornerRadius, RawInput, Rect, Shape};
 use sleepy_app::host::float_runtime::paint_widget_form;
 use sleepy_app::render::widgets_paint::{
     course_block_ink, show_today_widget, show_week_grid_compact_widget, week_family_column_rects,
-    week_grid_max_node,
+    week_grid_break_rows, week_grid_max_node,
 };
-use sleepy_app::theme::course_color::{pick_course_color_int_with_group_rows, CourseColorCache};
 use sleepy_app::theme::custom::{CustomSchemeDeriver, CustomTheme, CustomThemeStore};
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::{by_key, light_scheme, CUSTOM_KEY_PREFIX};
@@ -974,25 +973,21 @@ fn wednesday_only_week() -> WeekData {
 
 /// 周列表课程胶囊文字的期望色: 与 paint_week_list_face 同式独立复算
 /// (resolve_widget_color_scheme → scheme_for_appearance → resolve_today_scheme 取小组件配色;
-/// pick_course_color_int_with_group_rows 取课程底色; course_block_ink 取 textColorOn 自适应文字)。
-fn week_list_course_text_color(week: &WeekData, course: &Course) -> egui::Color32 {
+/// 课程底色取 form_frame 传入的固定色; course_block_ink 取 textColorOn 自适应文字)。
+fn week_list_course_text_color(week: &WeekData) -> egui::Color32 {
     let prefs = JsonFilePrefs::in_memory();
     let base = resolve_widget_color_scheme(&prefs, &week.theme_key, week.is_dark);
     let s = resolve_today_scheme(
         &scheme_for_appearance(&base, week.is_dark),
         week.appearance.as_ref(),
     );
-    let mut cache = CourseColorCache::new();
-    let bg = pick_course_color_int_with_group_rows(
-        course,
-        std::slice::from_ref(course),
+    course_block_ink(
+        0xFFE5_7373,
         week.is_dark,
-        s.secondary_container,
+        argb_to_color32(s.on_surface),
         false,
-        None,
-        &mut cache,
-    );
-    course_block_ink(bg, week.is_dark, argb_to_color32(s.on_surface), false).text
+    )
+    .text
 }
 
 /// 周列表「今天」列标题的期望色: WidgetBitmapRenderers.kt:959-963 title_color 在 is_today 时
@@ -1130,7 +1125,7 @@ fn bitmap_forms_text_and_accent_follow_widget_scheme_not_app_scheme() {
             // (M-063/批次 8); 本测只锁该文字仍来自小组件自身配色派生, 不是应用配色, 用独立复算
             // 的期望值而非 ink 三色表核验。其余文字(星期标题、chip、页脚)仍必须是 ink 三色之一。
             let course_text_color = if family == WidgetFamily::WeekList {
-                Some(week_list_course_text_color(&week, &course(2, 3, 3, 2)))
+                Some(week_list_course_text_color(&week))
             } else {
                 None
             };
@@ -1936,4 +1931,233 @@ fn course_block_time_follows_display_mode() {
     let shapes = form_frame_with_prefs(WidgetFamily::TwoDay, &week, 300.0, 250.0, &prefs);
     assert!(has(&shapes, &node), "节次模式应显示 {node}");
     assert!(!has(&shapes, &time));
+}
+
+/// 不变量: 周列表课程胶囊底色取调用方传入的课程色(宿主按持久 hue 算好), 不自行重算。
+/// 安卓 WidgetBitmapRenderers.kt:1011-1015。
+#[test]
+fn week_list_pills_use_color_passed_by_host() {
+    let shapes = form_frame(WidgetFamily::WeekList, &wednesday_only_week(), 300.0, 250.0);
+    let expected = argb_to_color32(0xFFE5_7373);
+    let pills: Vec<Color32> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Rect(r) if r.corner_radius == CornerRadius::same(4) => Some(r.fill),
+            _ => None,
+        })
+        .collect();
+    assert!(!pills.is_empty(), "应画出课程胶囊");
+    assert!(
+        pills.iter().all(|fill| *fill == expected),
+        "课程胶囊底色应为传入的 {expected:?}, 实际 {pills:?}"
+    );
+}
+
+/// 画面上全部文字按绘制顺序连起来(周网格逐字竖排, 单字断言不受拆行影响)。
+fn joined_text(shapes: &[Shape]) -> String {
+    shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Text(text) => Some(text.galley.text().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 安卓 AppPrefs.isWidgetUseAlias 默认 false: 各族默认显示原名, 打开开关后显示别名。
+#[test]
+fn widget_forms_follow_use_alias_preference() {
+    let named = |id: i64, day: i32| Course {
+        course_name: "甲".to_string(),
+        alias: "乙".to_string(),
+        ..course(id, day, 5, 2)
+    };
+    let week = grid_week(&[(1, vec![named(1, 1)]), (2, vec![named(2, 2)])]);
+    let mut alias_on = JsonFilePrefs::in_memory();
+    alias_on.put_bool(sleepy_core::prefs::keys::KEY_WIDGET_USE_ALIAS, true);
+    for family in [
+        WidgetFamily::WeekGridSmall,
+        WidgetFamily::TwoDay,
+        WidgetFamily::WeekList,
+        WidgetFamily::WeekView,
+        WidgetFamily::WeekGrid,
+    ] {
+        let plain = joined_text(&form_frame(family, &week, 300.0, 250.0));
+        assert!(
+            plain.contains('甲') && !plain.contains('乙'),
+            "{family:?} 默认应显示原名: {plain}"
+        );
+        let aliased = joined_text(&form_frame_with_prefs(
+            family, &week, 300.0, 250.0, &alias_on,
+        ));
+        assert!(
+            aliased.contains('乙') && !aliased.contains('甲'),
+            "{family:?} 开关打开应显示别名: {aliased}"
+        );
+    }
+}
+
+/// WeekGridWidgetProvider.kt:240: 隐藏时间开关打开后, 节次列只剩节次号。
+#[test]
+fn week_grid_follows_hide_time_preference() {
+    let week = standard_week();
+    let shown = joined_text(&form_frame(WidgetFamily::WeekGrid, &week, 300.0, 250.0));
+    assert!(shown.contains(':'), "默认应画节次时间: {shown}");
+    let mut hidden = JsonFilePrefs::in_memory();
+    hidden.put_bool(sleepy_core::prefs::keys::KEY_PERIOD_HEADER_HIDE_TIME, true);
+    let text = joined_text(&form_frame_with_prefs(
+        WidgetFamily::WeekGrid,
+        &week,
+        300.0,
+        250.0,
+        &hidden,
+    ));
+    assert!(!text.contains(':'), "隐藏时间后不应再画时间: {text}");
+}
+
+/// WeekGridWidgetProvider.kt:762: 灰日课名删除线由节假日样式偏好决定。
+#[test]
+fn week_grid_follows_holiday_style_preference() {
+    let mut week = standard_week();
+    for day in week.days.iter_mut().chain(week.compact_window.iter_mut()) {
+        day.is_grey = true;
+    }
+    let frame = |style: &str| {
+        let mut prefs = JsonFilePrefs::in_memory();
+        prefs.put_string(sleepy_core::prefs::keys::KEY_HOLIDAY_STYLE, style);
+        form_frame_with_prefs(WidgetFamily::WeekGrid, &week, 300.0, 250.0, &prefs)
+    };
+    assert!(frame("grey") == frame("grey"), "同一偏好两帧应一致");
+    assert!(
+        frame("grey") != frame("strikethrough"),
+        "删除线样式应改变灰日课名的画法"
+    );
+}
+
+/// WidgetBitmapRenderers.kt:975-990 与 :1296-1322: 胶囊文字沿用星期标题的粗体画笔。
+#[test]
+fn week_family_count_pill_text_is_bold() {
+    let week = wednesday_only_week();
+    for family in [WidgetFamily::WeekList, WidgetFamily::WeekView] {
+        let shapes = form_frame(family, &week, 300.0, 250.0);
+        let families: Vec<egui::FontFamily> = shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text(text) if text.galley.text().ends_with(" 门") => {
+                    Some(text.galley.job.sections[0].format.font_id.family.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!families.is_empty(), "{family:?} 应画出课程数胶囊");
+        assert!(
+            families
+                .iter()
+                .all(|f| *f == sleepy_app::theme::fonts::bold_family()),
+            "{family:?} 胶囊文字应为粗体: {families:?}"
+        );
+    }
+}
+
+/// 只取正文网格线: 节次列内的时间短横右端不超过时间列右缘 46。
+fn grid_lines(shapes: &[Shape]) -> Vec<([egui::Pos2; 2], egui::Stroke)> {
+    shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::LineSegment { points, stroke } if points[0].x.max(points[1].x) > 46.01 => {
+                Some((*points, *stroke))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// WeekGridWidgetProvider.kt:409-421: 只有今天(周一)那一列铺 alpha 40 的直角底色, 高等于正文高。
+#[test]
+fn week_grid_paints_today_column_background_only_for_today() {
+    let shapes = form_frame(WidgetFamily::WeekGrid, &standard_week(), 300.0, 250.0);
+    let columns: Vec<Rect> = shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect(r) if r.fill.a() == 40 && r.corner_radius == CornerRadius::ZERO => {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .collect();
+    // 左缘 = 外边距 6 + 时间列 40 + 间隙 3; 列宽 = (288 - 40 - 3 × 8) / 7; 高 = 250 - 12 - 56。
+    assert_eq!(
+        columns,
+        vec![Rect::from_min_size(
+            egui::pos2(49.0, 62.0),
+            egui::vec2(32.0, 182.0)
+        )]
+    );
+}
+
+/// WeekGridWidgetProvider.kt:422-452: 分隔线默认不画; 打开后七列各两条竖线, 四节共五条横线。
+#[test]
+fn week_grid_separators_follow_preference() {
+    let week = standard_week();
+    let off = form_frame(WidgetFamily::WeekGrid, &week, 300.0, 250.0);
+    assert!(grid_lines(&off).is_empty(), "默认不应画分隔线");
+    let mut prefs = JsonFilePrefs::in_memory();
+    prefs.put_bool(sleepy_core::prefs::keys::KEY_GRID_SHOW_SEPARATORS, true);
+    let on = form_frame_with_prefs(WidgetFamily::WeekGrid, &week, 300.0, 250.0, &prefs);
+    let lines = grid_lines(&on);
+    let (vertical, horizontal): (Vec<_>, Vec<_>) = lines
+        .iter()
+        .partition(|(points, _)| points[0].x == points[1].x);
+    assert_eq!(vertical.len(), 14, "七列左右缘各一条竖线");
+    // 行高 43、间隙 2: 首线 63, 中间线在间隙中点, 末线 243。
+    let ys: Vec<f32> = horizontal.iter().map(|(points, _)| points[0].y).collect();
+    assert_eq!(ys, vec![63.0, 108.0, 153.0, 198.0, 243.0]);
+    assert!(lines
+        .iter()
+        .all(|(_, stroke)| stroke.width == 1.0 && stroke.color.a() == 90));
+}
+
+/// WeekGridWidgetProvider.kt:254-268、:291-297: 打开长休间隔后午休后的课整体下移 24dp 带高, 行高随之变小。
+#[test]
+fn week_grid_long_break_spacing_follows_preference() {
+    let week = grid_week(&[(1, vec![course(1, 1, 1, 2)]), (3, vec![course(2, 3, 5, 2)])]);
+    let has_card = |shapes: &[Shape], top: f32, height: f32| {
+        shapes.iter().any(|shape| {
+            matches!(shape, Shape::Rect(r)
+                if (r.rect.top() - top).abs() < 0.01 && (r.rect.height() - height).abs() < 0.01)
+        })
+    };
+    let mut prefs = JsonFilePrefs::in_memory();
+    assert!(week_grid_break_rows(&prefs, &week, 6).is_empty());
+    // 关闭: 行高 (182 - 14) / 6 = 28, 第 5 节顶 = 62 + 2 + 4 × 30。
+    let off = form_frame_with_prefs(WidgetFamily::WeekGrid, &week, 300.0, 250.0, &prefs);
+    assert!(has_card(&off, 184.0, 58.0), "默认不留间隔带");
+
+    prefs.put_bool(sleepy_core::prefs::keys::KEY_GRID_LONG_BREAK_SPACING, true);
+    prefs.put_bool(sleepy_core::prefs::keys::KEY_GRID_SHOW_SEPARATORS, true);
+    assert_eq!(
+        week_grid_break_rows(&prefs, &week, 6)
+            .into_iter()
+            .collect::<Vec<_>>(),
+        vec![3],
+        "默认作息第 4 节后是午休"
+    );
+    // 打开: 行高 (182 - 14 - 24) / 6 = 24, 第 5 节顶 = 62 + 2 + 4 × 26 + 24。
+    let on = form_frame_with_prefs(WidgetFamily::WeekGrid, &week, 300.0, 250.0, &prefs);
+    assert!(has_card(&on, 192.0, 50.0), "午休后的课应下移");
+    let lines = grid_lines(&on);
+    let vertical = lines
+        .iter()
+        .filter(|(points, _)| points[0].x == points[1].x)
+        .count();
+    assert_eq!(vertical, 28, "竖线应让开间隔带, 每条断成两段");
+    let ys: Vec<f32> = lines
+        .iter()
+        .filter(|(points, _)| points[0].y == points[1].y)
+        .map(|(points, _)| points[0].y)
+        .collect();
+    assert!(
+        ys.contains(&166.0) && ys.contains(&192.0),
+        "间隔带上下边各一条线: {ys:?}"
+    );
 }

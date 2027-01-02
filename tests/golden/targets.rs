@@ -4498,6 +4498,7 @@ fn paint_widget_frame(
                 true,
                 today,
                 &measure,
+                &|c: &Course| colors.get(&c.id).copied().unwrap_or(neutral),
             );
         }
         WidgetForm::WeekView => {

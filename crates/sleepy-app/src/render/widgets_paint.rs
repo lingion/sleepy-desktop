@@ -1314,6 +1314,7 @@ fn paint_week_list_face(
     use_alias: bool,
     colorless: bool,
     holiday_style: &str,
+    color_of: &dyn Fn(&Course) -> u32,
 ) {
     use crate::widgets::scheme_host::argb_to_color32;
     let density = 1.0;
@@ -1334,7 +1335,6 @@ fn paint_week_list_face(
             .size()
             .x
     };
-    let mut cache = crate::theme::course_color::CourseColorCache::new();
     let course_pad = dp(3.0);
     let row_h = dp(16.0);
     let course_gap = dp(3.0);
@@ -1352,20 +1352,12 @@ fn paint_week_list_face(
         let tops = week_list_course_tops(cy0, courses.len(), row_h, course_gap);
         let mut cy = cy0;
         for (course, top) in courses.iter().zip(tops.iter().copied()) {
-            let group_rows: Vec<Course> = day
-                .courses
-                .iter()
-                .filter(|c| c.group_id == course.group_id)
-                .cloned()
-                .collect();
-            let bg_argb = crate::theme::course_color::pick_course_color_int_with_group_rows(
+            let bg_argb = widget_course_color(
                 course,
-                &group_rows,
+                colorless,
                 data.is_dark,
                 s.secondary_container,
-                colorless,
-                None,
-                &mut cache,
+                color_of(course),
             );
             let ink = course_block_ink(
                 bg_argb,
@@ -1409,8 +1401,7 @@ fn paint_week_list_face(
 /// 与 chip), 可见课与「+N」走 compute_week_list_windows 固定窗单点。各槽配色取
 /// widget_bitmap_scheme(安卓 weekScheme), 宿主传入的应用配色不参与, 参数只为与其余三种形态同签名
 /// 而保留。灰日课程色不透明度与删除线按 KEY_HOLIDAY_STYLE 偏好; 课程色按 KEY_WIDGET_COLORLESS
-/// 偏好决定是否取中性色, 持久 hue 快照留待后续接线批次传入(本批次 WeekData 未携带 hue, 按组内
-/// stable_hue 回退)。
+/// 偏好决定是否取中性色; 课程色由 color_of 传入, 宿主已按完整组序与持久 hue 算好。
 /// today 由调用方注入(WidgetBitmapRenderers.kt:869 LocalDate.now(AppClock) 同义, 零
 /// chrono::Local::now, 生产入口传当前日期, 测试/截图夹具传固定日期, 行为不变)。
 /// SMALL 变体 + 容器宽度 <150dp → 走紧凑档(renderWeekListCompact :863-872): 用
@@ -1430,6 +1421,7 @@ pub fn show_week_list_widget(
     use_alias: bool,
     today: NaiveDate,
     measure: &dyn Fn(&str) -> f32,
+    color_of: &dyn Fn(&Course) -> u32,
 ) {
     let _ = measure;
     let rect = ui.available_rect_before_wrap();
@@ -1474,6 +1466,7 @@ pub fn show_week_list_widget(
                 use_alias,
                 colorless,
                 &holiday_style,
+                color_of,
             );
             ui.advance_cursor_after_rect(rect);
         }
@@ -1492,6 +1485,7 @@ pub fn show_week_list_widget(
                     use_alias,
                     colorless,
                     &holiday_style,
+                    color_of,
                 );
             });
         }
@@ -1730,7 +1724,7 @@ fn paint_week_family_columns(
                 painter,
                 &chip_text,
                 dp(font_size(TypeToken::Micro)),
-                FontFamily::Proportional,
+                crate::theme::fonts::bold_family(),
                 chip_color,
             );
             painter.galley(
@@ -1999,6 +1993,38 @@ pub fn week_grid_max_node(data: &WeekData) -> i32 {
         .max(1)
 }
 
+/// 长休间隔行(显示行下标): 偏好关闭时为空。安卓 WeekGridWidgetProvider.kt:238、:254-268。
+pub fn week_grid_break_rows(
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
+    data: &WeekData,
+    max_node: i32,
+) -> std::collections::BTreeSet<i32> {
+    use sleepy_core::prefs::keys::{DEFAULT_GRID_LONG_BREAK_SPACING, KEY_GRID_LONG_BREAK_SPACING};
+    if !prefs.get_bool(KEY_GRID_LONG_BREAK_SPACING, DEFAULT_GRID_LONG_BREAK_SPACING) {
+        return Default::default();
+    }
+    let time_json = data.days.first().map_or("", |d| d.time_json.as_str());
+    let courses: Vec<Course> = data.days.iter().flat_map(|d| d.courses.clone()).collect();
+    let node_ends: Vec<i32> = sleepy_core::time_table::time_slots_for(time_json)
+        .iter()
+        .take(max_node.max(0) as usize)
+        .map(|slot| slot.node_end)
+        .collect();
+    let row_nodes: Vec<i32> = sleepy_core::time_table::parse_time_slot_rows(time_json)
+        .iter()
+        .map(|row| row.node)
+        .collect();
+    let detected: Vec<(usize, i64)> =
+        crate::screens::schedule::grid::detect_meal_breaks(time_json, &courses)
+            .iter()
+            .map(|found| (found.after_row_index, found.minutes))
+            .collect();
+    crate::widgets::grid_card::meal_break_display_map(&node_ends, &detected, &row_nodes)
+        .into_iter()
+        .map(|(row, _)| row as i32)
+        .collect()
+}
+
 /// WeekGrid 紧凑档绘制(WeekGrid/WeekGridSmall): 恒静止, 无滚动。
 /// 列宽/表头公式 = WeekGridWidgetProvider.kt:277-295 逐行折算;
 /// 槽位几何 = sleepy_glass week_grid_* 单点; 整卡 = render/grid_card_paint。
@@ -2190,6 +2216,84 @@ fn paint_week_grid_compact(
         );
     }
 
+    // 今天列底色(WeekGridWidgetProvider.kt:409-421): 直角矩形铺满正文高, bgToday 取 alpha 40。
+    let body_h = body_h as f32;
+    let column_x =
+        |idx: usize| rect.left() + outer_pad + time_w + gap_w + idx as f32 * (day_w + gap_w);
+    for (idx, day) in days.iter().enumerate() {
+        let is_today = data
+            .days
+            .iter()
+            .find(|d| d.day_of_week == day.day_of_week)
+            .is_some_and(|d| d.is_today(today));
+        if is_today {
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::pos2(column_x(idx), body_top),
+                    egui::vec2(day_w, body_h),
+                ),
+                0.0,
+                argb_with_alpha(header_colors.bg_today, 40),
+            );
+        }
+    }
+    // 网格分隔线(:422-452): 竖线贴每列左右缘并让开长休带, 横线画在行间隙中点, 长休带上下边各一条。
+    if prefs.get_bool(
+        sleepy_core::prefs::keys::KEY_GRID_SHOW_SEPARATORS,
+        sleepy_core::prefs::keys::DEFAULT_GRID_SHOW_SEPARATORS,
+    ) {
+        use crate::screens::schedule::grid::{vertical_segments, Span};
+        let stroke = egui::Stroke::new(
+            dp(0.7),
+            argb_with_alpha(crate::theme::palette::to_argb(scheme.surface_variant), 90),
+        );
+        let row_top = |row: i32| {
+            week_grid_row_top_px(body_top, gap_h, slot_h, row, break_after_rows, band_px)
+        };
+        let bands: Vec<Span> = break_after_rows
+            .iter()
+            .filter(|row| (0..max_node - 1).contains(*row))
+            .map(|row| Span {
+                start: row_top(*row) + slot_h,
+                end: row_top(*row + 1),
+            })
+            .collect();
+        let body_bottom = body_top + body_h - gap_h;
+        let segments = vertical_segments(body_top, body_bottom, &bands);
+        for idx in 0..days.len() {
+            for x in [column_x(idx), column_x(idx) + day_w] {
+                for segment in &segments {
+                    painter.line_segment(
+                        [egui::pos2(x, segment.start), egui::pos2(x, segment.end)],
+                        stroke,
+                    );
+                }
+            }
+        }
+        let line_left = rect.left() + outer_pad + time_w;
+        let line_right = line_left + day_count * (day_w + gap_w);
+        let boundary_y = |boundary: i32| {
+            if boundary <= 0 {
+                body_top + gap_h / 2.0
+            } else if boundary >= max_node {
+                body_bottom + gap_h / 2.0
+            } else if break_after_rows.contains(&(boundary - 1)) {
+                row_top(boundary)
+            } else {
+                row_top(boundary) - gap_h / 2.0
+            }
+        };
+        for y in (0..=max_node)
+            .map(boundary_y)
+            .chain(bands.iter().map(|band| band.start))
+        {
+            painter.line_segment(
+                [egui::pos2(line_left, y), egui::pos2(line_right, y)],
+                stroke,
+            );
+        }
+    }
+
     // 时间列节次标签(WeekGridWidgetProvider.kt:538-542、:642-669): 逐节 1..=maxNode, 中线
     // x + timeW / 2, 行顶与课卡同用 week_grid_row_top_px, 行高 slotH(:400)。六项节次表头偏好
     // 现与安卓同源读取(AppPrefs.kt:941-996 归一, prefs/store.rs:1133-1204 对位);
@@ -2342,7 +2446,6 @@ fn paint_week_grid_compact(
             }
         }
     }
-    let _ = body_h;
 }
 
 /// WeekGrid 宽档(Vertical/Horizontal): 壳走 wide_shell 已锁面, 恒静止。
