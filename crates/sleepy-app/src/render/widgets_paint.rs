@@ -1966,7 +1966,7 @@ pub fn show_week_view_widget(
             * line_h
             + 3.0
     };
-    let windows = compute_week_view_windows(&shown, window_h, status_h, line_h, &course_h);
+    let windows = compute_week_view_windows(&shown, window_h, status_h, line_h, course_h);
     let fits = !all && windows.iter().all(window_fits);
     // 内容高取最高一列(WidgetBitmapRenderers.kt:807-858): 外边距 6×2, 列头 12+14, 有课再加 14+4。
     let content_total = 12.0
