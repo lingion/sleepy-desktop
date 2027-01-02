@@ -1501,7 +1501,7 @@ pub fn compose_target_frame(target: &GoldenTarget) -> ComposedFrame {
         ),
         GoldenFamily::WeekPage => paint_week_page_frame(ui, &scheme2, dark, w, h),
         GoldenFamily::ConflictSchedule => {
-            paint_conflict_schedule_frame(ui, &scheme2, dark, w, h, target.header_variant)
+            paint_conflict_schedule_frame(ui, &scheme2, ui_style, dark, w, h, target.header_variant)
         }
         GoldenFamily::WidgetScreen => {
             paint_widget_screen_frame(ui, &scheme2, ui_style, target.header_variant, w, h)
@@ -3637,6 +3637,23 @@ fn period_page_fixture() -> PeriodPageFixture {
     }
 }
 
+/// 与应用一致的弹窗主题: 玻璃风格用完整材质档, 经典风格不带材质。
+fn golden_dialog_theme(
+    ui: &egui::Ui,
+    ui_style: UiStyle,
+) -> sleepy_app::render::dialog_shell::DialogTheme {
+    let glass = ui_style == UiStyle::LiquidGlass;
+    sleepy_app::render::dialog_shell::DialogTheme {
+        style: if glass {
+            sleepy_app::shell::nav::UiStyle::LiquidGlass
+        } else {
+            sleepy_app::shell::nav::UiStyle::Classic
+        },
+        dark: ui.visuals().dark_mode,
+        tier: glass.then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
+    }
+}
+
 /// C09g 第 8 步: 作息表页六场景分派 —— 全部复用已有的独立绘制入口
 /// (render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,
 /// show_period_preview_dialog, show_period_delete_dialog, show_period_copy_dialog,
@@ -3657,16 +3674,7 @@ fn paint_period_page_frame(
         ui.set_clip_rect(area);
         let fixture = period_page_fixture();
         let modal_width = (w - 64.0).clamp(280.0, 560.0);
-        let theme = sleepy_app::render::dialog_shell::DialogTheme {
-            style: if ui_style == UiStyle::LiquidGlass {
-                sleepy_app::shell::nav::UiStyle::LiquidGlass
-            } else {
-                sleepy_app::shell::nav::UiStyle::Classic
-            },
-            dark: ui.visuals().dark_mode,
-            tier: (ui_style == UiStyle::LiquidGlass)
-                .then_some(sleepy_glass::pipeline::decide::PipelineTier::Full),
-        };
+        let theme = golden_dialog_theme(ui, ui_style);
         match route {
             PeriodPageRoute::TablesList => {
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -3953,6 +3961,7 @@ fn conflict_scene_courses(variant: &str) -> (&'static str, Vec<Course>) {
 fn paint_conflict_schedule_frame(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
+    ui_style: UiStyle,
     dark: bool,
     w: f32,
     h: f32,
@@ -4010,15 +4019,18 @@ fn paint_conflict_schedule_frame(
         let Some(data) = &badge.badge else {
             return;
         };
-        let _ = sleepy_app::render::conflict_picker::show_conflict_course_picker(
-            ui.ctx(),
-            scheme,
-            &data.courses,
-            &data.layer_rep_of,
-            data.top_rep_id,
-            true,
-            "zh",
-        );
+        let theme = golden_dialog_theme(ui, ui_style);
+        sleepy_app::render::dialog_shell::with_dialog_theme(ui.ctx(), theme, || {
+            let _ = sleepy_app::render::conflict_picker::show_conflict_course_picker(
+                ui.ctx(),
+                scheme,
+                &data.courses,
+                &data.layer_rep_of,
+                data.top_rep_id,
+                true,
+                "zh",
+            );
+        });
     });
 }
 
