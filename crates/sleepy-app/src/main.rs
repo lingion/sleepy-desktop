@@ -1295,19 +1295,17 @@ impl ShellApp {
             Some(paths) => sleepy_core::db::open(&paths.db())?,
             None => sleepy_core::db::open_memory()?,
         };
-        let app = Self::with_repo(
+        let mut app = Self::with_repo(
             sleepy_app::host::repo::Repo::new(conn, prefs, repo_now_ms),
             glass_tier,
         )
         .with_prefs_files(data);
+        route_seam::widget_store::restore(&mut app);
         // app-closeout 义务 1: 生产 WebDAV 装配(BackupScreen.kt:86-87
         // remember { WebDavClient() } + WebDavCredentialStore.load(context))。
         // reqwest 构造失败 → None 降级(import_transport 先例); keyring
         // 构造无 IO, load 失败在 WebDavHost::new 内折算 None 配置。
         // 测试构建整体缺席(类型别名换 mock, 零 Keychain 触碰)。
-        // 可变绑定同条件门控: 只有下方生产装配块写 app。
-        #[cfg(not(test))]
-        let mut app = app;
         #[cfg(not(test))]
         {
             app.webdav_prefs = Self::webdav_prefs_store(data);
@@ -4674,12 +4672,14 @@ impl eframe::App for ShellApp {
         self.paint_about_toast(ui, scheme);
         // 帧末落盘(安卓 edit().apply() 对位): JsonFilePrefs 内部 dirty 哨兵
         // 挡在序列化之前, 本帧没有任何 set_xxx 时这里是零 IO 的空操作。
+        route_seam::widget_store::save(self);
         self.persist_prefs_frame_end();
     }
 
     /// eframe 0.38 (wgpu, 无 glow 特性) 契约: 关闭前再兜底落一次盘,
     /// 覆盖帧末调用被跳过的收尾场景(例如最后一帧未再进 ui())。
     fn on_exit(&mut self) {
+        route_seam::widget_store::save(self);
         self.persist_prefs_frame_end();
     }
 }
