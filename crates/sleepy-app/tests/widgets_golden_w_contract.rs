@@ -1736,3 +1736,30 @@ fn week_view_out_of_range_paints_single_centered_status_text() {
         "学期未开始: 应只画出 1 条居中状态文案, 不逐列重复"
     );
 }
+
+/// 相邻两行课之间留行间距: 两天 6(WidgetBitmapRenderers.kt:1503)。
+#[test]
+fn two_day_rows_keep_android_row_gap() {
+    let week = grid_week(&[(2, vec![course(1, 2, 1, 2), course(2, 2, 3, 2)])]);
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    let tops: Vec<f32> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Rect(r) if (r.rect.height() - 36.0).abs() < 0.01 => Some(r.rect.top()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tops.len(), 2, "周二应画两行课: {tops:?}");
+    assert!(
+        (tops[1] - tops[0] - 42.0).abs() < 0.01,
+        "行距应为 36 + 6: {tops:?}"
+    );
+}
+
+/// 今日行间距 4(WidgetBitmapRenderers.kt:511), 与窗口计算所用的间距同值。
+#[test]
+fn today_row_style_gap_matches_window_gap() {
+    use sleepy_app::render::widgets_paint::{TODAY_ROW_STYLE, TWO_DAY_ROW_STYLE};
+    assert_eq!(TODAY_ROW_STYLE.row_gap, 4.0);
+    assert_eq!(TWO_DAY_ROW_STYLE.row_gap, 6.0);
+}

@@ -494,6 +494,8 @@ pub struct RowBlockStyle {
     pub lane_font: f32,
     /// 无冲突行是否把行内全部课堆叠绘制(Today = 是, 双日 = 只画首课)。
     pub stack_single_lane: bool,
+    /// 相邻两行的行间距。
+    pub row_gap: f32,
 }
 
 /// Today 行: 30dp 块, 堆叠 3dp, 栏间 5dp, 单栏 11sp / 分栏 10sp。
@@ -504,6 +506,7 @@ pub const TODAY_ROW_STYLE: RowBlockStyle = RowBlockStyle {
     single_font: 11.0,
     lane_font: font_size(TypeToken::SmallMeta),
     stack_single_lane: true,
+    row_gap: 4.0,
 };
 
 /// 双日行: 36dp 块, 堆叠 3dp, 栏间 5dp, 单栏 10sp / 分栏 9sp, 单栏行只画首课。
@@ -514,6 +517,7 @@ pub const TWO_DAY_ROW_STYLE: RowBlockStyle = RowBlockStyle {
     single_font: font_size(TypeToken::SmallMeta),
     lane_font: font_size(TypeToken::Micro),
     stack_single_lane: false,
+    row_gap: 6.0,
 };
 
 /// 行内一个课块: `course_index` 指向 `WeekLaneRow.courses`, `rect` 以行左上角为原点。
@@ -655,7 +659,7 @@ pub fn layout_row_blocks(
 
 /// 固定窗行体: 按 `layout_row_blocks` 的课块矩形逐块绘制(单栏整宽/堆叠, 冲突行分栏 + 栏间细线),
 /// 块内文字按 `block_text_tops` 垂直居中, 对齐 WidgetBitmapRenderers.drawCourse。
-/// 行与行之间不再额外留白: 行高取排布高, 窗口切分给的行高(含行距)多出的部分补成空白。
+/// 相邻两行之间留 style.row_gap; 窗口切分给的行高不含行间距, 比排布高多出的部分补成空白。
 fn paint_window_rows(
     ui: &mut egui::Ui,
     scheme: &WakeUpColorScheme,
@@ -671,7 +675,10 @@ fn paint_window_rows(
     let sep_color = egui::Color32::from_rgba_unmultiplied(sr, sg, sb, 0x4D);
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        for entry in &result.visible {
+        for (index, entry) in result.visible.iter().enumerate() {
+            if index > 0 {
+                ui.add_space(style.row_gap);
+            }
             let layout = layout_row_blocks(&entry.row, max_width, style);
             let (row_rect, _) =
                 ui.allocate_exact_size(egui::vec2(max_width, layout.height), egui::Sense::hover());
