@@ -978,6 +978,21 @@ impl DatabaseSnapshot {
     }
 }
 
+impl DatabaseSnapshot {
+    /// 能落库的课程: 所属课表不在包内的孤儿课会违反外键, 跳过。
+    pub fn restorable_courses(&self) -> Vec<&CourseRow> {
+        let table_ids: std::collections::HashSet<i64> = self
+            .recovered_time_tables()
+            .iter()
+            .map(|row| row.id)
+            .collect();
+        self.courses
+            .iter()
+            .filter(|course| table_ids.contains(&course.table_id))
+            .collect()
+    }
+}
+
 /// 覆盖导入: 四表全量替换, 保留包内原始 ID 与关系。
 /// 写入顺序遵循 FK: period_tables → time_tables → courses; import_drafts 无 FK。
 pub fn apply_overwrite(
@@ -1005,7 +1020,7 @@ pub fn apply_overwrite(
             .map(time_table_from_row)
             .collect(),
     );
-    for course in &snapshot.courses {
+    for course in snapshot.restorable_courses() {
         course_dao.insert_keep_id_row(course);
     }
     for draft in &snapshot.import_drafts {
@@ -1023,7 +1038,7 @@ pub fn apply_merge(
     time_table_dao: &mut dyn TimeTableDao,
     period_table_dao: &mut dyn PeriodTableDao,
     import_draft_dao: &mut dyn ImportDraftDao,
-) {
+) -> std::collections::HashMap<i64, i64> {
     let has_local_tables = !time_table_dao.get_all().is_empty();
     let mut period_id_map: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
     for row in &snapshot.period_tables {
@@ -1060,4 +1075,5 @@ pub fn apply_merge(
     for row in &snapshot.import_drafts {
         import_draft_dao.upsert(draft_from_row(row));
     }
+    table_id_map
 }

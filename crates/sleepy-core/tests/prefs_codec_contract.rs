@@ -79,7 +79,9 @@ fn prefs_file_map_matches_design_module_boundaries() {
             "widget_bindings",
             "widget_scroll_prefs",
             "widget_compact_window_prefs",
-            "widget_today_nav"
+            "widget_today_nav",
+            "widget_today_appearance",
+            "widget_wide_grid"
         ]
     );
     assert!(PERSISTED_STATE.is_empty());

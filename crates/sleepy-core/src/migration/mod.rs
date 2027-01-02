@@ -9,7 +9,7 @@ pub use database::{CourseRow, DatabaseSnapshot, ImportDraftRow, PeriodTableRow, 
 pub use executor::{
     ExportResult, ImportCounts, ImportMode, ImportReport, MigrationImportError, MigrationPrefsStore,
 };
-pub use package::{MigrationPackageContent, MigrationPackageException};
+pub use package::{MigrationFailureReason, MigrationPackageContent, MigrationPackageException};
 
 use std::collections::HashSet;
 

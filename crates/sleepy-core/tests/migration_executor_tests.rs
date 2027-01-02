@@ -4,9 +4,11 @@
 use indexmap::IndexMap;
 
 use sleepy_core::migration::executor::{self, ImportMode, MigrationPrefsStore};
-use sleepy_core::migration::{package, MigrationModule};
+use sleepy_core::migration::{
+    database, package, MigrationFailureReason, MigrationImportError, MigrationModule,
+};
 use sleepy_core::model::{Course, ImportDraft, PeriodTable, TimeTable};
-use sleepy_core::prefs::codec::{PrefValue, PrefsFileSnapshot};
+use sleepy_core::prefs::codec::{self, PrefValue, PrefsFileSnapshot};
 
 use sleepy_core::migration::database::{CourseDao, ImportDraftDao, PeriodTableDao, TimeTableDao};
 
@@ -619,4 +621,370 @@ fn empty_prefs_files_do_not_enter_package() {
     assert!(files.files.contains_key("sleepy_prefs"));
     assert!(!files.files.contains_key("custom_themes"));
     let _: Option<&PrefsFileSnapshot> = files.files.get("sleepy_prefs");
+}
+
+fn zip_with_entries(entries: &[(&str, &str)]) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, text) in entries {
+        writer
+            .start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut writer, text.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn import_failure(bytes: &[u8]) -> MigrationImportError {
+    let mut store = FakePrefsStore::new(&["sleepy_prefs"]);
+    let mut daos = Daos::new();
+    executor::import(
+        bytes,
+        ImportMode::Overwrite,
+        &mut store,
+        &mut daos.course,
+        &mut daos.time,
+        &mut daos.period,
+        &mut daos.draft,
+    )
+    .unwrap_err()
+}
+
+fn pref(store: &FakePrefsStore, key: &str) -> Option<PrefValue> {
+    store.files.get("sleepy_prefs")?.get(key).cloned()
+}
+
+#[test]
+fn package_without_manifest_reports_not_backup() {
+    let bytes = zip_with_entries(&[("modules/database.json", "{}")]);
+    assert_eq!(
+        import_failure(&bytes).reason(),
+        MigrationFailureReason::NotBackup
+    );
+}
+
+#[test]
+fn package_with_foreign_format_reports_not_backup() {
+    let bytes = zip_with_entries(&[(
+        "manifest.json",
+        r#"{"format":"other-app","version":1,"createdAt":0,"modules":[]}"#,
+    )]);
+    assert_eq!(
+        import_failure(&bytes).reason(),
+        MigrationFailureReason::NotBackup
+    );
+}
+
+#[test]
+fn package_from_newer_sleepy_reports_newer_version() {
+    let bytes = zip_with_entries(&[(
+        "manifest.json",
+        r#"{"format":"sleepy-migration","version":2,"createdAt":0,"modules":[]}"#,
+    )]);
+    let error = import_failure(&bytes);
+    assert_eq!(error.reason(), MigrationFailureReason::NewerVersion);
+    assert_eq!(error.message(), "backup made by newer Sleepy (v2)");
+}
+
+#[test]
+fn unreadable_zip_and_undecodable_module_report_damaged() {
+    assert_eq!(
+        import_failure(b"not a zip").reason(),
+        MigrationFailureReason::Damaged
+    );
+    let bytes = package::write(
+        &IndexMap::from([(MigrationModule::Preferences, "not json".to_owned())]),
+        1,
+    )
+    .unwrap();
+    assert_eq!(
+        import_failure(&bytes).reason(),
+        MigrationFailureReason::Damaged
+    );
+}
+
+#[test]
+fn corrupt_prefs_module_leaves_database_and_prefs_untouched() {
+    let mut source = Daos::new();
+    TimeTableDao::insert(
+        &mut source.time,
+        TimeTable {
+            id: 5,
+            name: "t".into(),
+            time_json: "[]".into(),
+            created_at: 1,
+            ..Default::default()
+        },
+    );
+    CourseDao::insert(
+        &mut source.course,
+        Course {
+            id: 101,
+            ..base_course(5, "课")
+        },
+    );
+    let snapshot = database::collect(&source.course, &source.time, &source.period, &source.draft);
+    let bytes = package::write(
+        &IndexMap::from([
+            (MigrationModule::Database, database::encode(&snapshot)),
+            (MigrationModule::Preferences, "not json".to_owned()),
+        ]),
+        1,
+    )
+    .unwrap();
+
+    let mut target = Daos::new();
+    TimeTableDao::insert(
+        &mut target.time,
+        TimeTable {
+            name: "本机".into(),
+            time_json: "[]".into(),
+            created_at: 1,
+            ..Default::default()
+        },
+    );
+    CourseDao::insert(&mut target.course, base_course(1, "本机课"));
+    let mut store = FakePrefsStore::new(&["sleepy_prefs"]);
+    store.put_string("sleepy_prefs", "keep", "yes");
+
+    let error = executor::import(
+        &bytes,
+        ImportMode::Overwrite,
+        &mut store,
+        &mut target.course,
+        &mut target.time,
+        &mut target.period,
+        &mut target.draft,
+    )
+    .unwrap_err();
+    assert_eq!(error.reason(), MigrationFailureReason::Damaged);
+    assert_eq!(
+        target
+            .time
+            .rows
+            .values()
+            .map(|t| t.name.clone())
+            .collect::<Vec<_>>(),
+        vec!["本机".to_owned()]
+    );
+    assert_eq!(
+        target
+            .course
+            .rows
+            .values()
+            .map(|c| c.course_name.clone())
+            .collect::<Vec<_>>(),
+        vec!["本机课".to_owned()]
+    );
+    assert_eq!(store.get_string("sleepy_prefs", "keep"), Some("yes".into()));
+}
+
+#[test]
+fn overwrite_import_skips_orphan_courses_and_counts_only_restorable() {
+    let mut source = Daos::new();
+    TimeTableDao::insert(
+        &mut source.time,
+        TimeTable {
+            id: 5,
+            name: "t".into(),
+            time_json: "[]".into(),
+            created_at: 1,
+            ..Default::default()
+        },
+    );
+    CourseDao::insert(
+        &mut source.course,
+        Course {
+            id: 101,
+            ..base_course(5, "课")
+        },
+    );
+    CourseDao::insert(
+        &mut source.course,
+        Course {
+            id: 102,
+            ..base_course(77, "孤儿")
+        },
+    );
+    let store = FakePrefsStore::new(&[]);
+    let exported = executor::export(
+        &[MigrationModule::Database].into_iter().collect(),
+        &store,
+        &source.course,
+        &source.time,
+        &source.period,
+        &source.draft,
+        0,
+    )
+    .unwrap();
+
+    let mut target = Daos::new();
+    let mut target_store = FakePrefsStore::new(&["sleepy_prefs"]);
+    let report = executor::import(
+        &exported.bytes,
+        ImportMode::Overwrite,
+        &mut target_store,
+        &mut target.course,
+        &mut target.time,
+        &mut target.period,
+        &mut target.draft,
+    )
+    .unwrap();
+    assert_eq!(
+        target.course.rows.keys().copied().collect::<Vec<_>>(),
+        vec![101]
+    );
+    assert_eq!(report.counts.courses, 1);
+}
+
+#[test]
+fn merge_import_remaps_table_id_keys_and_drops_unmapped_ones() {
+    let mut source = Daos::new();
+    TimeTableDao::insert(
+        &mut source.time,
+        TimeTable {
+            id: 5,
+            name: "t".into(),
+            time_json: "[]".into(),
+            created_at: 1,
+            ..Default::default()
+        },
+    );
+    let mut source_store = FakePrefsStore::new(&["sleepy_prefs"]);
+    source_store.entries_mut("sleepy_prefs").extend([
+        ("current_selected_table_id".to_owned(), PrefValue::long(5)),
+        ("app_widget_7".to_owned(), PrefValue::long(5)),
+        ("app_widget_8".to_owned(), PrefValue::long(999)),
+        ("holiday_transfer_5".to_owned(), PrefValue::string("shift")),
+        ("holiday_transfer_999".to_owned(), PrefValue::string("drop")),
+    ]);
+    let exported = executor::export(
+        &[MigrationModule::Database, MigrationModule::Preferences]
+            .into_iter()
+            .collect(),
+        &source_store,
+        &source.course,
+        &source.time,
+        &source.period,
+        &source.draft,
+        0,
+    )
+    .unwrap();
+
+    let mut target = Daos::new();
+    let mut store = FakePrefsStore::new(&["sleepy_prefs"]);
+    executor::import(
+        &exported.bytes,
+        ImportMode::Merge,
+        &mut store,
+        &mut target.course,
+        &mut target.time,
+        &mut target.period,
+        &mut target.draft,
+    )
+    .unwrap();
+    let new_id = *target.time.rows.keys().next().unwrap();
+    assert_eq!(
+        pref(&store, "current_selected_table_id"),
+        Some(PrefValue::long(new_id))
+    );
+    assert_eq!(pref(&store, "app_widget_7"), Some(PrefValue::long(new_id)));
+    assert_eq!(pref(&store, "app_widget_8"), None);
+    assert_eq!(
+        pref(&store, &format!("holiday_transfer_{new_id}")),
+        Some(PrefValue::string("shift"))
+    );
+    assert_eq!(pref(&store, "holiday_transfer_5"), None);
+    assert_eq!(pref(&store, "holiday_transfer_999"), None);
+}
+
+#[test]
+fn merge_import_keeps_local_current_table_selection() {
+    let mut source = Daos::new();
+    TimeTableDao::insert(
+        &mut source.time,
+        TimeTable {
+            id: 5,
+            name: "t".into(),
+            time_json: "[]".into(),
+            created_at: 1,
+            ..Default::default()
+        },
+    );
+    let mut source_store = FakePrefsStore::new(&["sleepy_prefs"]);
+    source_store
+        .entries_mut("sleepy_prefs")
+        .insert("current_selected_table_id".to_owned(), PrefValue::long(5));
+    let exported = executor::export(
+        &[MigrationModule::Database, MigrationModule::Preferences]
+            .into_iter()
+            .collect(),
+        &source_store,
+        &source.course,
+        &source.time,
+        &source.period,
+        &source.draft,
+        0,
+    )
+    .unwrap();
+
+    let mut target = Daos::new();
+    let mut store = FakePrefsStore::new(&["sleepy_prefs"]);
+    store
+        .entries_mut("sleepy_prefs")
+        .insert("current_selected_table_id".to_owned(), PrefValue::long(42));
+    executor::import(
+        &exported.bytes,
+        ImportMode::Merge,
+        &mut store,
+        &mut target.course,
+        &mut target.time,
+        &mut target.period,
+        &mut target.draft,
+    )
+    .unwrap();
+    assert_eq!(
+        pref(&store, "current_selected_table_id"),
+        Some(PrefValue::long(42))
+    );
+}
+
+#[test]
+fn int_keys_take_int_envelope_and_skip_values_outside_i32() {
+    let incoming = PrefsFileSnapshot {
+        entries: IndexMap::from([
+            ("course_color_mode".to_owned(), PrefValue::long(3)),
+            (
+                "undo_depth".to_owned(),
+                PrefValue::long(i64::from(i32::MAX) + 1),
+            ),
+        ]),
+    };
+    let mut local = IndexMap::new();
+    codec::apply(&mut local, &incoming, false);
+    assert_eq!(local.get("course_color_mode"), Some(&PrefValue::int(3)));
+    assert!(!local.contains_key("undo_depth"));
+}
+
+#[test]
+fn long_keys_take_long_envelope_from_int_input() {
+    let incoming = PrefsFileSnapshot {
+        entries: IndexMap::from([
+            ("current_selected_table_id".to_owned(), PrefValue::int(5)),
+            ("app_widget_3".to_owned(), PrefValue::int(5)),
+        ]),
+    };
+    let mut local = IndexMap::new();
+    codec::apply(&mut local, &incoming, false);
+    assert_eq!(
+        local.get("current_selected_table_id"),
+        Some(&PrefValue::long(5))
+    );
+    assert_eq!(local.get("app_widget_3"), Some(&PrefValue::long(5)));
+}
+
+#[test]
+fn widget_file_manifest_lists_six_files() {
+    assert_eq!(codec::WIDGETS.len(), 6);
+    assert!(codec::WIDGETS.contains(&"widget_today_appearance"));
+    assert!(codec::WIDGETS.contains(&"widget_wide_grid"));
 }

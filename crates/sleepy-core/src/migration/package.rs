@@ -11,18 +11,32 @@ use indexmap::IndexMap;
 
 use super::{Manifest, MigrationModule, ENTRY_MANIFEST, ENTRY_MODULES_DIR, FORMAT, VERSION};
 
+/// 导入失败分类: 界面按类别给出不同提示; message 只进日志。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MigrationFailureReason {
+    NotBackup,
+    NewerVersion,
+    Damaged,
+}
+
 /// 容器读写失败。message 逐字对齐安卓 MigrationPackageException。
 #[derive(Debug)]
 pub struct MigrationPackageException {
     message: String,
     source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    reason: MigrationFailureReason,
 }
 
 impl MigrationPackageException {
     pub fn new(message: impl Into<String>) -> Self {
+        Self::with_reason(message, MigrationFailureReason::Damaged)
+    }
+
+    pub fn with_reason(message: impl Into<String>, reason: MigrationFailureReason) -> Self {
         Self {
             message: message.into(),
             source: None,
+            reason,
         }
     }
 
@@ -33,11 +47,16 @@ impl MigrationPackageException {
         Self {
             message: message.into(),
             source: Some(Box::new(source)),
+            reason: MigrationFailureReason::Damaged,
         }
     }
 
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    pub fn reason(&self) -> MigrationFailureReason {
+        self.reason
     }
 }
 
@@ -188,18 +207,23 @@ pub fn read(bytes: &[u8]) -> Result<MigrationPackageContent, MigrationPackageExc
                 .map_err(|e| MigrationPackageException::with_source("backup ZIP unreadable", e))?;
         }
     }
-    let m = manifest.ok_or_else(|| MigrationPackageException::new("manifest.json missing"))?;
+    let m = manifest.ok_or_else(|| {
+        MigrationPackageException::with_reason(
+            "manifest.json missing",
+            MigrationFailureReason::NotBackup,
+        )
+    })?;
     if m.format != FORMAT {
-        return Err(MigrationPackageException::new(format!(
-            "unknown backup format: {}",
-            m.format
-        )));
+        return Err(MigrationPackageException::with_reason(
+            format!("unknown backup format: {}", m.format),
+            MigrationFailureReason::NotBackup,
+        ));
     }
     if m.version > VERSION {
-        return Err(MigrationPackageException::new(format!(
-            "backup made by newer Sleepy (v{})",
-            m.version
-        )));
+        return Err(MigrationPackageException::with_reason(
+            format!("backup made by newer Sleepy (v{})", m.version),
+            MigrationFailureReason::NewerVersion,
+        ));
     }
     unknown.sort();
     Ok(MigrationPackageContent {

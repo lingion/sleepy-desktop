@@ -7,6 +7,8 @@
 //! JSON 语义对齐 kotlinx: ignoreUnknownKeys=true (serde 默认忽略未知字段),
 //! encodeDefaults=true (所有信封字段全量输出, 不是 omit)。
 
+use std::collections::HashMap;
+
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
@@ -146,14 +148,50 @@ pub fn collect(entries: IndexMap<String, PrefValue>) -> PrefsFileSnapshot {
     PrefsFileSnapshot { entries: out }
 }
 
+/// 本机用 getInt / getLong 读取的键。iOS 端的旧备份把整型键标成 LONG,
+/// 原样写回后 getInt 会失败, 所以恢复时按键名还原宽度; 越界值与非整数信封一律跳过。
+const INT_KEYS: [&str; 5] = [
+    "before_class_minutes",
+    "undo_depth",
+    "calendar_import_reminder_minutes",
+    "calendar_import_first_alarm_minutes",
+    "course_color_mode",
+];
+/// 本机用 getLong 读取的键, 与 [`LONG_KEY_PREFIXES`] 合并判断。
+const LONG_KEYS: [&str; 2] = ["current_selected_table_id", "calendar_import_target_id"];
+const LONG_KEY_PREFIXES: [&str; 3] = ["app_widget_", "today_nav_sel_", "today_nav_anchor_"];
+
+fn is_integral(value: &PrefValue) -> bool {
+    matches!(value.kind, PrefType::INT | PrefType::LONG)
+}
+
 /// 写回存储层原始键值。
 /// merge=true 仅覆盖同名键; merge=false 先 clear 再写入 (模块级全量替换)。
-/// INT 写回 number 截断到 i32 (照搬 Kotlin number.toInt() 的低 32 位截断语义)。
+/// 整型键按 [`INT_KEYS`] / [`LONG_KEYS`] 还原宽度; 其余 INT 写回 number 截断到 i32
+/// (照搬 Kotlin number.toInt() 的低 32 位截断语义)。
 pub fn apply(local: &mut IndexMap<String, PrefValue>, snapshot: &PrefsFileSnapshot, merge: bool) {
     if !merge {
         local.clear();
     }
     for (key, value) in &snapshot.entries {
+        if INT_KEYS.contains(&key.as_str()) {
+            if is_integral(value)
+                && (i64::from(i32::MIN)..=i64::from(i32::MAX)).contains(&value.number)
+            {
+                local.insert(key.clone(), PrefValue::int(value.number as i32));
+            }
+            continue;
+        }
+        if LONG_KEYS.contains(&key.as_str())
+            || LONG_KEY_PREFIXES
+                .iter()
+                .any(|prefix| key.starts_with(prefix))
+        {
+            if is_integral(value) {
+                local.insert(key.clone(), PrefValue::long(value.number));
+            }
+            continue;
+        }
         let mut value = value.clone();
         if value.kind == PrefType::INT {
             value.number = value.number as i32 as i64;
@@ -162,14 +200,48 @@ pub fn apply(local: &mut IndexMap<String, PrefValue>, snapshot: &PrefsFileSnapsh
     }
 }
 
+/// 合并导入时处理引用课表 ID 的键: 课表在本机换了新 ID, 按 `table_id_map` 改写,
+/// 映射不到的丢弃; 当前课表与小组件绑定在本机已有值时保留本机。
+pub fn remap_table_ids(
+    snapshot: &PrefsFileSnapshot,
+    local: &IndexMap<String, PrefValue>,
+    table_id_map: &HashMap<i64, i64>,
+) -> PrefsFileSnapshot {
+    let mut entries = IndexMap::with_capacity(snapshot.entries.len());
+    for (key, value) in &snapshot.entries {
+        if key.as_str() == "current_selected_table_id" || key.starts_with("app_widget_") {
+            if let Some(&new_id) = table_id_map.get(&value.number) {
+                if !local.contains_key(key) {
+                    let mut value = value.clone();
+                    value.number = new_id;
+                    entries.insert(key.clone(), value);
+                }
+            }
+        } else if let Some(rest) = key.strip_prefix("holiday_transfer_") {
+            if let Some(&new_id) = rest
+                .parse::<i64>()
+                .ok()
+                .and_then(|old_id| table_id_map.get(&old_id))
+            {
+                entries.insert(format!("holiday_transfer_{new_id}"), value.clone());
+            }
+        } else {
+            entries.insert(key.clone(), value.clone());
+        }
+    }
+    PrefsFileSnapshot { entries }
+}
+
 /// 各模块覆盖的 SharedPreferences 文件清单 (debug_import 为调试通道, 永不迁移)。
 /// AppPrefs 主文件 + 自定义主题。
 pub const PREFERENCES: [&str; 2] = ["sleepy_prefs", "custom_themes"];
-pub const WIDGETS: [&str; 4] = [
+pub const WIDGETS: [&str; 6] = [
     "widget_bindings",
     "widget_scroll_prefs",
     "widget_compact_window_prefs",
     "widget_today_nav",
+    "widget_today_appearance",
+    "widget_wide_grid",
 ];
 /// Android 端当前无独立持久态; 预留给两端未来扩展。
 pub const PERSISTED_STATE: [&str; 0] = [];

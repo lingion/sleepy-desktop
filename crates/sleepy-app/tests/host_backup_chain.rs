@@ -14,12 +14,14 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use indexmap::IndexMap;
 use sleepy_app::host::backup_chain::{BackupChain, PrefsFiles};
 use sleepy_app::host::repo::Repo;
 use sleepy_app::render::strings::{resolve_string, resolve_string_locale};
 use sleepy_core::db::open_memory;
 use sleepy_core::migration::database::{CourseDao, SqliteDaos};
 use sleepy_core::migration::executor::ImportMode;
+use sleepy_core::migration::{database, package, MigrationFailureReason, MigrationModule};
 use sleepy_core::model::{Course, TimeTable};
 use sleepy_core::prefs::codec::PrefValue;
 use sleepy_core::prefs::store::{AppPrefs, JsonFilePrefs};
@@ -329,4 +331,57 @@ fn migration_toast_strings_are_verbatim_zh_and_en() {
         resolve_string_locale("settings_migration_export_fail", "en"),
         "Export failed"
     );
+}
+
+fn course_names<F: Fn() -> i64 + Clone>(r: &Repo<JsonFilePrefs, F>) -> Vec<String> {
+    r.get_all_courses()
+        .into_iter()
+        .map(|course| course.course_name)
+        .collect()
+}
+
+#[test]
+fn corrupt_prefs_module_leaves_database_and_prefs_untouched() {
+    use sleepy_core::migration::executor::MigrationPrefsStore;
+    let mut src = repo();
+    seed(&mut src);
+    let snapshot = {
+        let daos = SqliteDaos::new(src.connection());
+        database::collect(&daos, &daos, &daos, &daos)
+    };
+    let bytes = package::write(
+        &IndexMap::from([
+            (MigrationModule::Database, database::encode(&snapshot)),
+            (MigrationModule::Preferences, "not json".to_owned()),
+        ]),
+        1,
+    )
+    .unwrap();
+
+    let mut dst = repo();
+    seed(&mut dst);
+    let tables_before = dst.get_all_tables();
+    let courses_before = course_names(&dst);
+    let mut dst_files = PrefsFiles::in_memory();
+    dst_files
+        .entries_mut("sleepy_prefs")
+        .insert("keep".to_owned(), PrefValue::bool(true));
+    let mut chain = BackupChain::default();
+    chain.stage_import_bytes(bytes);
+    let outcome = chain
+        .run_import(ImportMode::Overwrite, &mut dst, &mut dst_files)
+        .expect("待导入字节已暂存");
+    assert!(!outcome.succeeded);
+    assert_eq!(outcome.failure, Some(MigrationFailureReason::Damaged));
+    assert_eq!(
+        outcome.message,
+        resolve_string("settings_migration_import_fail")
+    );
+    assert_eq!(dst.get_all_tables(), tables_before);
+    assert_eq!(course_names(&dst), courses_before);
+    assert_eq!(
+        dst_files.entries("sleepy_prefs").get("keep"),
+        Some(&PrefValue::bool(true))
+    );
+    assert_eq!(chain.refresh_widgets_requests(), 0);
 }

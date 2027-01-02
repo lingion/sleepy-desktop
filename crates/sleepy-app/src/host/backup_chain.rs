@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use indexmap::IndexMap;
 use sleepy_core::migration::database::SqliteDaos;
 use sleepy_core::migration::executor::{self, ImportMode, MigrationPrefsStore};
-use sleepy_core::migration::MigrationModule;
+use sleepy_core::migration::{MigrationFailureReason, MigrationModule};
 use sleepy_core::prefs::codec::PrefValue;
 use sleepy_core::prefs::store::{JsonFilePrefs, PrefsStore};
 
@@ -121,6 +121,7 @@ impl MigrationPrefsStore for PrefsFiles {
 pub struct ImportOutcome {
     pub message: String,
     pub succeeded: bool,
+    pub failure: Option<MigrationFailureReason>,
 }
 
 /// BackupScreen 迁移状态机 (migrationBusy/pendingImportBytes/pendingExportBytes/
@@ -213,20 +214,35 @@ impl BackupChain {
         self.migration_busy = true;
         let outcome = {
             let conn = repo.connection();
-            // 同一连接四实例(core SqliteDaos 注释: 分别以 &mut dyn 借用四次)。
-            let mut course_dao = SqliteDaos::new(conn);
-            let mut table_dao = SqliteDaos::new(conn);
-            let mut period_dao = SqliteDaos::new(conn);
-            let mut draft_dao = SqliteDaos::new(conn);
-            match executor::import(
-                &bytes,
-                mode,
-                prefs,
-                &mut course_dao,
-                &mut table_dao,
-                &mut period_dao,
-                &mut draft_dao,
-            ) {
+            let imported = match conn.unchecked_transaction() {
+                Ok(tx) => {
+                    // 同一事务四实例(core SqliteDaos 注释: 分别以 &mut dyn 借用四次)。
+                    let mut course_dao = SqliteDaos::new(&tx);
+                    let mut table_dao = SqliteDaos::new(&tx);
+                    let mut period_dao = SqliteDaos::new(&tx);
+                    let mut draft_dao = SqliteDaos::new(&tx);
+                    match executor::import(
+                        &bytes,
+                        mode,
+                        &mut *prefs,
+                        &mut course_dao,
+                        &mut table_dao,
+                        &mut period_dao,
+                        &mut draft_dao,
+                    ) {
+                        Ok(report) => match tx.commit() {
+                            Ok(()) => Ok(report),
+                            Err(_) => {
+                                prefs.discard_cached();
+                                Err(MigrationFailureReason::Damaged)
+                            }
+                        },
+                        Err(error) => Err(error.reason()),
+                    }
+                }
+                Err(_) => Err(MigrationFailureReason::Damaged),
+            };
+            match imported {
                 Ok(report) => {
                     let msg = resolve_string("settings_migration_import_done")
                         .replacen("%1$d", &report.counts.time_tables.to_string(), 1)
@@ -235,11 +251,13 @@ impl BackupChain {
                     ImportOutcome {
                         message: msg,
                         succeeded: true,
+                        failure: None,
                     }
                 }
-                Err(_) => ImportOutcome {
+                Err(reason) => ImportOutcome {
                     message: resolve_string("settings_migration_import_fail"),
                     succeeded: false,
+                    failure: Some(reason),
                 },
             }
         };

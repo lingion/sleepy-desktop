@@ -11,14 +11,17 @@
 //! 文件清单消费 core-2 prefs::codec::{PREFERENCES, WIDGETS, PERSISTED_STATE}。
 //! 模块 decode 失败原样冒泡 (安卓 MigrationExecutor.import 不包 decode 异常)。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 
 use crate::prefs::codec::{self, PrefValue, PrefsFileSnapshot, PrefsSnapshot};
 
 use super::database::{self, CourseDao, ImportDraftDao, PeriodTableDao, TimeTableDao};
-use super::{package, Manifest, MigrationModule, MigrationModuleDeps, MigrationPackageException};
+use super::{
+    package, Manifest, MigrationFailureReason, MigrationModule, MigrationModuleDeps,
+    MigrationPackageException,
+};
 
 /// prefs 文件访问抽象 (文件名 → 信封键值), 便于测试注入。
 /// 桌面映射: 每个 SharedPreferences 文件 = 一个信封文档 (core-2 JsonFilePrefs 同构)。
@@ -103,6 +106,14 @@ impl MigrationImportError {
         match self {
             MigrationImportError::Package(error) => error.message().to_string(),
             MigrationImportError::Decode(error) => error.to_string(),
+        }
+    }
+
+    /// 失败分类: 容器层取 MigrationPackageException 的分类, 解码层一律按损坏处理。
+    pub fn reason(&self) -> MigrationFailureReason {
+        match self {
+            MigrationImportError::Package(error) => error.reason(),
+            MigrationImportError::Decode(_) => MigrationFailureReason::Damaged,
         }
     }
 }
@@ -211,58 +222,70 @@ pub fn import_content(
     period_table_dao: &mut dyn PeriodTableDao,
     import_draft_dao: &mut dyn ImportDraftDao,
 ) -> Result<ImportReport, MigrationImportError> {
+    let database_snapshot = match content.modules.get(&MigrationModule::Database) {
+        Some(payload) => Some(database::decode(payload)?),
+        None => None,
+    };
+    let mut pref_modules = Vec::new();
+    for module in [
+        MigrationModule::Preferences,
+        MigrationModule::Widgets,
+        MigrationModule::PersistedState,
+    ] {
+        if let Some(payload) = content.modules.get(&module) {
+            pref_modules.push((module, codec::decode(payload)?));
+        }
+    }
+
     let mut counts = ImportCounts::default();
     let mut applied: Vec<MigrationModule> = Vec::new();
+    let mut table_id_map: HashMap<i64, i64> = HashMap::new();
 
-    let mut entries: Vec<(MigrationModule, &String)> =
-        content.modules.iter().map(|(m, p)| (*m, p)).collect();
-    entries.sort_by_key(|(m, _)| *m); // 枚举 ordinal 序
-
-    for (module, payload) in entries {
-        match module {
-            MigrationModule::Database => {
-                let snapshot = database::decode(payload)?;
-                match mode {
-                    ImportMode::Overwrite => database::apply_overwrite(
-                        &snapshot,
-                        course_dao,
-                        time_table_dao,
-                        period_table_dao,
-                        import_draft_dao,
-                    ),
-                    ImportMode::Merge => database::apply_merge(
-                        &snapshot,
-                        course_dao,
-                        time_table_dao,
-                        period_table_dao,
-                        import_draft_dao,
-                    ),
-                }
-                counts.period_tables = snapshot.period_tables.len();
-                counts.time_tables = snapshot.time_tables.len();
-                counts.courses = snapshot.courses.len();
-                counts.import_drafts = snapshot.import_drafts.len();
-                applied.push(module);
+    if let Some(snapshot) = &database_snapshot {
+        match mode {
+            ImportMode::Overwrite => database::apply_overwrite(
+                snapshot,
+                course_dao,
+                time_table_dao,
+                period_table_dao,
+                import_draft_dao,
+            ),
+            ImportMode::Merge => {
+                table_id_map = database::apply_merge(
+                    snapshot,
+                    course_dao,
+                    time_table_dao,
+                    period_table_dao,
+                    import_draft_dao,
+                );
             }
-            MigrationModule::Preferences
-            | MigrationModule::Widgets
-            | MigrationModule::PersistedState => {
-                let snapshot = codec::decode(payload)?;
-                // 包内缺失的 prefs 文件不动本机; 包内文件按 mode 整文件替换或同名覆盖
-                for (file_name, file_snapshot) in &snapshot.files {
-                    let local = prefs_store.entries_mut(file_name);
-                    codec::apply(local, file_snapshot, mode == ImportMode::Merge);
-                }
-                counts.pref_files += snapshot.files.len();
-                counts.pref_keys += snapshot
-                    .files
-                    .values()
-                    .map(|f| f.entries.len())
-                    .sum::<usize>();
-                applied.push(module);
-            }
-            MigrationModule::Credentials => continue, // 未知历史内容, 忽略
         }
+        counts.period_tables = snapshot.period_tables.len();
+        counts.time_tables = snapshot.time_tables.len();
+        counts.courses = snapshot.restorable_courses().len();
+        counts.import_drafts = snapshot.import_drafts.len();
+        applied.push(MigrationModule::Database);
+    }
+
+    for (module, snapshot) in &pref_modules {
+        let merge = mode == ImportMode::Merge;
+        // 包内缺失的 prefs 文件不动本机; 包内文件按 mode 整文件替换或同名覆盖
+        for (file_name, file_snapshot) in &snapshot.files {
+            let effective = if merge {
+                let local = prefs_store.entries(file_name);
+                codec::remap_table_ids(file_snapshot, &local, &table_id_map)
+            } else {
+                file_snapshot.clone()
+            };
+            codec::apply(prefs_store.entries_mut(file_name), &effective, merge);
+        }
+        counts.pref_files += snapshot.files.len();
+        counts.pref_keys += snapshot
+            .files
+            .values()
+            .map(|f| f.entries.len())
+            .sum::<usize>();
+        applied.push(*module);
     }
     applied.sort();
     Ok(ImportReport {
