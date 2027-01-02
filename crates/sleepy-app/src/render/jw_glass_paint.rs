@@ -57,7 +57,7 @@ pub fn jw_glass_control_shape(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn jw_glass_tinted_control_shape(
+pub(crate) fn jw_glass_tinted_control_shape(
     ctx: &egui::Context,
     rect: Rect,
     radius: f32,

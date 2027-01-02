@@ -5235,15 +5235,18 @@ impl ShellApp {
         };
         let use_alias = self.repo.prefs().is_grid_use_alias();
         let locale = self.repo.prefs().get_language();
-        let action = sleepy_app::render::conflict_picker::show_conflict_course_picker(
-            ui.ctx(),
-            scheme,
-            &badge.courses,
-            &badge.layer_rep_of,
-            badge.top_rep_id,
-            use_alias,
-            &locale,
-        );
+        let theme = self.dialog_theme(ui.ctx());
+        let action = sleepy_app::render::dialog_shell::with_dialog_theme(ui.ctx(), theme, || {
+            sleepy_app::render::conflict_picker::show_conflict_course_picker(
+                ui.ctx(),
+                scheme,
+                &badge.courses,
+                &badge.layer_rep_of,
+                badge.top_rep_id,
+                use_alias,
+                &locale,
+            )
+        });
         match action {
             sleepy_app::render::conflict_picker::ConflictPickerAction::None => {}
             sleepy_app::render::conflict_picker::ConflictPickerAction::Dismissed => {

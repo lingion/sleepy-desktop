@@ -55,6 +55,8 @@ const GLASS_BUTTON_PAD: i8 = 16;
 enum GlassShellKind {
     Alert,
     AlertWithTitleGap(f32),
+    /// GlassOverlayContent.kt: 没有按钮节点时按钮区高度为 0, 也没有内边距。
+    AlertWithoutActions,
     /// GlassOverlays.kt:283-347: calendar owns its header and fills a 360dp pane.
     Picker,
 }
@@ -63,7 +65,7 @@ impl GlassShellKind {
     fn title_gap(self, default: f32) -> f32 {
         match self {
             Self::AlertWithTitleGap(gap) => gap,
-            Self::Alert | Self::Picker => default,
+            Self::Alert | Self::AlertWithoutActions | Self::Picker => default,
         }
     }
 }
@@ -161,6 +163,27 @@ pub fn themed_dialog<B, R>(
     )
 }
 
+/// 没有按钮的弹窗。玻璃外壳不留按钮区, 正文下边距即面板底边。
+pub fn themed_dialog_without_actions<B>(
+    ctx: &egui::Context,
+    scheme: &WakeUpColorScheme,
+    theme: DialogTheme,
+    id: Id,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32) -> B,
+) -> (egui::Response, B) {
+    themed_dialog_geometry(
+        ctx,
+        scheme,
+        theme,
+        id,
+        title,
+        body,
+        |_, _, value| value,
+        GlassShellKind::AlertWithoutActions,
+    )
+}
+
 /// 作息弹窗的标题间距由调用方指定，其余外壳和材质沿用默认入口。
 pub fn themed_dialog_with_title_gap<B, R>(
     ctx: &egui::Context,
@@ -249,13 +272,34 @@ fn seen_id(layer_id: LayerId) -> Id {
     Id::unique("dialog_shell_seen").with(layer_id)
 }
 
+/// 每帧画完弹窗后登记。打开弹窗的那次按压松开之前一直算刚出现,
+/// 松开那一帧也不会被当成点了弹窗外面。
+pub fn register_dialog_frame(ctx: &egui::Context, layer_id: LayerId) {
+    let frame = ctx.cumulative_frame_nr();
+    let down = ctx.input(|input| input.pointer.any_down());
+    ctx.data_mut(|data| {
+        let id = seen_id(layer_id);
+        let first = match data.get_temp::<(u64, u64, bool)>(id) {
+            Some((first, last, was_down)) if frame.saturating_sub(last) <= 1 => {
+                if first == last && was_down {
+                    frame
+                } else {
+                    first
+                }
+            }
+            _ => frame,
+        };
+        data.insert_temp(id, (first, frame, down));
+    });
+}
+
 /// 点弹窗外部(不含 Esc)。弹窗刚出现的那一帧不算, 避免打开它的同一次点击把它关掉。
 pub fn clicked_outside(response: &egui::Response) -> bool {
     let top = response.ctx.memory(|memory| memory.top_modal_layer());
     let first_frame = response
         .ctx
-        .data(|data| data.get_temp::<(u64, u64)>(seen_id(response.layer_id)))
-        .is_some_and(|(first, _)| first == response.ctx.cumulative_frame_nr());
+        .data(|data| data.get_temp::<(u64, u64, bool)>(seen_id(response.layer_id)))
+        .is_some_and(|(first, _, _)| first == response.ctx.cumulative_frame_nr());
     (top.is_none() || top == Some(response.layer_id))
         && !first_frame
         && response.clicked_elsewhere()
@@ -666,7 +710,9 @@ fn glass_shell(
 ) -> egui::Response {
     let viewport_width = ctx.viewport_rect().width();
     let (maximum, content_margin) = match kind {
-        GlassShellKind::Alert | GlassShellKind::AlertWithTitleGap(_) => (
+        GlassShellKind::Alert
+        | GlassShellKind::AlertWithTitleGap(_)
+        | GlassShellKind::AlertWithoutActions => (
             GLASS_MAX_WIDTH_DP,
             Margin {
                 left: GLASS_CONTENT_PAD_LEFT_RIGHT,
@@ -748,21 +794,25 @@ fn glass_shell(
                             });
                         body_shown_height = scroll_out.inner_rect.height();
                     });
-                    Frame::new()
-                        .inner_margin(Margin::same(GLASS_BUTTON_PAD))
-                        .show(ui, |ui| {
-                            ui.set_width(button_width);
-                            let actions_max_height =
-                                (ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0);
-                            ScrollArea::vertical()
-                                .id_salt(panel_id.with("actions_scroll"))
-                                .max_height(actions_max_height)
-                                .min_scrolled_height(actions_max_height)
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| {
-                                    with_glass_actions(ui, |ui| buttons(ui, button_width))
-                                });
-                        });
+                    if matches!(kind, GlassShellKind::AlertWithoutActions) {
+                        buttons(ui, button_width);
+                    } else {
+                        Frame::new()
+                            .inner_margin(Margin::same(GLASS_BUTTON_PAD))
+                            .show(ui, |ui| {
+                                ui.set_width(button_width);
+                                let actions_max_height =
+                                    (ctx.viewport_rect().height() * 0.45 - 32.0).max(0.0);
+                                ScrollArea::vertical()
+                                    .id_salt(panel_id.with("actions_scroll"))
+                                    .max_height(actions_max_height)
+                                    .min_scrolled_height(actions_max_height)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        with_glass_actions(ui, |ui| buttons(ui, button_width))
+                                    });
+                            });
+                    }
                 });
             panel_height = panel_response.response.rect.height();
             let outer_rect = panel_response.response.rect;
@@ -888,15 +938,7 @@ fn dialog_shell_geometry(
     // 面板。用 `set_sublayer` 把面板钉在挡板之上, 每帧都重新声明一次,
     // 不依赖"谁后画谁在上"这个靠调用顺序维持、会被拖拽打破的隐含关系。
     ctx.set_sublayer(scrim_layer, panel_response.layer_id);
-    let frame = ctx.cumulative_frame_nr();
-    ctx.data_mut(|data| {
-        let id = seen_id(panel_response.layer_id);
-        let first = match data.get_temp::<(u64, u64)>(id) {
-            Some((first, last)) if frame.saturating_sub(last) <= 1 => first,
-            _ => frame,
-        };
-        data.insert_temp(id, (first, frame));
-    });
+    register_dialog_frame(ctx, panel_response.layer_id);
     panel_response
 }
 
@@ -964,7 +1006,48 @@ mod tests {
             assert_eq!(frame(0.35, None, false), None);
             assert_eq!(frame(0.40, Some(true), false), None);
             assert_eq!(frame(0.45, Some(false), true), Some((true, false)));
+            // 弹窗在按下那一帧就出现, 隔几帧才松手。
+            assert_eq!(frame(0.50, None, false), None);
+            assert_eq!(frame(0.55, Some(true), true), Some((false, false)));
+            assert_eq!(frame(0.60, None, true), Some((false, false)));
+            assert_eq!(frame(0.65, None, true), Some((false, false)));
+            assert_eq!(frame(0.70, Some(false), true), Some((true, false)));
+            assert_eq!(frame(0.75, None, true), Some((false, false)));
+            assert_eq!(frame(0.80, Some(true), true), Some((false, false)));
+            assert_eq!(frame(0.85, Some(false), true), Some((true, true)));
         }
+    }
+
+    #[test]
+    fn glass_dialog_without_actions_has_no_button_area() {
+        let height = |with_actions: bool| {
+            let ctx = app_ctx();
+            let theme = DialogTheme {
+                style: UiStyle::LiquidGlass,
+                dark: false,
+                tier: None,
+            };
+            let mut height = 0.0;
+            for _ in 0..4 {
+                let mut output = ctx.run_ui(base_input(600.0, 960.0), |ui| {
+                    let body = |ui: &mut egui::Ui, _: f32| {
+                        ui.label("body");
+                    };
+                    let id = Id::unique("without_actions_contract");
+                    let response = if with_actions {
+                        themed_dialog(ui.ctx(), &scheme(), theme, id, "title", body, |_, _, ()| {})
+                            .0
+                    } else {
+                        themed_dialog_without_actions(ui.ctx(), &scheme(), theme, id, "title", body)
+                            .0
+                    };
+                    height = response.rect.height();
+                });
+                output.textures_delta.clear();
+            }
+            height
+        };
+        assert!(height(true) - height(false) >= 31.5);
     }
 
     #[test]
