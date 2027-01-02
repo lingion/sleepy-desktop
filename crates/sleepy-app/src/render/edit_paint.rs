@@ -725,10 +725,7 @@ pub fn show_course_editor(
                         let mut day_cells: Vec<Option<(bool, String)>> = (1..=7)
                             .map(|day| {
                                 let selected = block.days.contains(&day);
-                                let label = crate::screens::today::model::localized_day(
-                                    day,
-                                    &crate::screens::today::model::DAY_NAMES,
-                                );
+                                let label = crate::screens::today::model::current_day_name(day);
                                 Some((selected, label))
                             })
                             .collect();

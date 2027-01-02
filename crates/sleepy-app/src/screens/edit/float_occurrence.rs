@@ -20,7 +20,7 @@ use crate::host::repo::Repo;
 use crate::render::strings::resolve_string;
 use crate::screens::edit::course_occurrence::{at_date, conflict_details, resolve, without};
 use crate::screens::edit::save_dialogs::OccurrenceSaveDialogs;
-use crate::screens::today::model::{localized_day, DAY_NAMES};
+use crate::screens::today::model::{current_day_name, current_day_names};
 
 /// FloatEditIntent(:15): 浮起落库的用户动作意图 — 决定首确认标题。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +71,7 @@ enum Phase {
 pub fn span_label(day: i32, start_node: i32, step: i32) -> String {
     format!(
         "{} {}",
-        localized_day(day, &DAY_NAMES),
+        current_day_name(day),
         resolve_string("course_node_format")
             .replace("%1$s", &format!("{start_node}-{}", start_node + step - 1))
     )
@@ -322,12 +322,14 @@ impl FloatOccurrenceHandler {
             .cloned()
             .collect();
         stored.extend(remaining);
+        let day_names = current_day_names();
+        let day_refs: Vec<&str> = day_names.iter().map(String::as_str).collect();
         let details = conflict_details(
             std::slice::from_ref(&replacement),
             &stored,
             &self.table,
             &ctx.transfers,
-            &DAY_NAMES,
+            &day_refs,
             &resolve_string("conflict_detail_line"),
         );
         self.dialogs.start_confirm_conflicts(&details);
