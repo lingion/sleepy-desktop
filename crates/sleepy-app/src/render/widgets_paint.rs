@@ -1993,6 +1993,38 @@ pub fn week_grid_max_node(data: &WeekData) -> i32 {
         .max(1)
 }
 
+/// 长休间隔行(显示行下标): 偏好关闭时为空。安卓 WeekGridWidgetProvider.kt:238、:254-268。
+pub fn week_grid_break_rows(
+    prefs: &dyn sleepy_core::prefs::store::PrefsStore,
+    data: &WeekData,
+    max_node: i32,
+) -> std::collections::BTreeSet<i32> {
+    use sleepy_core::prefs::keys::{DEFAULT_GRID_LONG_BREAK_SPACING, KEY_GRID_LONG_BREAK_SPACING};
+    if !prefs.get_bool(KEY_GRID_LONG_BREAK_SPACING, DEFAULT_GRID_LONG_BREAK_SPACING) {
+        return Default::default();
+    }
+    let time_json = data.days.first().map_or("", |d| d.time_json.as_str());
+    let courses: Vec<Course> = data.days.iter().flat_map(|d| d.courses.clone()).collect();
+    let node_ends: Vec<i32> = sleepy_core::time_table::time_slots_for(time_json)
+        .iter()
+        .take(max_node.max(0) as usize)
+        .map(|slot| slot.node_end)
+        .collect();
+    let row_nodes: Vec<i32> = sleepy_core::time_table::parse_time_slot_rows(time_json)
+        .iter()
+        .map(|row| row.node)
+        .collect();
+    let detected: Vec<(usize, i64)> =
+        crate::screens::schedule::grid::detect_meal_breaks(time_json, &courses)
+            .iter()
+            .map(|found| (found.after_row_index, found.minutes))
+            .collect();
+    crate::widgets::grid_card::meal_break_display_map(&node_ends, &detected, &row_nodes)
+        .into_iter()
+        .map(|(row, _)| row as i32)
+        .collect()
+}
+
 /// WeekGrid 紧凑档绘制(WeekGrid/WeekGridSmall): 恒静止, 无滚动。
 /// 列宽/表头公式 = WeekGridWidgetProvider.kt:277-295 逐行折算;
 /// 槽位几何 = sleepy_glass week_grid_* 单点; 整卡 = render/grid_card_paint。

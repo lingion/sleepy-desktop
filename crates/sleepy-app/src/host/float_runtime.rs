@@ -475,6 +475,12 @@ pub fn paint_widget_form(
             // 网格族恒静止; 与金像目标同款紧凑网格单点(宽档 wide 渲染器
             // 的 WideShellEnv 主题参数装配归后续外观批, 记档不发明)。
             let _ = w;
+            let max_node = week_grid_max_node(week);
+            let break_rows = week_grid_break_rows(prefs, week, max_node);
+            let break_count = break_rows
+                .iter()
+                .filter(|row| (0..max_node - 1).contains(*row))
+                .count() as i32;
             show_week_grid_compact_widget(
                 ui,
                 week,
@@ -483,13 +489,13 @@ pub fn paint_widget_form(
                 h,
                 1.0,
                 1.0,
-                week_grid_max_node(week),
+                max_node,
                 hide_time,
                 use_alias,
                 false,
                 &holiday_style,
-                &Default::default(),
-                0,
+                &break_rows,
+                break_count,
                 scheme,
                 prefs,
                 color_of,

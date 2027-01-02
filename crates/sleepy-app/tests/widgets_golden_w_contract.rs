@@ -7,7 +7,7 @@ use egui::{Color32, Context, CornerRadius, RawInput, Rect, Shape};
 use sleepy_app::host::float_runtime::paint_widget_form;
 use sleepy_app::render::widgets_paint::{
     course_block_ink, show_today_widget, show_week_grid_compact_widget, week_family_column_rects,
-    week_grid_max_node,
+    week_grid_break_rows, week_grid_max_node,
 };
 use sleepy_app::theme::custom::{CustomSchemeDeriver, CustomTheme, CustomThemeStore};
 use sleepy_app::theme::fonts::install_fonts;
@@ -2115,4 +2115,49 @@ fn week_grid_separators_follow_preference() {
     assert!(lines
         .iter()
         .all(|(_, stroke)| stroke.width == 1.0 && stroke.color.a() == 90));
+}
+
+/// WeekGridWidgetProvider.kt:254-268、:291-297: 打开长休间隔后午休后的课整体下移 24dp 带高, 行高随之变小。
+#[test]
+fn week_grid_long_break_spacing_follows_preference() {
+    let week = grid_week(&[(1, vec![course(1, 1, 1, 2)]), (3, vec![course(2, 3, 5, 2)])]);
+    let has_card = |shapes: &[Shape], top: f32, height: f32| {
+        shapes.iter().any(|shape| {
+            matches!(shape, Shape::Rect(r)
+                if (r.rect.top() - top).abs() < 0.01 && (r.rect.height() - height).abs() < 0.01)
+        })
+    };
+    let mut prefs = JsonFilePrefs::in_memory();
+    assert!(week_grid_break_rows(&prefs, &week, 6).is_empty());
+    // 关闭: 行高 (182 - 14) / 6 = 28, 第 5 节顶 = 62 + 2 + 4 × 30。
+    let off = form_frame_with_prefs(WidgetFamily::WeekGrid, &week, 300.0, 250.0, &prefs);
+    assert!(has_card(&off, 184.0, 58.0), "默认不留间隔带");
+
+    prefs.put_bool(sleepy_core::prefs::keys::KEY_GRID_LONG_BREAK_SPACING, true);
+    prefs.put_bool(sleepy_core::prefs::keys::KEY_GRID_SHOW_SEPARATORS, true);
+    assert_eq!(
+        week_grid_break_rows(&prefs, &week, 6)
+            .into_iter()
+            .collect::<Vec<_>>(),
+        vec![3],
+        "默认作息第 4 节后是午休"
+    );
+    // 打开: 行高 (182 - 14 - 24) / 6 = 24, 第 5 节顶 = 62 + 2 + 4 × 26 + 24。
+    let on = form_frame_with_prefs(WidgetFamily::WeekGrid, &week, 300.0, 250.0, &prefs);
+    assert!(has_card(&on, 192.0, 50.0), "午休后的课应下移");
+    let lines = grid_lines(&on);
+    let vertical = lines
+        .iter()
+        .filter(|(points, _)| points[0].x == points[1].x)
+        .count();
+    assert_eq!(vertical, 28, "竖线应让开间隔带, 每条断成两段");
+    let ys: Vec<f32> = lines
+        .iter()
+        .filter(|(points, _)| points[0].y == points[1].y)
+        .map(|(points, _)| points[0].y)
+        .collect();
+    assert!(
+        ys.contains(&166.0) && ys.contains(&192.0),
+        "间隔带上下边各一条线: {ys:?}"
+    );
 }
