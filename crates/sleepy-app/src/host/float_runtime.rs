@@ -290,11 +290,32 @@ pub struct FloatWidgetInstance {
     pub request: CreateRequest,
 }
 
+/// 位置跟踪状态: 最近一次看到的位置、它开始静止的时刻、是否还没保存。
+#[derive(Debug, Clone, Copy)]
+struct TrackedPosition {
+    pos: egui::Pos2,
+    since: f64,
+    dirty: bool,
+}
+
+/// 位置跟踪结果: 无变化 / 刚移动过, 等它静止 / 已静止, 该保存了。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PositionState {
+    Idle,
+    Moving,
+    Settled,
+}
+
+/// 位置静止多久(秒)才保存, 避免拖动途中每帧写偏好。
+pub const POSITION_SETTLE_SECONDS: f64 = 0.3;
+
 /// 宿主实例集: 画廊「创建」→ 注册; 管理页/关闭 → 移除。
 #[derive(Debug, Default)]
 pub struct FloatWidgetRuntime {
     instances: Vec<FloatWidgetInstance>,
     next_id: i32,
+    placed: std::collections::HashMap<i32, WindowGeometry>,
+    tracked: std::collections::HashMap<i32, TrackedPosition>,
 }
 
 impl FloatWidgetRuntime {
@@ -302,6 +323,8 @@ impl FloatWidgetRuntime {
         Self {
             instances: Vec::new(),
             next_id: 1,
+            placed: Default::default(),
+            tracked: Default::default(),
         }
     }
 
@@ -321,7 +344,70 @@ impl FloatWidgetRuntime {
     pub fn remove(&mut self, widget_id: i32) -> bool {
         let before = self.instances.len();
         self.instances.retain(|i| i.widget_id != widget_id);
+        self.placed.remove(&widget_id);
+        self.tracked.remove(&widget_id);
         before != self.instances.len()
+    }
+
+    /// 实例首帧的窗口几何, 之后固定不变。egui 每帧把视口参数与上一帧比较, 变了就发移动命令;
+    /// 若把拖动中保存的位置逐帧回填, 窗口会被拉回旧位置。
+    pub fn initial_geometry(
+        &mut self,
+        widget_id: i32,
+        restore: impl FnOnce() -> WindowGeometry,
+    ) -> WindowGeometry {
+        *self.placed.entry(widget_id).or_insert_with(restore)
+    }
+
+    /// 逐帧报告窗口当前位置。首次只登记; 移动后静止满 POSITION_SETTLE_SECONDS 返回一次 Settled。
+    pub fn track_position(&mut self, widget_id: i32, pos: egui::Pos2, now: f64) -> PositionState {
+        let Some(tracked) = self.tracked.get_mut(&widget_id) else {
+            self.tracked.insert(
+                widget_id,
+                TrackedPosition {
+                    pos,
+                    since: now,
+                    dirty: false,
+                },
+            );
+            return PositionState::Idle;
+        };
+        if tracked.pos.distance(pos) > 0.5 {
+            *tracked = TrackedPosition {
+                pos,
+                since: now,
+                dirty: true,
+            };
+            return PositionState::Moving;
+        }
+        if !tracked.dirty {
+            return PositionState::Idle;
+        }
+        if now - tracked.since < POSITION_SETTLE_SECONDS {
+            return PositionState::Moving;
+        }
+        tracked.dirty = false;
+        PositionState::Settled
+    }
+}
+
+/// 无边框小窗的拖动区: 整窗底层, 须在绘制内容之前调用, 让内容里的按钮先拿到点击。
+/// 锁定位置或点击穿透时不响应(settings::drag_enabled)。
+pub fn float_drag_area(
+    ui: &mut egui::Ui,
+    widget_id: i32,
+    settings: &crate::screens::widgets::settings::DesktopWidgetSettings,
+) {
+    if !crate::screens::widgets::settings::drag_enabled(settings) {
+        return;
+    }
+    let response = ui.interact(
+        ui.max_rect(),
+        egui::Id::unique(("float-widget-drag", widget_id)),
+        egui::Sense::drag(),
+    );
+    if response.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
 }
 

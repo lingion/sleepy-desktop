@@ -8222,7 +8222,6 @@ impl ShellApp {
                     .parse::<i32>()
                     .unwrap_or(0),
         );
-        let density = ui.ctx().pixels_per_point();
         let neutral = course_neutral_argb(scheme);
         let dark = ui.ctx().global_style().visuals.dark_mode;
         let mut closed: Vec<i32> = Vec::new();
@@ -8353,33 +8352,39 @@ impl ShellApp {
                 colors.insert(course.id, color);
             }
             let viewport_id = sleepy_app::host::float_shell::widget_viewport_id(id);
-            let screen = ui.max_rect();
+            // 工作区取显示器逻辑尺寸; 取不到时按 1920×1080。
+            let monitor = ui
+                .ctx()
+                .input(|i| i.viewport().monitor_size)
+                .unwrap_or(egui::vec2(1920.0, 1080.0));
             let work = sleepy_app::desktop::window_memory::WorkArea {
-                x: screen.min.x,
-                y: screen.min.y,
-                width: screen.width(),
-                height: screen.height(),
+                x: 0.0,
+                y: 0.0,
+                width: monitor.x,
+                height: monitor.y,
             };
-            let geometry = sleepy_app::desktop::window_memory::restore_widget_geometry(
-                self.repo.prefs_mut(),
-                id,
-                work,
-            );
+            let prefs = self.repo.prefs_mut();
+            let geometry = self.float_widgets.initial_geometry(id, || {
+                sleepy_app::desktop::window_memory::restore_widget_geometry(prefs, id, work)
+            });
+            // egui 的窗口尺寸单位已是逻辑点, 1dp 对 1 点, 不再乘 pixels_per_point。
             let builder =
-                sleepy_app::host::float_runtime::viewport_builder(&request, density, geometry);
+                sleepy_app::host::float_runtime::viewport_builder(&request, 1.0, geometry);
             let scheme_copy = *scheme;
             let settings =
                 sleepy_app::screens::widgets::settings::read(&self.float_widget_settings, id);
             let mut should_close = false;
+            let mut window_pos: Option<egui::Pos2> = None;
             ui.ctx()
                 .show_viewport_immediate(viewport_id, builder, |vui, _class| {
                     if vui.ctx().input(|i| i.viewport().close_requested()) {
                         should_close = true;
                     }
-                    let _ = settings; // 拖拽闸/锁定位输入消费归编辑页批, 记档。
+                    window_pos = vui.ctx().input(|i| i.viewport().outer_rect).map(|r| r.min);
                     egui::CentralPanel::default()
                         .frame(egui::Frame::new().fill(scheme_copy.surface_container_high))
                         .show(vui, |vui| {
+                            sleepy_app::host::float_runtime::float_drag_area(vui, id, &settings);
                             let size = vui.available_size();
                             sleepy_app::host::float_runtime::paint_widget_form(
                                 vui,
@@ -8397,6 +8402,28 @@ impl ShellApp {
                             );
                         });
                 });
+            if let Some(pos) = window_pos {
+                use sleepy_app::host::float_runtime::PositionState;
+                let now = ui.ctx().input(|i| i.time);
+                match self.float_widgets.track_position(id, pos, now) {
+                    PositionState::Idle => {}
+                    PositionState::Moving => ui
+                        .ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(350)),
+                    PositionState::Settled => {
+                        sleepy_app::desktop::window_memory::save_widget_geometry(
+                            self.repo.prefs_mut(),
+                            id,
+                            sleepy_app::desktop::window_memory::WindowGeometry {
+                                x: Some(pos.x),
+                                y: Some(pos.y),
+                                width: request.width_dp,
+                                height: request.height_dp,
+                            },
+                        );
+                    }
+                }
+            }
             if should_close {
                 closed.push(id);
             }

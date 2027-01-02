@@ -3,8 +3,10 @@
 //! render/widgets_paint.rs 五形态生产消费。纯 CPU 探针; 真窗口行为归 CI 冒烟。
 
 use egui::{Context, RawInput, Rect, Shape};
+use sleepy_app::desktop::window_memory::WindowGeometry;
 use sleepy_app::host::float_runtime::{
-    family_for_receiver, paint_widget_form, viewport_builder, FloatWidgetRuntime,
+    family_for_receiver, float_drag_area, paint_widget_form, viewport_builder, FloatWidgetRuntime,
+    PositionState,
 };
 use sleepy_app::screens::widgets::create::CreateRequest;
 use sleepy_app::screens::widgets::settings::DesktopWidgetSettings;
@@ -171,4 +173,86 @@ fn five_form_frames_paint_nonempty_shapes() {
             .any(|s| matches!(&s.shape, Shape::Text(_) | Shape::Rect(_)));
         assert!(has_content, "{family:?} 帧缺少文本/矩形内容");
     }
+}
+
+/// 三帧: 先登记, 再按下并移动, 再移动; 返回是否发出过 StartDrag。
+fn drag_commands(settings: &DesktopWidgetSettings) -> bool {
+    let ctx = Context::default();
+    let frames: [Vec<egui::Event>; 3] = [
+        Vec::new(),
+        vec![
+            egui::Event::PointerMoved(egui::pos2(100.0, 100.0)),
+            egui::Event::PointerButton {
+                pos: egui::pos2(100.0, 100.0),
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+        ],
+        vec![egui::Event::PointerMoved(egui::pos2(130.0, 130.0))],
+    ];
+    let mut found = false;
+    for events in frames {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(300.0, 250.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            float_drag_area(ui, 1, settings);
+        });
+        found |= output.viewport_output.values().any(|v| {
+            v.commands
+                .iter()
+                .any(|c| matches!(c, egui::ViewportCommand::StartDrag))
+        });
+        output.textures_delta.clear();
+    }
+    found
+}
+
+#[test]
+fn drag_area_starts_window_drag_unless_locked() {
+    let settings = DesktopWidgetSettings::default();
+    assert!(drag_commands(&settings), "默认应可拖动");
+    let locked = DesktopWidgetSettings {
+        position_locked: true,
+        ..DesktopWidgetSettings::default()
+    };
+    assert!(!drag_commands(&locked), "锁定位置后不应拖动");
+    let through = DesktopWidgetSettings {
+        click_through: true,
+        ..DesktopWidgetSettings::default()
+    };
+    assert!(!drag_commands(&through), "点击穿透时不应拖动");
+}
+
+#[test]
+fn initial_geometry_is_fixed_until_removed() {
+    let mut rt = FloatWidgetRuntime::new();
+    let id = rt.register(request("TodayWidgetReceiver"));
+    let at = |x: f32| WindowGeometry {
+        x: Some(x),
+        y: Some(20.0),
+        width: 300.0,
+        height: 250.0,
+    };
+    assert_eq!(rt.initial_geometry(id, || at(10.0)).x, Some(10.0));
+    assert_eq!(rt.initial_geometry(id, || at(99.0)).x, Some(10.0));
+    rt.remove(id);
+    assert_eq!(rt.initial_geometry(id, || at(99.0)).x, Some(99.0));
+}
+
+#[test]
+fn position_is_saved_once_after_it_settles() {
+    let mut rt = FloatWidgetRuntime::new();
+    let p = |x: f32| egui::pos2(x, 10.0);
+    assert_eq!(rt.track_position(1, p(10.0), 0.0), PositionState::Idle);
+    assert_eq!(rt.track_position(1, p(50.0), 1.0), PositionState::Moving);
+    assert_eq!(rt.track_position(1, p(50.0), 1.1), PositionState::Moving);
+    assert_eq!(rt.track_position(1, p(50.0), 1.4), PositionState::Settled);
+    assert_eq!(rt.track_position(1, p(50.0), 1.5), PositionState::Idle);
 }
