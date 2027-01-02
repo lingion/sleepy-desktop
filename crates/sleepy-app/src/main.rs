@@ -4416,7 +4416,9 @@ impl eframe::App for ShellApp {
         // Esc = 一次 back: 加课选区(CourseTableView.kt:216 BackHandler
         // quickAdd dismiss) → 详情弹层 → 子页 → 主页 back 状态机 (基线栈序)。
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            if self.quick_add_state.selection.is_some() {
+            if sleepy_app::render::dialog_shell::self_closing_dialog_open(ui.ctx()) {
+                // 弹窗自己会处理这次 Esc, 返回链不再关下层弹窗或页面。
+            } else if self.quick_add_state.selection.is_some() {
                 self.quick_add_state.dismiss();
             } else if self.detail_sheet.is_some() {
                 self.detail_sheet = None;
@@ -5531,12 +5533,29 @@ impl ShellApp {
         }
     }
 
+    /// 子页正文入口: 统一提供弹窗主题, 页内时间、日期等弹窗据此选玻璃或经典外壳。
+    fn paint_subpage_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: Subpage,
+        scheme: &WakeUpColorScheme,
+        settings_style: SettingsStyle,
+        ui_style: sleepy_app::shell::nav::UiStyle,
+        dark: bool,
+    ) {
+        let ctx = ui.ctx().clone();
+        let theme = self.dialog_theme(&ctx);
+        sleepy_app::render::dialog_shell::with_dialog_theme(&ctx, theme, || {
+            self.paint_subpage_content(ui, page, scheme, settings_style, ui_style, dark);
+        });
+    }
+
     /// `paint_subpage` 的实际绘制体(只画正文, 按子页分发): 固定标题栏由
     /// `paint_subpage` 统一绘制, 这里不再画返回键与标题行。抽出来是为了让
     /// `Subpage::SchoolSelect` 跳过外层整页 `ScrollArea`、普通子页继续套用的同时,
     /// 两条路径共用同一份绘制逻辑、不重复。主题编辑和表头设置在 `paint_subpage`
     /// 提前分派, 不会进入本绘制体。
-    fn paint_subpage_body(
+    fn paint_subpage_content(
         &mut self,
         ui: &mut egui::Ui,
         page: Subpage,
