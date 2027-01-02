@@ -18,6 +18,7 @@ chrono.workspace = true
 fancy-regex.workspace = true
 scraper.workspace = true
 ego-tree = "0.11"
+encoding_rs = "=0.8.35"
 md-5 = "0.10"
 base64.workspace = true
 aes-gcm.workspace = true

@@ -4,6 +4,7 @@
 //! 本层只做 UI 状态模型, 解析/落库消费 sleepy-jw pipeline 纯逻辑, 禁重写第二份。
 
 use sleepy_core::format::kotlin_is_blank;
+use sleepy_core::import_text;
 
 /// 文件选择器 MIME 数组 (ImportSheet.kt:385/518 逐字, 两处同值)。
 pub const FILE_PICKER_MIMES: [&str; 5] = [
@@ -26,6 +27,8 @@ pub const MSG_SELECTION_EMPTY: &str = "未选择任何课程";
 pub const MSG_IMPORT_FAILED_FMT: &str = "导入失败：";
 /// strings.xml:152 read_failed 格式 (读取失败: %1$s, 冒号后半角空格)。
 pub const MSG_READ_FAILED_FMT: &str = "读取失败: ";
+/// import_file_too_large 简中 (%1$d 换成 import_text::MAX_MEGABYTES)。
+pub const MSG_FILE_TOO_LARGE_FMT: &str = "文件超过 %1$d MB，无法导入";
 
 /// 入口行种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +105,7 @@ pub enum ImportError {
     SelectionEmpty,
     ImportFailed,
     ReadFailed,
+    TooLarge,
 }
 
 impl ImportError {
@@ -111,6 +115,9 @@ impl ImportError {
             Self::SelectionEmpty => MSG_SELECTION_EMPTY.to_string(),
             Self::ImportFailed => format!("{MSG_IMPORT_FAILED_FMT}{detail}"),
             Self::ReadFailed => format!("{MSG_READ_FAILED_FMT}{detail}"),
+            Self::TooLarge => {
+                MSG_FILE_TOO_LARGE_FMT.replace("%1$d", &import_text::MAX_MEGABYTES.to_string())
+            }
         }
     }
 }
