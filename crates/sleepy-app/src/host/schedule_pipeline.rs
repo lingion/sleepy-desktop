@@ -657,10 +657,11 @@ pub fn mine_input_courses(courses: &[Course]) -> Vec<MineCourse> {
         .collect()
 }
 
-/// ScheduleScreen 卡片样式单点: grid_sub_info + holiday_style 从 prefs 读。
+/// ScheduleScreen 卡片样式单点: grid_sub_info、holiday_style 与网格文字偏好从 prefs 读。
 pub fn schedule_card_style<S: PrefsStore>(prefs: &mut AppPrefs<S>) -> ScheduleCardStyle {
     ScheduleCardStyle {
         sub_info: prefs.get_grid_sub_info(),
         holiday_style: prefs.get_holiday_style(),
+        card_text: prefs.get_grid_card_text(),
     }
 }

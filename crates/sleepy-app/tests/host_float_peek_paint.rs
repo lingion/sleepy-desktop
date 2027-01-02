@@ -371,6 +371,7 @@ fn record_card_full(state: &CourseFloatState, scale: f32) -> egui::FullOutput {
     let style = ScheduleCardStyle {
         sub_info: "room".to_owned(),
         holiday_style: "strikethrough".to_owned(),
+        ..Default::default()
     };
     let mut out = c.run_ui(input(), |ui| {
         paint_float_card(ui, state, &env(scale), &scheme, &style, false, |_| {

@@ -110,6 +110,7 @@ fn paint_schedule_with(env: &SchedulePageEnv, time_json: &str) -> Frame {
     let style = ScheduleCardStyle {
         sub_info: "room".to_owned(),
         holiday_style: "grey".to_owned(),
+        ..Default::default()
     };
     let courses = courses();
     let mut snapshot = None;

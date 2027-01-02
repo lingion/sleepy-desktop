@@ -581,10 +581,12 @@ impl Default for SchedulePageEnv {
 
 /// 课卡样式决议(基线 CourseCard 入参, AppPrefs 决议归宿主注入):
 /// sub_info = "room"/"teacher"/其余空; holiday_style = "strikethrough" 灰日画线。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ScheduleCardStyle {
     pub sub_info: String,
     pub holiday_style: String,
+    /// 网格文字偏好(字号、行数、位置); 默认值与固定排版一致。
+    pub card_text: sleepy_core::prefs::grid_text::GridCardTextSpec,
 }
 
 /// host-runtime 义务 13 接缝: 课表网格手势快照(宿主长按/拖拽/贴边判定
@@ -1253,6 +1255,7 @@ pub fn paint_course_card_contents(
     palette_dark: bool,
     dimmed: bool,
 ) {
+    use crate::render::grid_card_text_layout::{line_left, sub_max_height, tops};
     use crate::render::theme::with_alpha;
     use crate::theme::course_color::text_color_on_color;
     use crate::theme::mode::alpha;
@@ -1293,8 +1296,8 @@ pub fn paint_course_card_contents(
         "teacher" => course.teacher.trim().to_string(),
         _ => String::new(),
     };
-    let name_size = 10.0 * env.scale;
-    let name_line_h = 13.0 * env.scale;
+    let name_size = 10.0 * env.scale * style.card_text.name.scale;
+    let name_line_h = 13.0 * env.scale * style.card_text.name.scale;
     let name_font = FontId::new(name_size, crate::theme::fonts::medium_family());
     let strike_stroke = strike.then(|| egui::Stroke::new(name_size / 20.0, fg));
 
@@ -1306,62 +1309,33 @@ pub fn paint_course_card_contents(
             .size()
             .x
     };
-    let wrap_lines = |text: &str, max_w: f32, max_lines: usize| -> Vec<String> {
-        let mut lines: Vec<String> = Vec::new();
-        let mut rest = text;
-        while !rest.is_empty() && lines.len() < max_lines {
-            let mut fit = 0usize;
-            for (i, ch) in rest.char_indices() {
-                if measure(&rest[..i + ch.len_utf8()]) > max_w {
-                    break;
-                }
-                fit = i + ch.len_utf8();
-            }
-            if fit == 0 {
-                // 一个字符都放不下: 裸省略号(基线同口径)。
-                lines.push(crate::widgets::text::ellipsize_by(measure, rest, max_w));
-                return lines;
-            }
-            if fit >= rest.len() {
-                lines.push(rest.to_string());
-                return lines;
-            }
-            if lines.len() + 1 == max_lines {
-                lines.push(crate::widgets::text::ellipsize_by(measure, rest, max_w));
-                return lines;
-            }
-            lines.push(rest[..fit].to_string());
-            rest = &rest[fit..];
-        }
-        lines
-    };
 
+    // 行块宽取该段最宽行, 每行在块内按段的 x 对齐(line_left), 行保持左对齐排版, galley 原点即行左缘。
     let paint_lines =
-        |lines: &[String], font: &FontId, color: Color32, line_h: f32, center: egui::Pos2| {
-            let total_h = line_h * lines.len() as f32;
-            let mut y = center.y - total_h / 2.0;
-            for line in lines {
-                let mut format = egui::TextFormat {
-                    font_id: font.clone(),
-                    color,
-                    ..Default::default()
-                };
-                format.line_height = Some(line_h);
-                if let Some(stroke) = strike_stroke {
-                    format.strikethrough = stroke;
-                }
-                let mut job = egui::text::LayoutJob::single_section(line.clone(), format);
-                job.wrap.max_width = f32::INFINITY;
-                // 居中只做一次(基线 textAlign = Center: 无副信息课名 CourseTableView.kt:1780,
-                // 有副信息课名 :1803 与副信息 :1818; 三处都经这个 paint_lines):
-                // 行保持左对齐排版(galley 原点在行左缘), 落笔点减半个行宽。
-                // 再设 halign Center 会让 epaint 把行摆成以原点为中心, 叠加后左移半个行宽。
-                let galley = painter.layout_job(job);
-                painter.galley(
-                    egui::pos2(center.x - galley.size().x / 2.0, y),
-                    galley,
-                    color,
-                );
+        |lines: &[String], font: &FontId, color: Color32, line_h: f32, top: f32, x: f32| {
+            let galleys: Vec<_> = lines
+                .iter()
+                .map(|line| {
+                    let mut format = egui::TextFormat {
+                        font_id: font.clone(),
+                        color,
+                        ..Default::default()
+                    };
+                    format.line_height = Some(line_h);
+                    if let Some(stroke) = strike_stroke {
+                        format.strikethrough = stroke;
+                    }
+                    let mut job = egui::text::LayoutJob::single_section(line.clone(), format);
+                    job.wrap.max_width = f32::INFINITY;
+                    painter.layout_job(job)
+                })
+                .collect();
+            let ink_width = galleys.iter().map(|g| g.size().x).fold(0.0_f32, f32::max);
+            let mut y = top;
+            for galley in galleys {
+                let left =
+                    content.left() + line_left(content.width(), ink_width, galley.size().x, x);
+                painter.galley(egui::pos2(left, y), galley, color);
                 y += line_h;
             }
         };
@@ -1374,61 +1348,112 @@ pub fn paint_course_card_contents(
         // 第 i 行行底 = (i + 1) x line_h; 容差 0.01, 恰好放满时不因浮点误差少算一行。
         (((max_h + 0.01) / line_h).floor() as usize).max(1)
     }
-    if sub_text.is_empty() {
-        let max_lines = lines_fitting_height(name_line_h, content.height()).min(6);
-        let lines = wrap_lines(&name, content.width(), max_lines);
-        paint_lines(&lines, &name_font, fg, name_line_h, content.center());
-    } else {
-        // 副信息贴卡底 maxLines2, 课名在剩余上半区居中(基线 Column SpaceBetween)。
-        let sub_size = 9.0 * env.scale;
-        let sub_line_h = 11.0 * env.scale;
-        let sub_font = FontId::proportional(sub_size);
-        let sub_color = with_alpha(fg, alpha::HIGH_CONTENT);
+
+    let has_sub = !sub_text.is_empty();
+    let sub_size = 9.0 * env.scale * style.card_text.sub.scale;
+    let sub_line_h = 11.0 * env.scale * style.card_text.sub.scale;
+    let sub_font = FontId::proportional(sub_size);
+    let sub_color = with_alpha(fg, alpha::HIGH_CONTENT);
+    // 副信息先排: 行数按卡高与副信息 maxLines 取小; 副信息贴卡底。
+    let sub_lines: Vec<String> = if has_sub {
+        let sub_cap = style.card_text.sub.max_lines.max(0) as usize;
+        let sub_max = lines_fitting_height(
+            sub_line_h,
+            sub_max_height(
+                content.height(),
+                style.card_text.sub.max_lines,
+                name_line_h,
+                sub_line_h,
+            ),
+        )
+        .min(sub_cap);
         let sub_measure = |t: &str| {
             painter
                 .layout_no_wrap(t.to_string(), sub_font.clone(), sub_color)
                 .size()
                 .x
         };
-        let sub_max = lines_fitting_height(sub_line_h, content.height()).min(2);
-        let sub_lines: Vec<String> = {
-            let mut lines = Vec::new();
-            let mut rest = sub_text.as_str();
-            while !rest.is_empty() && lines.len() < sub_max {
-                let mut fit = 0usize;
-                for (i, ch) in rest.char_indices() {
-                    if sub_measure(&rest[..i + ch.len_utf8()]) > content.width() {
-                        break;
-                    }
-                    fit = i + ch.len_utf8();
-                }
-                if fit == 0 || (fit < rest.len() && lines.len() + 1 == sub_max) {
-                    lines.push(crate::widgets::text::ellipsize_by(
-                        sub_measure,
-                        rest,
-                        content.width(),
-                    ));
-                    break;
-                }
-                lines.push(rest[..fit].to_string());
-                rest = &rest[fit..];
-            }
-            lines
-        };
-        let sub_h = sub_line_h * sub_lines.len() as f32;
-        let name_area = Rect::from_min_max(
-            content.left_top(),
-            egui::pos2(
-                content.right(),
-                (content.bottom() - sub_h).max(content.top()),
-            ),
+        wrap_lines(sub_measure, &sub_text, content.width(), sub_max)
+    } else {
+        Vec::new()
+    };
+    let sub_h = sub_line_h * sub_lines.len() as f32;
+
+    // 课名占副信息之上的剩余高度, 行数与 name.max_lines 取小。
+    let avail = (content.height() - sub_h).max(0.0);
+    let name_cap = style.card_text.name.max_lines.max(0) as usize;
+    let name_max = lines_fitting_height(name_line_h, avail).min(name_cap);
+    let name_lines = wrap_lines(measure, &name, content.width(), name_max);
+    let name_h = name_line_h * name_lines.len() as f32;
+
+    // 课名比可用高度还高时(至少留一行), 以剩余区域中心居中, 允许上下溢出; 否则按位置偏好排布。
+    let (name_top, sub_top) = if name_h > avail {
+        (
+            content.top() + (avail - name_h) / 2.0,
+            content.bottom() - sub_h,
+        )
+    } else {
+        let placed = tops(
+            content.height(),
+            name_h,
+            sub_h,
+            style.card_text.name.y,
+            if has_sub { style.card_text.sub.y } else { 1.0 },
         );
-        let max_lines = lines_fitting_height(name_line_h, name_area.height()).min(6);
-        let lines = wrap_lines(&name, name_area.width(), max_lines);
-        paint_lines(&lines, &name_font, fg, name_line_h, name_area.center());
-        let sub_center = egui::pos2(content.center().x, content.bottom() - sub_h / 2.0);
-        paint_lines(&sub_lines, &sub_font, sub_color, sub_line_h, sub_center);
+        (content.top() + placed.name, content.top() + placed.sub)
+    };
+    paint_lines(
+        &name_lines,
+        &name_font,
+        fg,
+        name_line_h,
+        name_top,
+        style.card_text.name.x,
+    );
+    paint_lines(
+        &sub_lines,
+        &sub_font,
+        sub_color,
+        sub_line_h,
+        sub_top,
+        style.card_text.sub.x,
+    );
+}
+
+/// 按 measure 逐字符断行, 至多 max_lines 行; 末行放不下时省略号收尾(基线 maxLines + Ellipsis)。
+fn wrap_lines(
+    measure: impl Fn(&str) -> f32,
+    text: &str,
+    max_w: f32,
+    max_lines: usize,
+) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() && lines.len() < max_lines {
+        let mut fit = 0usize;
+        for (i, ch) in rest.char_indices() {
+            if measure(&rest[..i + ch.len_utf8()]) > max_w {
+                break;
+            }
+            fit = i + ch.len_utf8();
+        }
+        if fit == 0 {
+            // 一个字符都放不下: 裸省略号(基线同口径)。
+            lines.push(crate::widgets::text::ellipsize_by(&measure, rest, max_w));
+            return lines;
+        }
+        if fit >= rest.len() {
+            lines.push(rest.to_string());
+            return lines;
+        }
+        if lines.len() + 1 == max_lines {
+            lines.push(crate::widgets::text::ellipsize_by(&measure, rest, max_w));
+            return lines;
+        }
+        lines.push(rest[..fit].to_string());
+        rest = &rest[fit..];
     }
+    lines
 }
 
 // ==================== 管理 tab ====================
@@ -4033,5 +4058,29 @@ mod fold_cut_polygon_tests {
         let poly = fold_cut_polygon(rect, corner, cut);
         assert!(poly.len() >= 3, "退化输入也应产出至少三点的多边形");
         assert_convex(&poly);
+    }
+}
+
+#[cfg(test)]
+mod course_card_text_placement_tests {
+    use crate::render::grid_card_text_layout::tops;
+    use sleepy_core::prefs::grid_text::GridCardTextSpec;
+
+    #[test]
+    fn default_placement_centers_the_name_and_pins_the_sub_line_to_the_bottom() {
+        let spec = GridCardTextSpec::default();
+        for (height, name_h, sub_h) in [(60.0, 13.0, 11.0), (100.0, 26.0, 22.0), (60.0, 26.0, 22.0)]
+        {
+            let placed = tops(height, name_h, sub_h, spec.name.y, spec.sub.y);
+            assert_eq!((height - name_h - sub_h) / 2.0, placed.name);
+            assert_eq!(height - sub_h, placed.sub);
+        }
+    }
+
+    #[test]
+    fn default_placement_without_sub_line_centers_the_name() {
+        let spec = GridCardTextSpec::default();
+        let placed = tops(60.0, 26.0, 0.0, spec.name.y, 1.0);
+        assert_eq!((60.0 - 26.0) / 2.0, placed.name);
     }
 }

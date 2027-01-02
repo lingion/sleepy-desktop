@@ -4580,10 +4580,8 @@ impl eframe::App for ShellApp {
                 pick_course_color_int(course, dark, neutral, false, None, &mut self.color_cache);
             // 义务 12: 阴影/把手/卡内文字随 CourseOverlayCard 管线补齐,
             // 副信息/灰显样式取 prefs 真值(与课表页卡同源)。
-            let style = sleepy_app::render::pages::ScheduleCardStyle {
-                sub_info: self.repo.prefs_mut().get_grid_sub_info(),
-                holiday_style: self.repo.prefs_mut().get_holiday_style(),
-            };
+            let style =
+                sleepy_app::host::schedule_pipeline::schedule_card_style(self.repo.prefs_mut());
             // 义务 13 坐标域: 手势状态全程网格本地域, 绘制平移回 origin。
             let mut paint_state = self.float_state.clone();
             if let Some(snapshot) = &self.schedule_snapshot {

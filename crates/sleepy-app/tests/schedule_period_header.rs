@@ -134,6 +134,7 @@ fn paint_and_expect(env: &SchedulePageEnv) -> (ScheduleGridSnapshot, f32, f32) {
     let style = ScheduleCardStyle {
         sub_info: "room".to_owned(),
         holiday_style: "grey".to_owned(),
+        ..Default::default()
     };
     let courses = courses();
     let mut snapshot = None;
@@ -308,6 +309,7 @@ fn paint_rect_and_text(env: &SchedulePageEnv) -> PaintedHeader {
     let style = ScheduleCardStyle {
         sub_info: "room".to_owned(),
         holiday_style: "grey".to_owned(),
+        ..Default::default()
     };
     let courses = courses();
     let mut snapshot = None;

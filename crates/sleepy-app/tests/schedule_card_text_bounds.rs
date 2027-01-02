@@ -140,6 +140,7 @@ fn paint_card_in_viewport(case: Case, viewport: Option<Rect>) -> (Rect, Vec<Pain
     let style = ScheduleCardStyle {
         sub_info: case.sub_info.to_owned(),
         holiday_style: String::new(),
+        ..Default::default()
     };
     let course = course(case.name);
     let (r, g, b) = CARD_ARGB_RGB;
