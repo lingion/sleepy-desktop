@@ -1314,6 +1314,7 @@ fn paint_week_list_face(
     use_alias: bool,
     colorless: bool,
     holiday_style: &str,
+    color_of: &dyn Fn(&Course) -> u32,
 ) {
     use crate::widgets::scheme_host::argb_to_color32;
     let density = 1.0;
@@ -1334,7 +1335,6 @@ fn paint_week_list_face(
             .size()
             .x
     };
-    let mut cache = crate::theme::course_color::CourseColorCache::new();
     let course_pad = dp(3.0);
     let row_h = dp(16.0);
     let course_gap = dp(3.0);
@@ -1352,20 +1352,12 @@ fn paint_week_list_face(
         let tops = week_list_course_tops(cy0, courses.len(), row_h, course_gap);
         let mut cy = cy0;
         for (course, top) in courses.iter().zip(tops.iter().copied()) {
-            let group_rows: Vec<Course> = day
-                .courses
-                .iter()
-                .filter(|c| c.group_id == course.group_id)
-                .cloned()
-                .collect();
-            let bg_argb = crate::theme::course_color::pick_course_color_int_with_group_rows(
+            let bg_argb = widget_course_color(
                 course,
-                &group_rows,
+                colorless,
                 data.is_dark,
                 s.secondary_container,
-                colorless,
-                None,
-                &mut cache,
+                color_of(course),
             );
             let ink = course_block_ink(
                 bg_argb,
@@ -1409,8 +1401,7 @@ fn paint_week_list_face(
 /// 与 chip), 可见课与「+N」走 compute_week_list_windows 固定窗单点。各槽配色取
 /// widget_bitmap_scheme(安卓 weekScheme), 宿主传入的应用配色不参与, 参数只为与其余三种形态同签名
 /// 而保留。灰日课程色不透明度与删除线按 KEY_HOLIDAY_STYLE 偏好; 课程色按 KEY_WIDGET_COLORLESS
-/// 偏好决定是否取中性色, 持久 hue 快照留待后续接线批次传入(本批次 WeekData 未携带 hue, 按组内
-/// stable_hue 回退)。
+/// 偏好决定是否取中性色; 课程色由 color_of 传入, 宿主已按完整组序与持久 hue 算好。
 /// today 由调用方注入(WidgetBitmapRenderers.kt:869 LocalDate.now(AppClock) 同义, 零
 /// chrono::Local::now, 生产入口传当前日期, 测试/截图夹具传固定日期, 行为不变)。
 /// SMALL 变体 + 容器宽度 <150dp → 走紧凑档(renderWeekListCompact :863-872): 用
@@ -1430,6 +1421,7 @@ pub fn show_week_list_widget(
     use_alias: bool,
     today: NaiveDate,
     measure: &dyn Fn(&str) -> f32,
+    color_of: &dyn Fn(&Course) -> u32,
 ) {
     let _ = measure;
     let rect = ui.available_rect_before_wrap();
@@ -1474,6 +1466,7 @@ pub fn show_week_list_widget(
                 use_alias,
                 colorless,
                 &holiday_style,
+                color_of,
             );
             ui.advance_cursor_after_rect(rect);
         }
@@ -1492,6 +1485,7 @@ pub fn show_week_list_widget(
                     use_alias,
                     colorless,
                     &holiday_style,
+                    color_of,
                 );
             });
         }

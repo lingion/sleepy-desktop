@@ -9,7 +9,6 @@ use sleepy_app::render::widgets_paint::{
     course_block_ink, show_today_widget, show_week_grid_compact_widget, week_family_column_rects,
     week_grid_max_node,
 };
-use sleepy_app::theme::course_color::{pick_course_color_int_with_group_rows, CourseColorCache};
 use sleepy_app::theme::custom::{CustomSchemeDeriver, CustomTheme, CustomThemeStore};
 use sleepy_app::theme::fonts::install_fonts;
 use sleepy_app::theme::palette::{by_key, light_scheme, CUSTOM_KEY_PREFIX};
@@ -974,25 +973,21 @@ fn wednesday_only_week() -> WeekData {
 
 /// 周列表课程胶囊文字的期望色: 与 paint_week_list_face 同式独立复算
 /// (resolve_widget_color_scheme → scheme_for_appearance → resolve_today_scheme 取小组件配色;
-/// pick_course_color_int_with_group_rows 取课程底色; course_block_ink 取 textColorOn 自适应文字)。
-fn week_list_course_text_color(week: &WeekData, course: &Course) -> egui::Color32 {
+/// 课程底色取 form_frame 传入的固定色; course_block_ink 取 textColorOn 自适应文字)。
+fn week_list_course_text_color(week: &WeekData) -> egui::Color32 {
     let prefs = JsonFilePrefs::in_memory();
     let base = resolve_widget_color_scheme(&prefs, &week.theme_key, week.is_dark);
     let s = resolve_today_scheme(
         &scheme_for_appearance(&base, week.is_dark),
         week.appearance.as_ref(),
     );
-    let mut cache = CourseColorCache::new();
-    let bg = pick_course_color_int_with_group_rows(
-        course,
-        std::slice::from_ref(course),
+    course_block_ink(
+        0xFFE5_7373,
         week.is_dark,
-        s.secondary_container,
+        argb_to_color32(s.on_surface),
         false,
-        None,
-        &mut cache,
-    );
-    course_block_ink(bg, week.is_dark, argb_to_color32(s.on_surface), false).text
+    )
+    .text
 }
 
 /// 周列表「今天」列标题的期望色: WidgetBitmapRenderers.kt:959-963 title_color 在 is_today 时
@@ -1130,7 +1125,7 @@ fn bitmap_forms_text_and_accent_follow_widget_scheme_not_app_scheme() {
             // (M-063/批次 8); 本测只锁该文字仍来自小组件自身配色派生, 不是应用配色, 用独立复算
             // 的期望值而非 ink 三色表核验。其余文字(星期标题、chip、页脚)仍必须是 ink 三色之一。
             let course_text_color = if family == WidgetFamily::WeekList {
-                Some(week_list_course_text_color(&week, &course(2, 3, 3, 2)))
+                Some(week_list_course_text_color(&week))
             } else {
                 None
             };
@@ -1936,4 +1931,24 @@ fn course_block_time_follows_display_mode() {
     let shapes = form_frame_with_prefs(WidgetFamily::TwoDay, &week, 300.0, 250.0, &prefs);
     assert!(has(&shapes, &node), "节次模式应显示 {node}");
     assert!(!has(&shapes, &time));
+}
+
+/// 不变量: 周列表课程胶囊底色取调用方传入的课程色(宿主按持久 hue 算好), 不自行重算。
+/// 安卓 WidgetBitmapRenderers.kt:1011-1015。
+#[test]
+fn week_list_pills_use_color_passed_by_host() {
+    let shapes = form_frame(WidgetFamily::WeekList, &wednesday_only_week(), 300.0, 250.0);
+    let expected = argb_to_color32(0xFFE5_7373);
+    let pills: Vec<Color32> = shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Rect(r) if r.corner_radius == CornerRadius::same(4) => Some(r.fill),
+            _ => None,
+        })
+        .collect();
+    assert!(!pills.is_empty(), "应画出课程胶囊");
+    assert!(
+        pills.iter().all(|fill| *fill == expected),
+        "课程胶囊底色应为传入的 {expected:?}, 实际 {pills:?}"
+    );
 }

@@ -446,6 +446,7 @@ pub fn paint_widget_form(
                 true,
                 today,
                 &measure,
+                &color_of,
             );
         }
         WidgetFamily::WeekView | WidgetFamily::WeekViewSmall => {
