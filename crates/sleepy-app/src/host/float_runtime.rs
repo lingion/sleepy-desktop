@@ -367,12 +367,14 @@ pub fn paint_widget_form(
     use crate::render::widgets_paint::*;
     use crate::widgets::forms::WidgetScrollPolicy;
     use sleepy_core::prefs::keys::{
-        KEY_HOLIDAY_STYLE, KEY_PERIOD_HEADER_HIDE_TIME, KEY_WIDGET_USE_ALIAS,
+        KEY_HOLIDAY_STYLE, KEY_PERIOD_HEADER_HIDE_TIME, KEY_SHOW_DATE, KEY_WIDGET_USE_ALIAS,
     };
     // 安卓各小组件绘制时现读 AppPrefs(WeekGridWidgetProvider.kt:240/:675/:762)。
     let use_alias = prefs.get_bool(KEY_WIDGET_USE_ALIAS, false);
     let hide_time = prefs.get_bool(KEY_PERIOD_HEADER_HIDE_TIME, false);
     let holiday_style = prefs.get_string(KEY_HOLIDAY_STYLE, "grey");
+    // 今日表头右侧日期(WidgetBitmapRenderers.kt:403)。
+    let show_date = prefs.get_bool(KEY_SHOW_DATE, true);
     let painter = ui.painter().clone();
     let measure = move |text: &str| -> f32 {
         painter
@@ -396,7 +398,7 @@ pub fn paint_widget_form(
                 WidgetFamily::TodaySmall,
                 h,
                 now_min,
-                true,
+                show_date,
                 false,
                 true,
                 WidgetScrollPolicy::Fixed,
@@ -414,7 +416,7 @@ pub fn paint_widget_form(
                 family,
                 h,
                 now_min,
-                true,
+                show_date,
                 false,
                 true,
                 WidgetScrollPolicy::Fixed,
