@@ -136,6 +136,10 @@ pub enum ComponentFamily {
     WidgetEditPreviewTwoDaySample,
     WidgetEditPreviewTwoDayNearest,
     WidgetEditPreviewTwoDayNormal,
+    /// 编辑页小窗行为开关与删除行, 默认设置。
+    WidgetEditBehaviorDefault,
+    /// 同上, 鼠标穿透开启(锁定位置随之显示为开)。
+    WidgetEditBehaviorClickThrough,
     /// M-071 批次 0: 登录子页「导入此页」入口, 空闲态(按钮可点)。
     JwImportCaptureBarIdle,
     /// M-071 批次 0: 登录子页「导入此页」入口, 抓取进行中态(按钮置灰,
@@ -227,6 +231,8 @@ impl ComponentFamily {
                 "widget_edit_preview_two_day_nearest"
             }
             ComponentFamily::WidgetEditPreviewTwoDayNormal => "widget_edit_preview_two_day_normal",
+            ComponentFamily::WidgetEditBehaviorDefault => "widget_edit_behavior_default",
+            ComponentFamily::WidgetEditBehaviorClickThrough => "widget_edit_behavior_click_through",
             ComponentFamily::JwImportCaptureBarIdle => "jw_import_capture_bar_idle",
             ComponentFamily::JwImportCaptureBarCapturing => "jw_import_capture_bar_capturing",
             ComponentFamily::JwSgAlertDialog => "sg_interaction_dialog_alert",
@@ -1190,6 +1196,8 @@ fn component_family_from_id(id: &str) -> ComponentFamily {
         "widget_edit_preview_two_day_sample" => ComponentFamily::WidgetEditPreviewTwoDaySample,
         "widget_edit_preview_two_day_nearest" => ComponentFamily::WidgetEditPreviewTwoDayNearest,
         "widget_edit_preview_two_day_normal" => ComponentFamily::WidgetEditPreviewTwoDayNormal,
+        "widget_edit_behavior_default" => ComponentFamily::WidgetEditBehaviorDefault,
+        "widget_edit_behavior_click_through" => ComponentFamily::WidgetEditBehaviorClickThrough,
         "jw_import_capture_bar_idle" => ComponentFamily::JwImportCaptureBarIdle,
         "jw_import_capture_bar_capturing" => ComponentFamily::JwImportCaptureBarCapturing,
         "sg_interaction_dialog_alert" => ComponentFamily::JwSgAlertDialog,
@@ -2610,6 +2618,28 @@ fn paint_component_frame(
                         );
                     },
                 );
+            }
+            ComponentFamily::WidgetEditBehaviorDefault
+            | ComponentFamily::WidgetEditBehaviorClickThrough => {
+                use sleepy_app::screens::mine::settings::layout::CARD_GAP_DP;
+                use sleepy_app::screens::widgets::settings::DesktopWidgetSettings;
+                use sleepy_app::screens::widgets::ui::{
+                    show_behavior_settings, show_widget_delete_row,
+                };
+                let settings = DesktopWidgetSettings {
+                    click_through: component == ComponentFamily::WidgetEditBehaviorClickThrough,
+                    ..Default::default()
+                };
+                // 与 route_seam/widget_edit.rs 同一留白和卡片间距。
+                let gap = CARD_GAP_DP - ui.spacing().item_spacing.y;
+                ui.add_space(gap);
+                egui::Frame::new()
+                    .inner_margin(sleepy_app::render::subpage_shell::content_horizontal_inset_dp())
+                    .show(ui, |ui| {
+                        let _ = show_behavior_settings(ui, scheme, style, &settings);
+                        ui.add_space(gap);
+                        let _ = show_widget_delete_row(ui, scheme, style);
+                    });
             }
             ComponentFamily::SubpageShell => {
                 sleepy_app::render::subpage_shell::paint_subpage_shell(

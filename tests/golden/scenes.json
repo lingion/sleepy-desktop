@@ -363,6 +363,17 @@
       "fixture": "golden"
     },
     {
+      "id": "widget_edit_behavior",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": ["widget_edit_behavior_default", "widget_edit_behavior_click_through"],
+      "width": 412,
+      "height": 300,
+      "fixture": "golden"
+    },
+    {
       "id": "sg_interaction_dialog",
       "batch": "jw-sg-asset",
       "enabled": true,
