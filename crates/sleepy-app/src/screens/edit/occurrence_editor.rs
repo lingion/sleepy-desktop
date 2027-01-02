@@ -81,6 +81,8 @@ pub struct OccurrenceEditor {
     pub ghost_baseline: Option<(i32, i32)>,
     /// saveOccurrence 返 true → onDismiss 的唯一终态信号。
     pub dismissed: bool,
+    /// 打开中的日期弹窗状态; None 即未打开。
+    pub date_picker: Option<crate::render::date_time_pickers::DatePickerState>,
     pub dialogs: OccurrenceSaveDialogs,
     /// 挂起点前一次读齐的快照/调休(基线 scope.launch 开头读)。
     snapshot_pending: Option<(
@@ -129,6 +131,7 @@ impl OccurrenceEditor {
             standard_range: standard,
             ghost_baseline: Some(ghost),
             dismissed: false,
+            date_picker: None,
             dialogs: OccurrenceSaveDialogs::default(),
             snapshot_pending: None,
             occurrence,

@@ -1,7 +1,7 @@
 //! 课程编辑批修复轮 3: 绘制层发射点持久回归锁(egui 逐帧探针, 纯 CPU 无窗口)。
 //! 复审记档"三处发射点无持久回归锁"收口:
 //! 1. 取消钮两态×busy 门禁四格(基线 OccurrenceEditor.kt:135 两态一律 if(!busy));
-//! 2. 日期行 TextEdit 粘贴整串 → 解析闸发射/拒发 SetDate;
+//! 2. 日期卡片点开日期弹窗, 选中确定发射 SetDate;
 //! 3. 周次幽灵绘制发射(initial_start_week/initial_end_week 有值才画, 新卡永不画;
 //!    beeb5bd 模型锁只锁判据函数, 本文件锁绘制层真实发射路径, 不重复)。
 
@@ -166,51 +166,199 @@ fn click_text(c: &Context, ed: &mut OccurrenceEditor, text: &str) -> Vec<Occurre
     actions
 }
 
+/// 先跑两帧让面板上屏, 再按一次 Esc, 返回那一帧的动作。
+fn press_escape(c: &Context, ed: &mut OccurrenceEditor) -> Vec<OccurrenceEditAction> {
+    let scheme = light_scheme();
+    let mut actions = Vec::new();
+    for escape in [false, false, true] {
+        let mut input = base_input();
+        if escape {
+            input.events.push(Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::default(),
+            });
+        }
+        let mut out = c.run_ui(input, |ui| {
+            actions = show_occurrence_editor(ui, &scheme, ed, false);
+        });
+        out.textures_delta.clear();
+    }
+    actions
+}
+
+/// 文本的左边缘 x (Shape::Text 的 pos.x); 找不到时 panic 并列出已画文字。
+fn text_left(output: &egui::FullOutput, text: &str) -> f32 {
+    output
+        .shapes
+        .iter()
+        .find_map(|c| match &c.shape {
+            Shape::Text(t) if t.galley.job.text == text => Some(t.pos.x),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("找不到文本 {text}"))
+}
+
+/// 三帧点击(布局 → 按下 → 抬起), 点在给定坐标; 返回抬起帧动作。
+fn click_at(c: &Context, ed: &mut OccurrenceEditor, pos: egui::Pos2) -> Vec<OccurrenceEditAction> {
+    let scheme = light_scheme();
+    let base = base_input();
+    let mut warm = c.run_ui(base.clone(), |ui| {
+        show_occurrence_editor(ui, &scheme, ed, false);
+    });
+    warm.textures_delta.clear();
+    let press = RawInput {
+        events: vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            },
+        ],
+        ..base.clone()
+    };
+    let mut mid = c.run_ui(press, |ui| {
+        show_occurrence_editor(ui, &scheme, ed, false);
+    });
+    mid.textures_delta.clear();
+    let release = RawInput {
+        events: vec![Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        }],
+        ..base
+    };
+    let mut actions = Vec::new();
+    let mut out = c.run_ui(release, |ui| {
+        actions = show_occurrence_editor(ui, &scheme, ed, false);
+    });
+    out.textures_delta.clear();
+    actions
+}
+
 // ---- 1. 取消钮两态×busy 四格 ----
 
 #[test]
-fn cancel_menu_idle_emits_dismiss() {
+fn escape_menu_idle_emits_dismiss() {
     let c = ctx();
     let mut ed = editor(false, false);
-    let actions = click_text(&c, &mut ed, "取消");
+    let actions = press_escape(&c, &mut ed);
     assert!(
         actions.contains(&OccurrenceEditAction::Dismiss),
-        "菜单空闲点取消发 Dismiss"
+        "菜单空闲按 Esc 发 Dismiss"
     );
 }
 
 #[test]
-fn cancel_menu_busy_does_not_emit_dismiss() {
-    // 基线 :135 两态 dismiss 一律 if(!busy); 菜单 busy(删除确认待答)点取消不得发。
+fn escape_menu_busy_does_not_emit_dismiss() {
+    // 基线 :135 两态 dismiss 一律 if(!busy); 菜单 busy(删除确认待答)按 Esc 不得发。
     let c = ctx();
     let mut ed = editor(false, true);
-    let actions = click_text(&c, &mut ed, "取消");
+    let actions = press_escape(&c, &mut ed);
     assert!(
         !actions.contains(&OccurrenceEditAction::Dismiss),
-        "菜单 busy 点取消不发 Dismiss"
+        "菜单 busy 按 Esc 不发 Dismiss"
     );
 }
 
 #[test]
-fn cancel_form_idle_emits_dismiss() {
+fn escape_form_idle_emits_dismiss() {
     let c = ctx();
     let mut ed = editor(true, false);
-    let actions = click_text(&c, &mut ed, "取消");
+    let actions = press_escape(&c, &mut ed);
     assert!(
         actions.contains(&OccurrenceEditAction::Dismiss),
-        "表单空闲点取消发 Dismiss"
+        "表单空闲按 Esc 发 Dismiss"
     );
 }
 
 #[test]
-fn cancel_form_busy_does_not_emit_dismiss() {
+fn escape_form_busy_does_not_emit_dismiss() {
     let c = ctx();
     let mut ed = editor(true, true);
-    let actions = click_text(&c, &mut ed, "取消");
+    let actions = press_escape(&c, &mut ed);
     assert!(
         !actions.contains(&OccurrenceEditAction::Dismiss),
-        "表单 busy 点取消不发 Dismiss"
+        "表单 busy 按 Esc 不发 Dismiss"
     );
+}
+
+#[test]
+fn clicking_the_scrim_emits_dismiss() {
+    let c = ctx();
+    let mut ed = editor(false, false);
+    let scheme = light_scheme();
+    let pos = egui::pos2(4.0, 4.0);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::default(),
+    };
+    let mut actions = Vec::new();
+    for events in [
+        vec![],
+        vec![],
+        vec![Event::PointerMoved(pos), button(true)],
+        vec![button(false)],
+    ] {
+        let input = RawInput {
+            events,
+            ..base_input()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            actions = show_occurrence_editor(ui, &scheme, &mut ed, false);
+        });
+        out.textures_delta.clear();
+    }
+    assert!(actions.contains(&OccurrenceEditAction::Dismiss));
+}
+
+#[test]
+fn glass_menu_adjust_emits_adjust() {
+    use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
+    let c = ctx();
+    let mut ed = editor(false, false);
+    let scheme = light_scheme();
+    let theme = DialogTheme {
+        style: sleepy_app::shell::nav::UiStyle::LiquidGlass,
+        dark: false,
+        tier: None,
+    };
+    let mut frame = |events: Vec<Event>| {
+        let input = RawInput {
+            events,
+            ..base_input()
+        };
+        let mut actions = Vec::new();
+        let mut out = c.run_ui(input, |ui| {
+            let context = ui.ctx().clone();
+            actions = with_dialog_theme(&context, theme, || {
+                show_occurrence_editor(ui, &scheme, &mut ed, false)
+            });
+        });
+        out.textures_delta.clear();
+        (actions, out)
+    };
+    frame(Vec::new());
+    frame(Vec::new());
+    let (_, out) = frame(Vec::new());
+    let pos = text_pos(&out, "调整本次");
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::default(),
+    };
+    frame(vec![Event::PointerMoved(pos), button(true)]);
+    let (actions, _) = frame(vec![button(false)]);
+    assert!(actions.contains(&OccurrenceEditAction::Adjust));
 }
 
 // ---- G15(修复批 B2 单元 7): 菜单态调整/删除两钮 busy 门禁 ----
@@ -263,94 +411,106 @@ fn delete_menu_busy_does_not_emit_delete() {
     );
 }
 
-// ---- 2. 日期行粘贴整串 → 解析闸 ----
+// ---- 2. 日期卡片 → 日期弹窗 ----
 
-fn paste_date(c: &Context, ed: &mut OccurrenceEditor, payload: &str) -> Vec<OccurrenceEditAction> {
-    let scheme = light_scheme();
-    let base = base_input();
-    let mut warm = c.run_ui(base.clone(), |ui| {
-        show_occurrence_editor(ui, &scheme, ed, false);
-    });
-    warm.textures_delta.clear();
-    let mut first = c.run_ui(base.clone(), |ui| {
-        show_occurrence_editor(ui, &scheme, ed, false);
-    });
-    first.textures_delta.clear();
-    let pos = text_pos(&first, "2026-09-21");
-    // 帧2: 点击聚焦日期 TextEdit。
-    let focus = RawInput {
-        events: vec![
-            Event::PointerMoved(pos),
-            Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed: true,
-                modifiers: Modifiers::default(),
-            },
-            Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed: false,
-                modifiers: Modifiers::default(),
-            },
-        ],
-        ..base.clone()
-    };
-    let mut mid = c.run_ui(focus, |ui| {
-        show_occurrence_editor(ui, &scheme, ed, false);
-    });
-    mid.textures_delta.clear();
-    // 帧3: 全选 + 粘贴整串。
-    let paste = RawInput {
-        events: vec![
-            // egui 全选绑定 = Key::A + modifiers.command(平台规范键, macOS=CMD)。
-            Event::Key {
-                key: Key::A,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::COMMAND,
-            },
-            Event::Key {
-                key: Key::A,
-                physical_key: None,
-                pressed: false,
-                repeat: false,
-                modifiers: Modifiers::COMMAND,
-            },
-            Event::Paste(payload.to_owned()),
-        ],
-        ..base
-    };
-    let mut actions = Vec::new();
-    let mut out = c.run_ui(paste, |ui| {
-        actions = show_occurrence_editor(ui, &scheme, ed, false);
-    });
-    out.textures_delta.clear();
-    actions
+#[test]
+fn date_card_picks_a_day_and_emits_set_date() {
+    let c = ctx();
+    let mut ed = editor(true, false);
+    click_text(&c, &mut ed, "2026年9月21日星期一");
+    assert!(ed.date_picker.is_some(), "点日期卡片应打开日期弹窗");
+    click_text(&c, &mut ed, "23");
+    let actions = click_text(&c, &mut ed, &resolve_string("ok"));
+    assert!(
+        actions.contains(&OccurrenceEditAction::SetDate(date("2026-09-23"))),
+        "选中 23 日后点确定应发射 SetDate: {actions:?}"
+    );
+    assert!(ed.date_picker.is_none(), "确定后日期弹窗应关闭");
 }
 
 #[test]
-fn date_row_paste_valid_full_string_emits_set_date() {
+fn escape_closes_only_the_date_picker() {
     let c = ctx();
     let mut ed = editor(true, false);
-    let actions = paste_date(&c, &mut ed, "2026-09-23");
+    click_text(&c, &mut ed, "2026年9月21日星期一");
+    assert!(ed.date_picker.is_some(), "点日期卡片应打开日期弹窗");
+    let actions = press_escape(&c, &mut ed);
     assert!(
-        actions.contains(&OccurrenceEditAction::SetDate(date("2026-09-23"))),
-        "粘贴合法整串发射 SetDate: {actions:?}"
+        !actions.contains(&OccurrenceEditAction::Dismiss),
+        "日期弹窗开着时按 Esc 只关日期弹窗: {actions:?}"
+    );
+    assert!(ed.date_picker.is_none(), "按 Esc 后日期弹窗应关闭");
+    let actions = press_escape(&c, &mut ed);
+    assert!(
+        actions.contains(&OccurrenceEditAction::Dismiss),
+        "日期弹窗关闭后再按 Esc 应关闭整个面板: {actions:?}"
     );
 }
 
 #[test]
-fn date_row_paste_invalid_string_does_not_emit() {
+fn date_card_is_inert_while_busy() {
+    let c = ctx();
+    let mut ed = editor(true, true);
+    click_text(&c, &mut ed, "2026年9月21日星期一");
+    assert!(ed.date_picker.is_none(), "忙时点日期卡片不打开日期弹窗");
+}
+
+// ---- 2b. 表单排版 / 勾选行 / 保存按钮 ----
+
+#[test]
+fn save_button_shows_busy_text_and_is_inert_while_busy() {
+    let c = ctx();
+    let mut busy = editor(true, true);
+    let actions = click_text(&c, &mut busy, &resolve_string("occurrence_busy"));
+    assert!(
+        !actions.contains(&OccurrenceEditAction::Save),
+        "忙时保存键显示忙碌文案且不发 Save: {actions:?}"
+    );
+    let mut idle = editor(true, false);
+    let actions = click_text(&c, &mut idle, &resolve_string("occurrence_save"));
+    assert!(
+        actions.contains(&OccurrenceEditAction::Save),
+        "空闲时点保存发 Save: {actions:?}"
+    );
+}
+
+#[test]
+fn custom_time_toggles_only_from_the_box() {
     let c = ctx();
     let mut ed = editor(true, false);
-    let actions = paste_date(&c, &mut ed, "bad");
+    let label = resolve_string("occurrence_custom_time");
+    click_text(&c, &mut ed, &label);
+    assert!(!ed.custom, "点文字不应切换勾选");
+    let scheme = light_scheme();
+    let mut out = c.run_ui(base_input(), |ui| {
+        show_occurrence_editor(ui, &scheme, &mut ed, false);
+    });
+    out.textures_delta.clear();
+    let left = text_left(&out, &label);
+    let y = text_pos(&out, &label).y;
+    click_at(&c, &mut ed, egui::pos2(left - 24.0, y));
+    assert!(ed.custom, "点方框热区应切换勾选");
+}
+
+#[test]
+fn custom_time_fields_share_the_width() {
+    let c = ctx();
+    let mut ed = editor(true, false);
+    ed.set_custom(true);
+    let scheme = light_scheme();
+    let mut warm = c.run_ui(base_input(), |ui| {
+        show_occurrence_editor(ui, &scheme, &mut ed, false);
+    });
+    warm.textures_delta.clear();
+    let mut out = c.run_ui(base_input(), |ui| {
+        show_occurrence_editor(ui, &scheme, &mut ed, false);
+    });
+    out.textures_delta.clear();
+    let start = text_left(&out, &resolve_string("occurrence_start"));
+    let end = text_left(&out, &resolve_string("occurrence_end"));
     assert!(
-        !actions
-            .iter()
-            .any(|a| matches!(a, OccurrenceEditAction::SetDate(_))),
-        "非法串不发射(parse 闸): {actions:?}"
+        (end - start - 290.0).abs() < 0.5,
+        "起止两框间距应为 290(278 + 间距 12): start={start} end={end}"
     );
 }
 
