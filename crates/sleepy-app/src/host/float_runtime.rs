@@ -337,6 +337,16 @@ impl FloatWidgetRuntime {
         widget_id
     }
 
+    /// 启动时按保存的编号放回实例; 编号不合法或已存在则忽略。之后新建的编号接在最大编号后面。
+    pub fn restore(&mut self, widget_id: i32, request: CreateRequest) {
+        if widget_id < 1 || self.instances.iter().any(|i| i.widget_id == widget_id) {
+            return;
+        }
+        self.instances
+            .push(FloatWidgetInstance { widget_id, request });
+        self.next_id = self.next_id.max(widget_id.saturating_add(1));
+    }
+
     pub fn instances(&self) -> &[FloatWidgetInstance] {
         &self.instances
     }

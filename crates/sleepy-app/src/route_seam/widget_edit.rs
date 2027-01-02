@@ -34,11 +34,11 @@ use crate::{ShellApp, Subpage};
 #[derive(Default)]
 pub(crate) struct WidgetEdits {
     // 未编辑时沿用创建请求。显式选择默认课表后，None 必须覆盖创建时的绑定。
-    bindings: HashMap<i32, Option<i64>>,
+    pub(super) bindings: HashMap<i32, Option<i64>>,
     pub(crate) scroll: HashMap<String, bool>,
-    compact: HashMap<String, bool>,
-    wide: HashMap<String, String>,
-    appearance: BTreeMap<String, PrefValue>,
+    pub(super) compact: HashMap<String, bool>,
+    pub(super) wide: HashMap<String, String>,
+    pub(super) appearance: BTreeMap<String, PrefValue>,
     active: Option<EditState>,
     pub(crate) confirming: bool,
     /// 自定义取色弹窗状态(:391-401 showColorPicker); 离开编辑页或换一个小组件时清掉。

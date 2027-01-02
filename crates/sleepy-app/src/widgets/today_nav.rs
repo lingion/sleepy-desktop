@@ -36,7 +36,7 @@ pub fn key_anchor(widget_id: i32) -> String {
 }
 
 /// SharedPreferences.all 原貌的值类型(parseAll 只认 Long)。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum PrefValue {
     Long(i64),
     Int(i32),

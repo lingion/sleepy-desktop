@@ -29,6 +29,7 @@ pub(crate) mod table_reminder;
 pub(crate) mod widget_edit;
 pub(crate) mod widget_management;
 pub(crate) mod widget_settings;
+pub(crate) mod widget_store;
 
 pub(crate) mod course_edit;
 pub(crate) mod import_confirm;
