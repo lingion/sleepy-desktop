@@ -17,5 +17,6 @@ pub mod reminder_holiday;
 pub mod reminder_runtime;
 pub mod single_instance;
 pub mod tray;
+pub mod tray_labels;
 pub mod wakeup_client;
 pub mod window_memory;
