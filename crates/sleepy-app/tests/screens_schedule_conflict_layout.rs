@@ -865,3 +865,128 @@ fn v78_partial_overlap_chain_all_visible() {
     assert!(!by_id[&1].hidden);
     assert!(!by_id[&2].hidden);
 }
+
+fn hidden_layer_json() -> String {
+    let rows: Vec<sleepy_core::time_table::TimeSlotRow> = (1..=14)
+        .map(|node| sleepy_core::time_table::TimeSlotRow {
+            node,
+            start: format!("{:02}:00", node + 7),
+            end: format!("{:02}:45", node + 7),
+            edge_class: None,
+        })
+        .collect();
+    sleepy_core::time_table::build_time_json_from_rows(&rows)
+}
+
+fn hidden_layer_course(id: i64, start_node: i32, end_node: i32, day: i32) -> Course {
+    Course {
+        id,
+        group_id: format!("grp-{id}"),
+        table_id: 1,
+        course_name: "课程".to_string(),
+        day,
+        start_node,
+        step: end_node - start_node + 1,
+        start_week: 1,
+        end_week: 16,
+        color: String::new(),
+        ..Course::default()
+    }
+}
+
+fn hidden_layer_days(courses: Vec<Course>, time_json: &str) -> Vec<i32> {
+    sleepy_app::screens::schedule::conflict::days_with_hidden_layers(&courses, Some(time_json))
+}
+
+#[test]
+fn days_with_hidden_layers_finds_days_with_more_than_two_overlapping_layers() {
+    let json = hidden_layer_json();
+    let days = |courses: Vec<Course>| hidden_layer_days(courses, &json);
+    assert!(days(Vec::new()).is_empty());
+    assert!(
+        days(vec![
+            hidden_layer_course(1, 1, 3, 1),
+            hidden_layer_course(2, 1, 4, 1),
+            hidden_layer_course(3, 4, 6, 1),
+        ])
+        .is_empty(),
+        "两层都直接显示"
+    );
+    assert_eq!(
+        vec![2, 5],
+        days(vec![
+            hidden_layer_course(1, 1, 2, 5),
+            hidden_layer_course(2, 1, 3, 5),
+            hidden_layer_course(3, 2, 4, 5),
+            hidden_layer_course(4, 6, 7, 2),
+            hidden_layer_course(5, 6, 7, 2),
+            hidden_layer_course(6, 7, 8, 2),
+            hidden_layer_course(7, 1, 2, 3),
+            hidden_layer_course(8, 1, 2, 3),
+        ])
+    );
+}
+
+#[test]
+fn hidden_layers_are_counted_within_one_week_and_by_real_time() {
+    let json = hidden_layer_json();
+    let days = |courses: Vec<Course>| hidden_layer_days(courses, &json);
+    let base = || {
+        vec![
+            hidden_layer_course(1, 1, 2, 1),
+            hidden_layer_course(2, 1, 2, 1),
+        ]
+    };
+
+    assert!(
+        days(vec![
+            hidden_layer_course(1, 1, 2, 1),
+            Course {
+                end_week: 8,
+                ..hidden_layer_course(2, 1, 2, 1)
+            },
+            Course {
+                start_week: 9,
+                ..hidden_layer_course(3, 1, 2, 1)
+            },
+        ])
+        .is_empty(),
+        "前后半学期不同时上"
+    );
+    assert!(
+        days(vec![
+            hidden_layer_course(1, 1, 2, 1),
+            Course {
+                week_type: 1,
+                ..hidden_layer_course(2, 1, 2, 1)
+            },
+            Course {
+                week_type: 2,
+                ..hidden_layer_course(3, 1, 2, 1)
+            },
+        ])
+        .is_empty(),
+        "单双周不同时上"
+    );
+    let mut with_even = base();
+    with_even.push(Course {
+        week_type: 2,
+        ..hidden_layer_course(3, 1, 2, 1)
+    });
+    assert_eq!(vec![1], days(with_even), "双周课从第 2 周才同时出现");
+    let mut listed = base();
+    listed.push(Course {
+        week_type: 3,
+        selected_weeks: sleepy_core::model::encode_selected_weeks(&[7]),
+        ..hidden_layer_course(3, 1, 2, 1)
+    });
+    assert_eq!(vec![1], days(listed), "只在列出的周次重叠");
+    let mut own = base();
+    own.push(Course {
+        own_time: true,
+        start_time: "09:45".to_string(),
+        end_time: "10:30".to_string(),
+        ..hidden_layer_course(3, 1, 2, 1)
+    });
+    assert!(days(own).is_empty(), "节次相同但真实时间错开");
+}

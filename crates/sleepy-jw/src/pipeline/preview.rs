@@ -6,15 +6,17 @@
 use chrono::NaiveDate;
 use indexmap::IndexMap;
 
-use sleepy_core::format::native_parser::{ParseResult, ParsedPeriodTable};
+use sleepy_core::format::kotlin_is_blank;
+use sleepy_core::format::native_parser::{ParseResult, ParsedPeriodTable, TableField};
 use sleepy_core::model::{course_color_mode, Course, PeriodTable, TimeTable};
 use sleepy_core::time_table::{
-    parse_time_slot_rows, validate_period_rows, PeriodValidationResult, TimeSlotRow,
+    merge_most_complete, parse_time_slot_rows, validate_period_rows, PeriodValidationResult,
+    TimeSlotRow,
 };
 
 use crate::pipeline::import_policy::{
-    first_missing_course_node, hydrated_with, select_incoming, suggest_unique_name,
-    time_json_for_append,
+    effective_time_json, first_missing_course_node, hydrated_with, select_incoming,
+    suggest_unique_name, time_json_for_append,
 };
 use crate::pipeline::new_table::{
     import_new_table_atomically, known_name_to_group_id, normalized_import_groups,
@@ -312,6 +314,52 @@ pub fn build_import_preview<S: ScheduleImportStore>(
     ))
 }
 
+/// insertImportBackup(ScheduleRepository.kt:134-150): 导入前复制一份原课表, 须在导入事务内调用。
+/// 备份副本必须清零 jw 来源(verified 清零点一)。
+fn insert_import_backup<S: ScheduleImportStore>(
+    store: &mut S,
+    effective: &TimeTable,
+    existing: &[Course],
+    backup_name: &str,
+) -> Result<(), String> {
+    let names: Vec<String> = store
+        .get_all_tables()
+        .iter()
+        .map(|t| t.name.clone())
+        .collect();
+    let periods: Vec<String> = store
+        .get_all_period_tables()
+        .iter()
+        .map(|p| p.name.clone())
+        .collect();
+    let name = suggest_unique_name(backup_name, &names, &periods, "");
+    let mut backup = effective.clone();
+    backup.id = 0;
+    backup.name = name;
+    backup.is_default = false;
+    backup.period_table_id = None;
+    backup.pre_bind_snapshot_json = String::new();
+    backup.created_at = store.now_millis();
+    backup.reminder_enabled = false;
+    backup.reminder_override = None;
+    backup.jw_school_source_json = String::new();
+    backup.jw_school_source_verified = false;
+    let backup_id = store.insert_table(backup)?;
+    let backup_rows: Vec<Course> = existing
+        .iter()
+        .map(|c| {
+            let mut c = c.clone();
+            c.id = 0;
+            c.table_id = backup_id;
+            c
+        })
+        .collect();
+    if !backup_rows.is_empty() {
+        store.insert_courses(&backup_rows)?;
+    }
+    Ok(())
+}
+
 /// appendImportedCourses(ScheduleRepository.kt:134-196): 备份+追加单事务。
 /// 备份副本必须清零 jw 来源(verified 清零点一)。
 #[allow(clippy::too_many_arguments)]
@@ -359,37 +407,7 @@ pub fn append_imported_courses<S: ScheduleImportStore>(
         }
         s.capture_undo();
         if backup_original {
-            let names: Vec<String> = s.get_all_tables().iter().map(|t| t.name.clone()).collect();
-            let periods: Vec<String> = s
-                .get_all_period_tables()
-                .iter()
-                .map(|p| p.name.clone())
-                .collect();
-            let name = suggest_unique_name(backup_name, &names, &periods, "");
-            let mut backup = effective.clone();
-            backup.id = 0;
-            backup.name = name;
-            backup.is_default = false;
-            backup.period_table_id = None;
-            backup.pre_bind_snapshot_json = String::new();
-            backup.created_at = s.now_millis();
-            backup.reminder_enabled = false;
-            backup.reminder_override = None;
-            backup.jw_school_source_json = String::new();
-            backup.jw_school_source_verified = false;
-            let backup_id = s.insert_table(backup)?;
-            let backup_rows: Vec<Course> = existing
-                .iter()
-                .map(|c| {
-                    let mut c = c.clone();
-                    c.id = 0;
-                    c.table_id = backup_id;
-                    c
-                })
-                .collect();
-            if !backup_rows.is_empty() {
-                s.insert_courses(&backup_rows)?;
-            }
+            insert_import_backup(s, &effective, &existing, backup_name)?;
         }
         // 导入的 groupId 不得与目标已有组合并。
         let mut groups: IndexMap<String, String> = IndexMap::new();
@@ -547,6 +565,192 @@ pub fn update_imported_courses<S: ScheduleImportStore>(
             updated.nodes_per_day = max_node;
         }
         s.update_table(updated)?;
+        Ok(())
+    })
+}
+
+/// importNewTable(ScheduleRepository.kt:264-328): 周数正数 + 覆盖率复核 +
+/// ReplacePrefill(ImportSheet.kt:1397-1402): 覆盖确认框的初始值。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplacePrefill {
+    pub table_name: String,
+    pub start_date: String,
+    pub time_json: String,
+    pub bind_period_table_id: Option<i64>,
+}
+
+/// replacePrefill(ImportSheet.kt:1404-1424): 导入声明的值优先, 没声明的沿用原课表的值。
+/// 导入作息与绑定作息一致(或与今日生效时间一致)时保留绑定, 否则解绑。
+pub fn replace_prefill(
+    parsed: &ParseResult,
+    table: &TimeTable,
+    bound: Option<&PeriodTable>,
+    today: NaiveDate,
+) -> ReplacePrefill {
+    let declared = !kotlin_is_blank(&parsed.time_json);
+    let keep_bound = bound.filter(|period| {
+        let rows = parse_time_slot_rows(&parsed.time_json);
+        !declared
+            || rows == parse_time_slot_rows(&period.time_json)
+            || rows == parse_time_slot_rows(&effective_time_json(period, today))
+    });
+    let course_reach = parsed
+        .courses
+        .iter()
+        .map(|c| c.start_node + c.step - 1)
+        .max()
+        .unwrap_or(0);
+    ReplacePrefill {
+        table_name: if kotlin_is_blank(&parsed.table_name)
+            || parsed.undeclared.contains(&TableField::Name)
+        {
+            table.name.clone()
+        } else {
+            parsed.table_name.clone()
+        },
+        start_date: if kotlin_is_blank(&parsed.start_date)
+            || parsed.undeclared.contains(&TableField::StartDate)
+        {
+            table.start_date.clone()
+        } else {
+            parsed.start_date.clone()
+        },
+        time_json: match keep_bound {
+            Some(period) => period.time_json.clone(),
+            None => merge_most_complete(
+                if declared {
+                    ""
+                } else {
+                    table.time_json.as_str()
+                },
+                &parsed.time_json,
+                parsed.nodes_per_day.max(course_reach),
+            ),
+        },
+        bind_period_table_id: keep_bound.map(|period| period.id),
+    }
+}
+
+/// replacedMaxWeek(ImportSheet.kt:1426-1430): 没写周数的导入只会加长课表, 不会缩短。
+pub fn replaced_max_week(parsed: &ParseResult, current: i32) -> i32 {
+    let declared = (parsed.max_week > 0 && !parsed.undeclared.contains(&TableField::MaxWeek))
+        .then_some(parsed.max_week);
+    let reach = parsed.courses.iter().map(|c| c.end_week).max().unwrap_or(0);
+    declared.unwrap_or(current).max(reach)
+}
+
+/// replaceTableWithImport(ScheduleRepository.kt 覆盖分支): 用导入内容覆盖当前课表, 一次事务。
+/// 行 id、颜色、提醒保留; 共享作息只换绑, 绝不改写; 备份在删课之前完成。
+#[allow(clippy::too_many_arguments)]
+pub fn replace_table_with_import<S: ScheduleImportStore>(
+    store: &mut S,
+    table_id: i64,
+    imported: TimeTable,
+    courses: Vec<Course>,
+    period_table: Option<PeriodTable>,
+    bind_period_table_id: Option<i64>,
+    keep_groups: bool,
+    backup_name: Option<&str>,
+    today: NaiveDate,
+) -> Result<(), String> {
+    if courses.is_empty() {
+        return Err("Replacing a timetable needs at least one course".to_string());
+    }
+    if imported.max_week <= 0 {
+        return Err("Timetable duration must be a positive number of weeks".to_string());
+    }
+    let backup_name = backup_name.map(str::to_string);
+    store.atomic(move |s| {
+        let table = s
+            .get_table(table_id)
+            .ok_or_else(|| MSG_TARGET_GONE.to_string())?;
+        let bound = bind_period_table_id
+            .map(|id| {
+                s.get_period(id)
+                    .ok_or_else(|| "Selected period table no longer exists".to_string())
+            })
+            .transpose()?;
+        let coverage_json = bound
+            .as_ref()
+            .map(|p| p.time_json.clone())
+            .or_else(|| period_table.as_ref().map(|p| p.time_json.clone()))
+            .unwrap_or_else(|| imported.time_json.clone());
+        if let Some(node) =
+            first_missing_course_node(&courses, &parse_time_slot_rows(&coverage_json))
+        {
+            return Err(slot_time_required(node));
+        }
+        s.capture_undo();
+        if let Some(name) = backup_name.as_deref() {
+            let current = table.period_table_id.and_then(|id| s.get_period(id));
+            let effective = hydrated_with(&table, current.as_ref(), today);
+            let existing = s.get_courses(table_id);
+            insert_import_backup(s, &effective, &existing, name)?;
+        }
+        // 删课之前读旧名册: 重新导入的同名课程沿用原来的组和颜色。
+        let roster = known_name_to_group_id(&s.get_all_courses());
+        let other_names: Vec<String> = s
+            .get_all_tables()
+            .iter()
+            .filter(|t| t.id != table_id)
+            .map(|t| t.name.clone())
+            .collect();
+        let period_names: Vec<String> = s
+            .get_all_period_tables()
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        let name = if imported.name == table.name {
+            table.name.clone()
+        } else {
+            suggest_unique_name(&imported.name, &other_names, &period_names, "")
+        };
+        let period_id = match bound.as_ref() {
+            Some(bound) => Some(bound.id),
+            None => match period_table {
+                Some(mut period) => {
+                    period.id = 0;
+                    let mut taken = other_names.clone();
+                    taken.push(name.clone());
+                    period.name = suggest_unique_name(&period.name, &taken, &period_names, "");
+                    Some(s.insert_period_table(period)?)
+                }
+                None => None,
+            },
+        };
+        let rows: Vec<Course> = courses
+            .into_iter()
+            .map(|mut c| {
+                c.id = 0;
+                c.table_id = table_id;
+                c
+            })
+            .collect();
+        let prepared = if keep_groups {
+            rows
+        } else {
+            normalized_import_groups(&rows, &roster)
+        };
+        let old_ids: Vec<i64> = s.get_courses(table_id).iter().map(|c| c.id).collect();
+        if !old_ids.is_empty() {
+            s.delete_courses(&old_ids)?;
+        }
+        s.insert_courses(&prepared)?;
+        s.persist_new_group_hues(&prepared);
+        let mut updated = table.clone();
+        updated.name = name;
+        updated.start_date = imported.start_date.clone();
+        updated.max_week = imported.max_week;
+        updated.nodes_per_day = imported.nodes_per_day;
+        updated.time_json = imported.time_json.clone();
+        updated.smart_config_json = imported.smart_config_json.clone();
+        updated.period_table_id = period_id;
+        updated.pre_bind_snapshot_json = String::new();
+        updated.import_source_json = imported.import_source_json.clone();
+        updated.jw_school_source_json = imported.jw_school_source_json.clone();
+        updated.jw_school_source_verified = imported.jw_school_source_verified;
+        s.update_table(updated)?;
+        s.set_default(table_id)?;
         Ok(())
     })
 }

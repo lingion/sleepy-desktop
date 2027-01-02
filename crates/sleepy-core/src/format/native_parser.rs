@@ -29,6 +29,14 @@ pub struct ParsedPeriodTable {
     pub time_json: String,
 }
 
+/// 解析结果里可能未声明的表级字段(对位 ScheduleParser.TableField)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TableField {
+    Name,
+    StartDate,
+    MaxWeek,
+}
+
 /// 对位 ScheduleParser.ParseResult(ScheduleParser.kt:1451-1476)。
 #[derive(Debug, Clone)]
 pub struct ParseResult {
@@ -45,6 +53,8 @@ pub struct ParseResult {
     pub import_source_json: String,
     pub combo_schedule_json: String,
     pub jw_school_source_json: String,
+    /// 输入没写、由解析端填了占位值的字段; 新建课表照用占位值, 覆盖已有课表时沿用原值。
+    pub undeclared: std::collections::BTreeSet<TableField>,
 }
 
 /// 解析失败态(安卓 IllegalArgumentException → Result.failure 的对位)。
@@ -598,6 +608,17 @@ fn parse_native(
         });
     }
 
+    let mut undeclared = std::collections::BTreeSet::new();
+    if kotlin_is_blank(&table_name) {
+        undeclared.insert(TableField::Name);
+    }
+    if parse_date(&start_date_str).is_none() {
+        undeclared.insert(TableField::StartDate);
+    }
+    if max_week_raw.is_none() {
+        undeclared.insert(TableField::MaxWeek);
+    }
+
     Ok(ParseResult {
         table_name: if kotlin_is_blank(&table_name) {
             String::new()
@@ -616,6 +637,7 @@ fn parse_native(
         import_source_json,
         combo_schedule_json: String::new(),
         jw_school_source_json,
+        undeclared,
     })
 }
 

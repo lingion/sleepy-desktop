@@ -1032,3 +1032,32 @@ fn neu_ics_timetable_complete_monotonic_and_anchored() {
         assert_eq!(time, actual.format("%H:%M").to_string(), "node {node}");
     }
 }
+
+#[test]
+fn undeclared_fields_follow_the_input_for_native_json_and_ics() {
+    use sleepy_core::format::native_parser::TableField;
+    use std::collections::BTreeSet;
+
+    let native = parse("#sleepy-v1\nC高数|2|1-2").unwrap();
+    assert_eq!(
+        BTreeSet::from([TableField::Name, TableField::StartDate, TableField::MaxWeek]),
+        native.undeclared
+    );
+
+    let declared = r#"{"name":"表","startDate":"2026-03-02","courses":[{"name":"高数","teacher":"张三","position":"A101","day":1,"startNode":1,"step":2,"startWeek":1,"endWeek":16,"type":0}]}"#;
+    assert!(parse(declared).unwrap().undeclared.is_empty());
+    let blank_name = declared.replacen(r#""name":"表""#, r#""name":" ""#, 1);
+    assert_eq!(
+        BTreeSet::from([TableField::Name]),
+        parse(&blank_name).unwrap().undeclared
+    );
+
+    let ics = "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Sleepy//课程表//ZH\nBEGIN:VEVENT\nUID:1@sleepy\nDTSTAMP:20260922T000000Z\nDTSTART:20260908T205000\nDTEND:20260908T220000\nRRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20261222T235959Z\nSUMMARY:OwnTimeCourse\nLOCATION:B201\nDESCRIPTION:第11 - 12节\\nB201\\nProf X\\n20:50-22:00\nEND:VEVENT\nEND:VCALENDAR";
+    assert_eq!(
+        BTreeSet::from([TableField::Name]),
+        parse(ics).unwrap().undeclared
+    );
+    let named = parse(&ics.replace("VERSION:2.0\n", "VERSION:2.0\nX-WR-CALNAME:秋季\n")).unwrap();
+    assert_eq!("秋季", named.table_name);
+    assert!(named.undeclared.is_empty());
+}

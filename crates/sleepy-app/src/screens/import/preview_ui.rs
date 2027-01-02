@@ -2,10 +2,35 @@
 //! ImportPreviewDialog 的对话框状态/滚动钉住几何/文案模板;
 //! 冲突计数与决策纯逻辑消费 sleepy-jw pipeline::preview (jw-1), 本层不重算。
 
+use sleepy_jw::pipeline::import_policy::select_incoming;
 use sleepy_jw::pipeline::preview::{ImportDecision, ImportPreview};
 
 use crate::render::strings::resolve_string;
+use crate::screens::schedule::conflict::days_with_hidden_layers;
 use crate::screens::today::model::{current_day_name, short_node_string};
+
+/// newlyOverlappedDays(ImportSheet.kt 同名函数): 导入之后才会超过默认显示层数的星期, 升序。
+/// 只看导入新增的部分: 覆盖或新建时只看导入的课程; 追加时去掉未选中的冲突课程再比较。
+pub fn newly_overlapped_days(
+    preview: &ImportPreview,
+    append_conflicts: bool,
+    compares_existing: bool,
+) -> Vec<i32> {
+    let incoming = &preview.parse_result.courses;
+    let time_json = preview.effective_time_json.as_str();
+    if !compares_existing {
+        return days_with_hidden_layers(incoming, Some(time_json));
+    }
+    let existing = &preview.existing_courses;
+    let added = select_incoming(incoming, existing, append_conflicts, time_json);
+    let mut merged = existing.clone();
+    merged.extend(added);
+    let before = days_with_hidden_layers(existing, Some(time_json));
+    days_with_hidden_layers(&merged, Some(time_json))
+        .into_iter()
+        .filter(|day| !before.contains(day))
+        .collect()
+}
 
 // ==================== 文案模板 (按当前界面语言解析, 键 = strings.xml 资源名) ====================
 // fix(import): 原写死中文常量切换语言后仍是中文, 改走 resolve_string(key)

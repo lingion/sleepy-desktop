@@ -7087,6 +7087,7 @@ impl ShellApp {
             import_source_json: String::new(),
             combo_schedule_json: String::new(),
             jw_school_source_json: String::new(),
+            undeclared: Default::default(),
         };
         self.dispatch_preview_outcome(
             sleepy_app::screens::import::preview_chain::PreviewOutcome::Parsed(parsed),
