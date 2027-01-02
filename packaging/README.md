@@ -48,24 +48,6 @@ README、reg 片段。
 sha256 `bef4afec09879a67057b2e79a3513598ba005b1dba97a21672f2bba141526009`,
 由 packaging_contract 锁定。
 
-## macOS
-
-产物: `Sleepy-<版本>-macos-universal.dmg`, 内含 `Sleepy.app` 与 Applications 快捷方式。
-同一个映像同时适用 Apple 芯片 (arm64) 与 Intel 芯片 (x86_64): CI 分别编译两个目标后用 `lipo` 合并。
-最低系统 macOS 11。
-签名为临时签名 (ad-hoc), 没有做开发者签名与公证。用户首次打开时系统会拦截,
-需到「系统设置 → 隐私与安全性」中点「仍要打开」。
-
-CI `build-release` 的 macOS 分支调用:
-
-```bash
-bash packaging/macos/build_dmg.sh target/universal/sleepy-app dist
-bash packaging/macos/launch_check.sh dist/Sleepy-*-macos-universal.dmg launch-check
-```
-
-`launch_check.sh` 只在 CI 的 macOS 机器上运行 (要求 `CI=true`): 从映像装入
-/Applications 后启动, 20 秒后进程仍在才判通过, 并截屏留档。
-
 ## 运行时依赖与体积取舍
 
 deb 声明 `libgtk-3-0 / libwebkit2gtk-4.1-0 / libayatana-appindicator3-1`。
@@ -75,7 +57,6 @@ AppImage 配方同样依赖系统 GTK/WebKit2GTK, 不捆绑 WebKit 运行库;
 
 ## GUI 冒烟
 
-`smoke/smoke.sh`: Linux xvfb+llvmpipe / Windows 直接执行; macOS 显式
-拒绝启动 (本机 Hackintosh 固件缺陷)。`smoke/smoke_gtk_coexist.sh` 是
+`smoke/smoke.sh`: Linux xvfb+llvmpipe / Windows 直接执行。`smoke/smoke_gtk_coexist.sh` 是
 wry GTK 共存 P0 入口; gtk dev-dependency 批准前以退出码 3 记 blocked,
 用例接缝见 `crates/sleepy-app/tests/smoke.rs`。

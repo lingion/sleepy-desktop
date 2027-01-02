@@ -31,13 +31,12 @@ jobs:
           run=$(gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --event push \
             --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           test -n "$run" || { echo "这个提交在 main 上还没有通过的 ci 运行"; exit 1; }
-          for name in windows-portable linux-deb-appimage macos-universal; do
+          for name in windows-portable linux-deb-appimage; do
             gh run download "$run" --name "$name" --dir "artifacts/$name"
           done
           mkdir release
           for file in \
             "sleepy-desktop-$VERSION-windows-x64-portable.zip" \
-            "Sleepy-$VERSION-macos-universal.dmg" \
             "sleepy-desktop_${VERSION}_amd64.deb" \
             "Sleepy-$VERSION-x86_64.AppImage"; do
             found=$(find artifacts -type f -name "$file")

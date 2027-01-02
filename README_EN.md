@@ -5,15 +5,15 @@
 <h1 align="center">Sleepy · Desktop</h1>
 
 <p align="center">
-  A free and open-source class schedule for Windows, macOS and Linux. No ads, no account.<br>
-  Windows、macOS 和 Linux 上的开源课表，没有广告，不用注册。
+  A free and open-source class schedule for Windows and Linux. No ads, no account.<br>
+  Windows 和 Linux 上的开源课表，没有广告，不用注册。
 </p>
 
 <p align="center">
   <a href="https://github.com/lingion/sleepy-desktop/releases"><img src="https://img.shields.io/github/v/release/lingion/sleepy-desktop?style=flat-square&label=version" alt="version"></a>
   <a href="https://github.com/lingion/sleepy-desktop/stargazers"><img src="https://img.shields.io/github/stars/lingion/sleepy-desktop?style=flat-square&logo=github" alt="stars"></a>
   <a href="https://github.com/lingion/sleepy-desktop/releases"><img src="https://img.shields.io/github/downloads/lingion/sleepy-desktop/total?style=flat-square" alt="downloads"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-4285F4?style=flat-square" alt="platform">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-4285F4?style=flat-square" alt="platform">
   <img src="https://img.shields.io/badge/lang-Rust-DEA584?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/UI-egui%20%2B%20wgpu-6750A4?style=flat-square" alt="egui + wgpu">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="GPL-3.0"></a>
@@ -74,23 +74,23 @@ Everything is on [GitHub Releases](https://github.com/lingion/sleepy-desktop/rel
 | System | File | How to install |
 |---|---|---|
 | Windows 10 / 11 (x64) | `sleepy-desktop-<version>-windows-x64-portable.zip` | Unzip, then run `sleepy-desktop.exe` |
-| macOS 11 or later (Apple silicon and Intel) | `Sleepy-<version>-macos-universal.dmg` | Open it and drag Sleepy into Applications |
 | Ubuntu 22.04 or later, Debian-based | `sleepy-desktop_<version>_amd64.deb` | `sudo apt install ./sleepy-desktop_<version>_amd64.deb` |
 | Other Linux (x86_64) | `Sleepy-<version>-x86_64.AppImage` | Make it executable and run it |
-
-**First launch on macOS**: the app is not notarized by Apple, so macOS blocks it once. Open Sleepy, then go to System Settings → Privacy & Security and click Open Anyway.
+| Mac (Apple M1 or later, macOS 12.5 or later) | [App Store](https://apps.apple.com/app/id6827001840) | Get the iOS app; it installs directly on your Mac |
 
 **First launch on Windows**: the program is not code-signed, so SmartScreen may appear. Click More info → Run anyway. School sign-in pages need WebView2, which Windows 11 includes.
 
 **Linux**: school sign-in pages need WebKitGTK 4.1. The deb package installs it for you; with the AppImage you install it yourself.
 
+**Mac**: there is no macOS package for the desktop version. Install the [iOS app](https://github.com/lingion/sleepy-ios) from the App Store instead. It does not run on Intel Macs.
+
 ## Overview
 
 | Item | Value |
 |---|---|
-| Systems | Windows x64 · macOS 11+ (arm64 / x86_64) · Linux x86_64 |
+| Systems | Windows x64 · Linux x86_64 |
 | Languages | Simplified Chinese · Traditional Chinese · English · Japanese · Spanish |
-| Data folder | Windows `%LOCALAPPDATA%`, macOS `~/Library/Application Support`, Linux `$XDG_DATA_HOME` (default `~/.local/share`) |
+| Data folder | Windows `%LOCALAPPDATA%`, Linux `$XDG_DATA_HOME` (default `~/.local/share`) |
 | Files it opens | `.sleepy` · `.sleepybackup` · `.ics`, plus `.json`, `.csv`, `.html` and `.txt` through Open with |
 
 **When it goes online**: school import contacts the school's site (Tsinghua University also reads its calendar from `schedule-data.netlify.app`). WakeUp codes contact the WakeUp service. Refreshing holidays contacts `unpkg.com`. Update checks contact GitHub, or the project mirror if GitHub is unreachable. WebDAV only contacts the server you enter. The update check runs at startup and can be turned off in Me → About.
@@ -231,13 +231,13 @@ You can also upload to, and restore from, your own WebDAV server. Only HTTPS add
 | System colors | Not supported; the option uses the default palette |
 | Schools near you | Pick a city by hand; location is not read |
 | Updates | Shows that a new version exists and opens the download page in your browser |
-| File association | Set up by the deb package; the Windows zip includes `file_assoc.reg`; not available on macOS |
+| File association | Set up by the deb package; the Windows zip includes `file_assoc.reg` |
 
 ---
 
 ## Development
 
-Building, testing and packaging run on [GitHub Actions](.github/workflows/ci.yml). Each pull request produces installers for all three systems. See the [build policy](docs/BUILD_POLICY.md) (in Chinese).
+Building, testing and packaging run on [GitHub Actions](.github/workflows/ci.yml). Each pull request produces packages for Windows and Linux. See the [build policy](docs/BUILD_POLICY.md) (in Chinese).
 
 ```bash
 git clone https://github.com/lingion/sleepy-desktop.git
@@ -264,7 +264,7 @@ On Linux, install the GTK 3 and WebKitGTK 4.1 development packages first. The fu
 | `crates/sleepy-jw/` | School system protocols and parsers |
 | `crates/sleepy-glass/` | Liquid glass rendering |
 | `crates/sleepy-app/` | UI, widgets, reminders and system integration |
-| `packaging/` | Packaging for Windows, macOS and Linux |
+| `packaging/` | Packaging for Windows and Linux |
 | `tests/golden/` | Screenshot baselines |
 | `docs/` | Build policy and porting notes |
 
