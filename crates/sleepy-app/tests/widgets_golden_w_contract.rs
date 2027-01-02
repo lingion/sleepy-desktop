@@ -1903,3 +1903,24 @@ fn course_name_is_bold_at_android_size() {
     });
     assert!(found, "两天课名应为 10 号加粗");
 }
+
+/// 课块时间文字跟随显示方式偏好: 默认显示这门课的时间段, 改为节次后显示节次(WidgetBitmapRenderers.kt:182-196)。
+#[test]
+fn course_block_time_follows_display_mode() {
+    let c = course(1, 2, 1, 2);
+    let time = sleepy_core::time_table::course_time_string(1, 2, DEFAULT_TIME_JSON, false, "", "")
+        .expect("默认作息含第 1-2 节");
+    let node = sleepy_app::screens::today::model::short_node_string(&c);
+    let week = grid_week(&[(2, vec![c])]);
+    let has = |shapes: &[Shape], text: &str| text_colors(shapes).iter().any(|(t, _)| t == text);
+
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    assert!(has(&shapes, &time), "默认应显示时间段 {time}");
+    assert!(!has(&shapes, &node));
+
+    let mut prefs = JsonFilePrefs::in_memory();
+    prefs.put_string(sleepy_core::prefs::keys::KEY_DISPLAY_MODE, "node");
+    let shapes = form_frame_with_prefs(WidgetFamily::TwoDay, &week, 300.0, 250.0, &prefs);
+    assert!(has(&shapes, &node), "节次模式应显示 {node}");
+    assert!(!has(&shapes, &time));
+}

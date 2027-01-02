@@ -22,7 +22,7 @@ use egui::{Color32, FontFamily, Painter};
 
 use sleepy_core::model::Course;
 use sleepy_core::prefs::keys::{
-    KEY_HOLIDAY_STYLE, KEY_PERIOD_HEADER_HANGING, KEY_PERIOD_HEADER_LAYOUT,
+    KEY_DISPLAY_MODE, KEY_HOLIDAY_STYLE, KEY_PERIOD_HEADER_HANGING, KEY_PERIOD_HEADER_LAYOUT,
     KEY_PERIOD_HEADER_SHOW_X, KEY_PERIOD_HEADER_STYLE, KEY_PERIOD_HEADER_TIME_ALIGNMENT,
     KEY_SHOW_DATE, KEY_VERT_PUNCT_REPLACE, KEY_WIDGET_COLORLESS, KEY_WIDGET_SEPARATOR,
 };
@@ -41,11 +41,11 @@ use crate::render::grid_card_paint::{
 };
 use crate::render::units::rounded_dp;
 use crate::render::wide_shell::{paint_wide_shell, WideCardPaint, WideShellEnv};
-use crate::screens::today::model::current_day_name;
+use crate::screens::today::model::{current_day_name, short_node_string};
 use crate::theme::course_color::text_color_on_color;
 use crate::theme::palette::WakeUpColorScheme;
 use crate::theme::type_scale::{font_size, text_format, TypeToken};
-use crate::widgets::fixed_window::{Status, WindowEntry, WindowResult};
+use crate::widgets::fixed_window::{Status, WindowResult};
 use crate::widgets::forms::{scroll_decision, WidgetFamily, WidgetScrollPolicy};
 use crate::widgets::geometry::{
     compact_shown_days, compute_today_window, compute_two_day_windows, compute_week_list_windows,
@@ -402,14 +402,21 @@ pub fn widget_card(ui: &mut egui::Ui, bg: Color32, pad: f32, add: impl FnOnce(&m
     ui.advance_cursor_after_rect(rect);
 }
 
-fn entry_time_text(entry: &WindowEntry) -> String {
-    format!(
-        "{}:{:02}-{}:{:02}",
-        entry.start_min.unwrap_or(0) / 60,
-        entry.start_min.unwrap_or(0) % 60,
-        entry.end_min.unwrap_or(0) / 60,
-        entry.end_min.unwrap_or(0) % 60
-    )
+/// 课块时间文字(drawCourse: displayMode): "time" 且有作息时取这门课的起止时间, 算不出或其余取值显示节次。
+fn course_block_time_text(course: &Course, time_json: &str, display_mode: &str) -> String {
+    if display_mode == "time" && !time_json.trim().is_empty() {
+        if let Some(text) = sleepy_core::time_table::course_time_string(
+            course.start_node,
+            course.step,
+            time_json,
+            course.own_time,
+            &course.start_time,
+            &course.end_time,
+        ) {
+            return text;
+        }
+    }
+    short_node_string(course)
 }
 
 /// 课块底色与文字色(drawCourse: 底 = 课程色, 字 = textColorOn(底, isDark, onSurface),
@@ -467,6 +474,10 @@ struct CourseBlockCtx<'a> {
     color_of: &'a dyn Fn(&Course) -> u32,
     is_grey: bool,
     strike: bool,
+    /// 课块所属日的作息 JSON。
+    time_json: &'a str,
+    /// 显示方式偏好(KEY_DISPLAY_MODE): "time" 显示时间段, 其余显示节次。
+    display_mode: &'a str,
 }
 
 /// 今日与两天课块的底色与文字色(drawCourse): 色标或极简档文字取小组件 onSurface, 其余按底色亮度自适应;
@@ -721,11 +732,11 @@ fn paint_window_rows(
             for sep in &layout.separators {
                 painter.rect_filled(sep.translate(origin), 0.0, sep_color);
             }
-            let time = entry_time_text(entry);
             for rb in &layout.blocks {
                 let Some(course) = entry.row.courses.get(rb.course_index) else {
                     continue;
                 };
+                let time = course_block_time_text(course, block.time_json, block.display_mode);
                 let rect = rb.rect.translate(origin);
                 let colors = window_block_ink((block.color_of)(course), ink, block.is_grey);
                 let pad = if ink.course_color_marker {
@@ -992,10 +1003,13 @@ pub fn show_today_widget(
             color_of(course),
         )
     };
+    let display_mode = prefs.get_string(KEY_DISPLAY_MODE, "time");
     let block = CourseBlockCtx {
         color_of: &color_of,
         is_grey: data.is_grey,
         strike: course_block_strikes(data.is_grey, &prefs.get_string(KEY_HOLIDAY_STYLE, "grey")),
+        time_json: &data.time_json,
+        display_mode: &display_mode,
     };
     // 今日 pad 10dp(WidgetBitmapRenderers.kt:418)。
     let card_rect = ui.available_rect_before_wrap();
@@ -1141,6 +1155,7 @@ pub fn show_two_day_widget(
     let show_date = prefs.get_bool(KEY_SHOW_DATE, true);
     let _ = scheme;
     let _ = measure;
+    let display_mode = prefs.get_string(KEY_DISPLAY_MODE, "time");
     // 胶囊开关(TwoDayWidget.kt:50-54): 关掉时不画胶囊, 也不给它留高度。
     let show_capsule = data
         .appearance
@@ -1212,6 +1227,8 @@ pub fn show_two_day_widget(
                         color_of: &color_of,
                         is_grey: day.is_grey,
                         strike: course_block_strikes(day.is_grey, &holiday_style),
+                        time_json: &day.time_json,
+                        display_mode: &display_mode,
                     };
                     paint_window_rows(
                         &mut child,
