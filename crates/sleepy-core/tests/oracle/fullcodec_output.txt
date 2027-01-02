@@ -1,0 +1,38 @@
+FULL_BODY_0 TOKEN=AQABAgMEBQYHCAkKCyRY5DKQZuC1ZKNA1ZzmC2OFJaCafsy4lJ-va96dYbucM-eNz4A19Pt6iQ
+FULL_BODY_0 DECODE_EQUAL=true
+FULL_BODY_1 TOKEN=AQABAgMEBQYHCAkKCyRY5DKQZuC1ZKNA1ZzmC2OFJaCafsy4lJ-va96dYbucM-eNz4A19Pt6iQ
+FULL_BODY_1 DECODE_EQUAL=true
+FULL_BODY_2 TOKEN=AQABAgMEBQYHCAkKCyRY5DKQZuC1ZKNArZvtEkiF5VbFtKDyh6ipej2JiVYi-KqAuk3BxmS4K9ypfZ1Nag4ix_WdcL53efdj57l4f5aMKQ0nPJTiDnEUzmC9MQ-9Q_DSQALmtprOiAikuskpI8ilGM4mCsqRC83EzdE
+FULL_BODY_2 DECODE_EQUAL=true
+FULL_BODY_3 TOKEN=AQABAgMEBQYHCAkKC5q9E2kcK0jhmE6Rc3tOCu-NrAo0LMIkPoAqrI--Rt5tp4POcCMA9gCfGLgJPfKCOJSjONOoKdj--4RIb8nKzvjg0G1J861QhiOALhT4GQw-RGQj_Nu3CPKDk8l8Q4QQZ4OzlLZ9dWH26k1-51fnVWU5TAt0w16byXQtA_YdOMiJx0Av8x3vyWKcNGqW_QMG1jymWaN_5J4hrutW2rx0bUk2ogU
+FULL_BODY_3 DECODE_EQUAL=true
+FULL_B64[Zg]=66
+FULL_B64[Zg=]=EX:Input byte array has wrong 4-byte ending unit
+FULL_B64[Zg==]=66
+FULL_B64[Zh]=66
+FULL_B64[Z]=EX:Input byte[] should at least have 2 bytes for base64 bytes
+FULL_B64[Z===]=EX:Last unit does not have enough valid bits
+FULL_B64[Zm9v=]=EX:Input byte array has wrong 4-byte ending unit
+FULL_B64[Zg==x]=EX:Input byte array has incorrect ending byte at 4
+FULL_B64[Z=g]=EX:Last unit does not have enough valid bits
+FULL_B64[Zm9vYQ==]=666f6f61
+FULL_B64[AA]=00
+FULL_B64[AAA]=0000
+FULL_B64[AAAA]=000000
+FULL_B64[Zm9v\nZg]=EX:Illegal base64 character a
+FULL_B64[Zm 9v]=EX:Illegal base64 character 20
+FULL_B64[Zm9v\n]=EX:Illegal base64 character a
+FULL_EXTRACT[  #share=abc==  ]=abc==
+FULL_EXTRACT[#SHARE=abc=&next=1]=abc=
+FULL_EXTRACT[#/ShArE=abc&x=#ignored]=abc
+FULL_EXTRACT[#share=abc===]=null
+FULL_EXTRACT[#xshare=abc]=null
+FULL_EXTRACT[#ſhare=abc]=abc
+FULL_EXTRACT[#share=abc&x\r=y]=null
+FULL_EXTRACT[#share=abc&xy]=null
+FULL_EXTRACT[#share=abc&x y]=null
+FULL_EXTRACT[#share=abc&x y]=null
+FULL_EXTRACT[prefix#share=abc\n]=abc
+FULL_EXTRACT[prefix#share=abc\nx]=null
+FULL_EXTRACT[no hash]=null
+FULL_EXTRACT[#share=]=null

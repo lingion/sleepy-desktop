@@ -1,0 +1,8 @@
+# clippy 仓库级配置 (CI 修复批 U6 裁决 2, 2026-12-16)。
+#
+# too-many-arguments-threshold: 默认 7, 这里取全仓现存最大值 13
+# (crates/sleepy-jw/tests/longtail_hit_buaa.rs 的 full 夹具, 13 个参数)。
+# 理由: 现存的长参数签名一比一镜像基线的参数表(如 Composable 参数表),
+# 改成参数结构体属于签名重构, 有回归风险, 也会打断与基线的逐项对照。
+# 因此不重构签名, 只把阈值抬到现存最大值; 参数超过 13 个的新函数仍会报 too_many_arguments。
+too-many-arguments-threshold = 13

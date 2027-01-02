@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# scripts/hooks/pre-push — sleepy-desktop
+# 对齐 docs/BUILD_POLICY.md: 本机禁止持久化 Rust 构建缓存, 所有构建验证走 CI。
+# 本钩子只做本机残留构建缓存的体检提醒, 不是构建门禁, 不会阻断本次 push。
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+warned=0
+
+# 1. target/ 体积体检: 超过阈值视为本机执行了完整 cargo build/test 并残留了缓存。
+if [ -d target ]; then
+  size_kb="$(du -sk target 2>/dev/null | cut -f1)"
+  threshold_kb=$((1024 * 1024)) # 1 GiB
+  if [ "${size_kb:-0}" -gt "$threshold_kb" ]; then
+    warned=1
+    echo "[pre-push] 警告: target/ 已达 $(( size_kb / 1024 )) MiB, 疑似本机执行了完整构建。" >&2
+    echo "[pre-push] 按 docs/BUILD_POLICY.md: 构建验证一律走 CI, 本机不应保留完整构建产物作缓存。" >&2
+  fi
+fi
+
+# 2. 已知的本机构建缓存工具残留检测 (sccache / cargo-chef 等)。
+for cache_path in "$HOME/.cache/sccache" "target/cargo-chef"; do
+  if [ -e "$cache_path" ]; then
+    warned=1
+    echo "[pre-push] 警告: 检测到本机构建缓存 $cache_path, 违反 docs/BUILD_POLICY.md 的禁本机缓存规则。" >&2
+  fi
+done
+
+if [ "$warned" -eq 1 ]; then
+  echo "[pre-push] 以上仅为提醒, 本次 push 不会被阻断; 请尽快清理本机缓存, 并以 CI 结果作为构建验证的唯一依据。" >&2
+fi
+
+exit 0

@@ -148,7 +148,7 @@ egui 多 viewport(eframe viewport API)实现无边框置顶小窗,五形态(今�
 
 ## 边界
 
-- Always: 契约测试先行;台账逐项记;基线行号对 b356e2349;commit 邮箱 lingion@hrbeu.edu.cn,无 Co-Authored-By,无 Fixes/Closes/Resolves。
+- Always: 契约测试先行;台账逐项记;基线行号对 b356e2349;维护者自己的 commit 使用邮箱 lingion@hrbeu.edu.cn，外部贡献者使用自己的身份;无 Co-Authored-By,无 Fixes/Closes/Resolves。
 - Ask first: push/开 PR/发版/改用户全局配置/删除用户数据。
 - Never: 破坏性迁移;凭印象写教务 regex;把安卓现状缺陷静默修复;跳过致谢前置。
 

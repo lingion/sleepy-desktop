@@ -9,8 +9,41 @@ description = "Sleepy desktop core: data model, SQLite, formats, backup (Android
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+indexmap.workspace = true
 rusqlite.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
 crc32fast.workspace = true
 chrono.workspace = true
+fancy-regex.workspace = true
+scraper.workspace = true
+ego-tree = "0.11"
+md-5 = "0.10"
+base64.workspace = true
+aes-gcm.workspace = true
+rand.workspace = true
+# 分享链接编码必须 zlib-rs 后端: 输出与 java.util.zip.Deflater 逐字节一致
+# (miniz_oxide 输出不同, 黄金向量锁定禁回退)。
+flate2 = { workspace = true, features = ["zlib-rs"] }
+# .sleepybackup ZIP 容器 (MigrationPackageCodec)。瘦身到 deflate-only 需在 workspace
+# 根声明 default-features=false (edition 2021 成员级覆盖被 cargo 忽略), 归控制器裁决。
+zip.workspace = true
+# WebDAV: workspace 已锁栈 (default-features=false + rustls + blocking + cookies), 零新解析
+reqwest.workspace = true
+# WebDAV 凭据: 安卓 EncryptedSharedPreferences → keyring (shell-3 期已入 workspace)
+keyring.workspace = true
+
+# 平台后端按 keyring 3.6.3 实物 features 表启用; 成员级 features 为加法叠加,
+# 根 Cargo.toml 保持零触碰。非三平台维持无后端 (mock) 的显式降级, 与旧行为一致。
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { workspace = true, features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { workspace = true, features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { workspace = true, features = ["sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+# 分享密钥表派生关系锁(运行时硬编码字节表逐值, sha2 仅测试用)。
+sha2.workspace = true

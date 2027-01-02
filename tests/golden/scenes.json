@@ -1,0 +1,881 @@
+{
+  "schema_version": 1,
+  "seed": 1735654321,
+  "clock": {
+    "date": "2026-12-07",
+    "minute_of_day": 600,
+    "week": 15
+  },
+  "dpi": 1,
+  "themes": [
+    {
+      "id": "classic_light",
+      "style": "classic",
+      "dark": false
+    },
+    {
+      "id": "classic_dark",
+      "style": "classic",
+      "dark": true
+    },
+    {
+      "id": "glass_light",
+      "style": "liquid_glass",
+      "dark": false,
+      "pipeline_tier": "full"
+    },
+    {
+      "id": "glass_dark",
+      "style": "liquid_glass",
+      "dark": true,
+      "pipeline_tier": "full"
+    },
+    {
+      "id": "custom_light",
+      "style": "custom",
+      "dark": false
+    },
+    {
+      "id": "custom_dark",
+      "style": "custom",
+      "dark": true
+    }
+  ],
+  "custom_theme_fixture": {
+    "id": "golden-custom",
+    "name": "金像自定义",
+    "primary": "#7C4DFF",
+    "secondary": "#546E7A",
+    "tertiary": "#EF6C00",
+    "surface_hue": 265,
+    "surface_chroma": 8,
+    "source": "CustomThemeEditorScreen.kt:102-111 (b356e2349 默认自定义主题草稿逐字)"
+  },
+  "school_select_fixture": {
+    "city": "哈尔滨",
+    "query": "工程",
+    "schools": [
+      {
+        "id": "golden-harbin-engineering",
+        "name": "哈尔滨工程大学",
+        "sort_key": "haerbingongchengdaxue",
+        "url": "https://harbin-engineering.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["哈尔滨"]
+      },
+      {
+        "id": "golden-harbin-institute",
+        "name": "哈尔滨工业大学",
+        "sort_key": "haerbingongyedaxue",
+        "url": "https://harbin-institute.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["哈尔滨"]
+      },
+      {
+        "id": "golden-heilongjiang",
+        "name": "黑龙江大学",
+        "sort_key": "heilongjiangdaxue",
+        "url": "https://heilongjiang.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["哈尔滨"]
+      },
+      {
+        "id": "golden-nanjing-engineering",
+        "name": "南京工程学院",
+        "sort_key": "nanjinggongchengxueyuan",
+        "url": "https://nanjing-engineering.example.invalid/",
+        "type": "zf",
+        "status": "pending",
+        "cities": ["南京"]
+      },
+      {
+        "id": "golden-nanjing",
+        "name": "南京大学",
+        "sort_key": "nanjingdaxue",
+        "url": "https://nanjing.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["南京"]
+      },
+      {
+        "id": "golden-shanghai",
+        "name": "上海大学",
+        "sort_key": "shanghaidaxue",
+        "url": "https://shanghai.example.invalid/",
+        "type": "zf",
+        "status": "supported",
+        "cities": ["上海"]
+      }
+    ]
+  },
+  "layouts": {
+    "dual_pane": {
+      "width": 1280,
+      "height": 800
+    },
+    "single_pane": {
+      "width": 412,
+      "height": 915
+    },
+    "component": {
+      "width": 320,
+      "height": 120
+    }
+  },
+  "widget_tiers": {
+    "standard": {
+      "width": 300,
+      "height": 250
+    },
+    "wide": {
+      "width": 300,
+      "height": 160
+    },
+    "small": {
+      "width": 110,
+      "height": 110
+    },
+    "vert_small": {
+      "width": 110,
+      "height": 110
+    },
+    "vert_ultra": {
+      "width": 300,
+      "height": 60
+    }
+  },
+  "groups": [
+    {
+      "id": "shell_tabs",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "shell_tab",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": "all",
+      "tabs": [
+        "schedule",
+        "today",
+        "manage",
+        "mine"
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "nav_forms",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "nav_form",
+      "layouts": [
+        "single_pane"
+      ],
+      "screens": [
+        "schedule",
+        "today"
+      ],
+      "fixture": "golden",
+      "variants": [
+        {
+          "form": "attached_classic",
+          "nav_dock": false,
+          "glass": false,
+          "themes": [
+            "classic_light",
+            "classic_dark"
+          ]
+        },
+        {
+          "form": "attached_glass",
+          "nav_dock": false,
+          "glass": true,
+          "themes": [
+            "glass_light",
+            "glass_dark"
+          ]
+        },
+        {
+          "form": "pill_classic",
+          "nav_dock": true,
+          "glass": false,
+          "themes": [
+            "classic_light",
+            "classic_dark"
+          ]
+        },
+        {
+          "form": "dock_glass",
+          "nav_dock": true,
+          "glass": true,
+          "themes": [
+            "glass_light",
+            "glass_dark"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "widgets",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "widget",
+      "themes": [
+        "classic_light",
+        "classic_dark",
+        "glass_light",
+        "glass_dark"
+      ],
+      "forms": [
+        "today",
+        "two_day",
+        "week_list",
+        "week_view",
+        "week_grid"
+      ],
+      "tiers": [
+        "standard",
+        "wide",
+        "small"
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "vertical_ultra_short",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "widget",
+      "themes": "all",
+      "forms": [
+        "week_grid"
+      ],
+      "tiers": [
+        "vert_small",
+        "vert_ultra"
+      ],
+      "fixture": "long_names",
+      "id_prefix": "widget/vertical"
+    },
+    {
+      "id": "widget_period_header_variants",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "widget_header_variant",
+      "themes": [
+        "classic_light",
+        "glass_light"
+      ],
+      "forms": [
+        "week_grid"
+      ],
+      "tiers": [
+        "standard"
+      ],
+      "variants": [
+        "three_line",
+        "center"
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "dropdowns",
+      "batch": "B05",
+      "enabled": true,
+      "kind": "dropdown",
+      "themes": [
+        "classic_light",
+        "classic_dark",
+        "glass_light",
+        "glass_dark"
+      ],
+      "components": [
+        "material_dropdown",
+        "glass_dropdown"
+      ],
+      "width": 480,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "pickers",
+      "batch": "B04",
+      "enabled": true,
+      "kind": "picker",
+      "themes": [
+        "classic_light",
+        "classic_dark",
+        "glass_light",
+        "glass_dark"
+      ],
+      "components": [
+        "date_picker",
+        "time_picker"
+      ],
+      "width": 480,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "widget_edit",
+      "batch": "G13G",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit"],
+      "width": 480,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "widget_edit_preview_today",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit_preview_today_sample", "widget_edit_preview_today_nearest"],
+      "width": 412,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "widget_edit_preview_week_grid_small",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit_preview_week_grid_small", "widget_edit_preview_week_grid_small_empty"],
+      "width": 412,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "widget_edit_preview_two_day",
+      "batch": "P13",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": ["widget_edit_preview_two_day_sample", "widget_edit_preview_two_day_nearest", "widget_edit_preview_two_day_normal"],
+      "width": 412,
+      "height": 760,
+      "fixture": "golden"
+    },
+    {
+      "id": "sg_interaction_dialog",
+      "batch": "jw-sg-asset",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark"],
+      "components": [
+        "sg_interaction_dialog_alert",
+        "sg_interaction_dialog_prompt",
+        "sg_interaction_dialog_selection"
+      ],
+      "width": 480,
+      "height": 560,
+      "fixture": "golden"
+    },
+    {
+      "id": "p05_import",
+      "batch": "P05",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": ["p05_pure_period", "p05_file_confirm", "p05_jw_confirm", "p05_conflict_preview", "p05_conflict_busy", "p05_selection", "p05_selection_partial", "p05_entry_create", "p05_entry_add", "p05_error_progress"],
+      "width": 480,
+      "height": 900,
+      "fixture": "golden",
+      "note": "公开导入确认、选课与入口绘制。预热三帧，纹理增量按帧合并。"
+    },
+    {
+      "id": "p09_dialogs",
+      "batch": "P09",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": [
+        "p09_save", "p09_save_error", "p09_delete_course", "p09_candidate",
+        "p09_new_slot", "p09_edit_slot", "p09_date", "p09_time",
+        "p09_actions_pressed", "p09_actions_released", "p09_period_preview",
+        "p09_period_delete", "p09_period_copy", "p09_update_download_failed",
+        "p09_group_color", "p09_delete_table", "p09_duration", "p09_range_held", "p09_slot_time",
+        "p09_occurrence_menu", "p09_occurrence_form", "p09_occurrence_custom"
+      ],
+      "width": 480,
+      "height": 900,
+      "fixture": "golden",
+      "note": "P09 production renderers; six warmup frames merge every texture delta before fixed-time press/release capture. No reference PNG changes. Download failure carries version 9.9.9."
+    },
+    {
+      "id": "p09_narrow_dialogs",
+      "batch": "P09",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": ["p09_actions_long", "p09_update_narrow"],
+      "width": 300,
+      "height": 640,
+      "fixture": "golden"
+    },
+    {
+      "id": "about_update_dialog",
+      "batch": "G10-004",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "glass_dark", "custom_light"],
+      "components": [
+        "about_update_dialog_available",
+        "about_update_dialog_failed"
+      ],
+      "width": 480,
+      "height": 640,
+      "fixture": "golden",
+      "note": "G10-004 步骤4: 关于页更新弹窗(render::update_dialog), 有新版/检查失败两态, 三主题取样(classic_light/glass_dark/custom_light, 同 settings 组口径); 不提交基线图(baselines/ 下无对应 PNG, 待后续批次真跑渲染生成)。"
+    },
+    {
+      "id": "components",
+      "batch": "B03",
+      "enabled": true,
+      "kind": "component",
+      "themes": [
+        "classic_light",
+        "classic_dark",
+        "glass_light",
+        "glass_dark"
+      ],
+      "components": [
+        "expandable_card",
+        "subpage_shell",
+        "jw_import_capture_bar_idle",
+        "jw_import_capture_bar_capturing",
+        "jw_glass_toolbar_collapsed",
+        "jw_glass_toolbar_expanded"
+      ],
+      "width": 480,
+      "height": 320,
+      "fixture": "golden"
+    },
+    {
+      "id": "jw_glass_toolbar_production_scenes",
+      "batch": "P15-G06-11b",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["glass_light", "glass_dark"],
+      "components": ["jw_glass_toolbar_production_rest", "jw_glass_toolbar_production_lifted"],
+      "width": 600,
+      "height": 320,
+      "fixture": "golden"
+    },
+    {
+      "id": "jw_glass_capture_production_scenes",
+      "batch": "P15-G06-11e",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["glass_light", "glass_dark"],
+      "components": ["jw_glass_capture_production"],
+      "width": 600,
+      "height": 320,
+      "fixture": "golden"
+    },
+    {
+      "id": "jw_glass_capture_bar_scenes",
+      "batch": "G06-11",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["glass_light", "glass_dark"],
+      "components": ["jw_glass_capture_bar"],
+      "width": 480,
+      "height": 320,
+      "fixture": "golden"
+    },
+    {
+      "id": "edit_table_look_scenes",
+      "batch": "feat/edit-table-look",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "glass_dark", "custom_light"],
+      "components": [
+        "edit_table_normal",
+        "edit_table_slots_expanded",
+        "edit_table_error",
+        "edit_table_new"
+      ],
+      "width": 480,
+      "height": 900,
+      "fixture": "golden",
+      "note": "编辑课表页「待执行提示条」批次新增: 普通/节次卡展开/日期错误/新建(无删除键)四态, 直接调用 show_edit_table_form_with_editor 整页绘制入口, 台账三主题(classic_light/glass_dark/custom_light, 对位 settings 组口径)。"
+    },
+    {
+      "id": "schedule_float_card",
+      "batch": "feat/float-card-rest",
+      "enabled": true,
+      "kind": "schedule_float_variant",
+      "layouts": ["single_pane"],
+      "themes": ["classic_light", "classic_dark", "glass_dark"],
+      "variants": ["float_lifted", "p07_other_week"],
+      "fixture": "golden",
+      "note": "真实网格捕获与中性高斯；清晰浮卡、菜单、顶栏和导航。"
+    },
+    {
+      "id": "p07_page_shell",
+      "batch": "P07",
+      "enabled": true,
+      "kind": "schedule_header_variant",
+      "layouts": ["single_pane", "dual_pane"],
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "variants": [
+        "p07_history_keep",
+        "p07_week_start",
+        "p07_week_middle",
+        "p07_week_end",
+        "p07_switch_middle",
+        "p07_week_held",
+        "p07_action_held",
+        "p07_manage_held",
+        "p07_subpage_scrolled",
+        "p07_subpage_color_middle",
+        "p07_course_new",
+        "p07_course_edit",
+        "p07_course_quick",
+        "p07_tab_start",
+        "p07_tab_middle",
+        "p07_tab_end",
+        "p07_push_start",
+        "p07_push_middle",
+        "p07_push_end",
+        "p07_pop_start",
+        "p07_pop_middle",
+        "p07_pop_end"
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "schedule_header_variants",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "schedule_header_variant",
+      "layouts": [
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_light"
+      ],
+      "variants": [
+        "three_line",
+        "hide_time"
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "schedule_header_no_date",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "schedule_header_variant",
+      "layouts": [
+        "single_pane",
+        "dual_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "classic_dark",
+        "glass_light",
+        "glass_dark"
+      ],
+      "variants": [
+        "no_date"
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "component_segmented",
+      "batch": "P0",
+      "enabled": true,
+      "kind": "component",
+      "layouts": [
+        "component"
+      ],
+      "themes": [
+        "classic_light",
+        "classic_dark",
+        "glass_light",
+        "glass_dark"
+      ],
+      "forms": [
+        "segmented"
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "schedule_cards",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "shell_tab",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": "all",
+      "tabs": [
+        "schedule"
+      ],
+      "fixture": "golden",
+      "blocked_by": "D4 Cards 网格视图渲染入口 (修复批 B)"
+    },
+    {
+      "id": "float_lift_scrim",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "shell_tab",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": "all",
+      "tabs": [
+        "schedule"
+      ],
+      "fixture": "golden",
+      "note": "浮起但未拖拽时截屏, 核对网格区域遮罩是否变暗(G07-059 批次 2); 高斯模糊不随遮罩移植, 见 float_host::paint_float_scrim 文档注记",
+      "blocked_by": "main.rs 浮卡绘制接线点(2970-3010 行)本批禁改, paint_float_scrim 尚未挂上渲染循环"
+    },
+    {
+      "id": "settings",
+      "batch": "P1",
+      "enabled": true,
+      "kind": "settings",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "routes": [
+        "general",
+        "appearance",
+        "reminder",
+        "widget",
+        "about",
+        "backup"
+      ],
+      "note": "G13H/B06 接线审计: all_tables/course_list/period_tables/schedule_display 原列此组但属 Manage 页签绘制单点(render::manage), 非 Mine>Settings 子页, 移出此组范围; holiday 子页只有 route_seam::holiday_page::paint(&SleepyApp,...) 这一绘制入口, 需要完整 App 状态, 本批金像 harness 不构造 App (bin-only), 未接入, 留作后续修复批。本组 routes 现仅保留 show_general_page/show_appearance_sections/show_reminder_page/show_widget_page/show_about_page/show_backup_page 六个已有的独立绘制入口(crates/sleepy-app/src/render/settings.rs), 画布复用单栏壳尺寸(layouts 字段对此组不再适用, 由 targets.rs settings 分支固定取 single_pane 尺寸)。"
+    },
+    {
+      "id": "period_page",
+      "batch": "C09g",
+      "enabled": true,
+      "kind": "period_page",
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "routes": [
+        "period_tables_list",
+        "period_edit",
+        "period_edit_save_preview",
+        "period_edit_delete_confirm",
+        "period_edit_name_dialog",
+        "period_edit_share_sheet"
+      ],
+      "note": "作息表页六个场景: 列表整页(两张作息表, 其中一张正在使用/已绑定课表)、编辑整页(12 节, 含上午/下午/晚上)、保存预览弹窗、删除确认弹窗、复制命名弹窗、分享面板。全部复用已有的独立绘制入口(render::manage::show_period_tables / render::period_edit::{draw_period_edit_page,draw_period_preview_dialog,draw_period_delete_dialog,draw_period_copy_dialog,draw_period_share_sheet}), 画布复用单栏壳尺寸。固定种子夹具在 targets.rs 的 paint_period_page_frame 构造, 不取当前时间。"
+    },
+    {
+      "id": "school_select",
+      "batch": "float-sheet-glass",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "glass_dark", "custom_light"],
+      "components": ["school_select_city_list", "school_select_search_results"],
+      "width": 412,
+      "height": 915,
+      "fixture": "school_select_fixture",
+      "note": "选校页走正式绘制入口；热门城市列表态展开哈尔滨推荐，搜索态固定查询工程。学校目录、城市与网址均来自本文件夹具，不访问网络。"
+    },
+    {
+      "id": "overlay_material",
+      "batch": "float-sheet-glass",
+      "enabled": true,
+      "kind": "component",
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark", "custom_light"],
+      "components": ["float_actions_row", "float_actions_stacked", "bottom_sheet_material"],
+      "width": 480,
+      "height": 560,
+      "fixture": "golden",
+      "note": "浮卡横排胶囊、末列上下胶囊与底部整板调用正式材质入口，后方条纹横线用于观察公共玻璃的位置采样、模糊与折射；实色主题使用同一背景。"
+    },
+    {
+      "id": "p10_settings_controls",
+      "batch": "P10",
+      "enabled": true,
+      "kind": "component",
+      "width": 412,
+      "height": 800,
+      "themes": ["classic_light", "classic_dark", "glass_light", "glass_dark"],
+      "components": ["p10_display_modes", "p10_slider_dragged", "p10_segmented_held", "p10_menu_held", "p10_menu_scrolled", "p10_menu_opening", "p10_menu_closing", "p10_action_held", "p10_actions_disabled", "p10_period_held", "p10_days_expanded", "p10_about_page", "p10_appearance_page", "p10_reminder_page"],
+      "fixture": "golden",
+      "note": "P10 production renderers. Pointer press, movement and wheel events create live states. No baseline images are modified."
+    },
+    {
+      "id": "widget_screens",
+      "batch": "P1",
+      "enabled": true,
+      "kind": "widget_screens",
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "scenarios": [
+        "widget_gallery_collapsed",
+        "widget_gallery_expanded",
+        "widget_management_empty",
+        "widget_management_rows"
+      ],
+      "note": "小组件画廊/管理子页整页场景, 走生产绘制入口 screens::widgets::ui::show_gallery/show_management_rows, 画布复用单栏壳尺寸(targets.rs widget_screens 分支固定取 single_pane 尺寸, 与 settings 组同口径, 这两页在生产里也是单栏壳内的子页)。widget_gallery_collapsed=全部折叠; widget_gallery_expanded=build_groups()原始序里第一个 is_multi_size 的组展开(WidgetGalleryScreen.kt:418-495); widget_management_empty=没有实例(WidgetManagementScreen.kt:78-95); widget_management_rows=三个实例, 第一个绑定课表名(复用本文件 golden_table() 夹具名「金像课表」), 其余两个走默认标签(WidgetManagementScreen.kt:107-138)。"
+    },
+    {
+      "id": "settings_editors",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "settings",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "routes": [
+        "edit_table",
+        "time_slot_editor",
+        "custom_theme_editor"
+      ],
+      "blocked_by": "修复批 B"
+    },
+    {
+      "id": "import_preview",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "import_preview",
+      "layouts": [
+        "dual_pane",
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "states": [
+        "default",
+        "with_conflicts",
+        "diagnostics_expanded"
+      ],
+      "blocked_by": "义务4 终态复核 + 修复批 B"
+    },
+    {
+      "id": "widgets_grid_wide",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "widget",
+      "themes": [
+        "classic_light",
+        "glass_light"
+      ],
+      "forms": [
+        "week_grid_vertical",
+        "week_grid_horizontal"
+      ],
+      "tiers": [
+        "wide"
+      ],
+      "blocked_by": "修复批 B (宽档竖/横紧凑窗绘制入口)"
+    },
+    {
+      "id": "edge_states",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "edge_state",
+      "layouts": [
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark"
+      ],
+      "states": [
+        "today_empty",
+        "manage_no_table",
+        "mine_update_dot"
+      ],
+      "blocked_by": "D6 更新红点通道裁决 + 修复批 B"
+    },
+    {
+      "id": "export_page",
+      "batch": "P1",
+      "enabled": false,
+      "kind": "settings_subpage",
+      "layouts": ["dual_pane", "single_pane"],
+      "themes": ["classic_light", "glass_dark", "custom_light"],
+      "states": ["schedule_target", "period_table_target", "picker_open", "empty"],
+      "blocked_by": "MineRoute 无 Export 变体 + 我的页菜单入口未接线(main.rs, 批9范围外)"
+    },
+    {
+      "id": "week_page",
+      "batch": "G13H",
+      "enabled": true,
+      "kind": "week_page",
+      "themes": [
+        "classic_light",
+        "classic_dark",
+        "glass_light",
+        "glass_dark"
+      ],
+      "variants": [
+        {
+          "id": "normal",
+          "width": 412,
+          "height": 915
+        },
+        {
+          "id": "narrow",
+          "width": 220,
+          "height": 915,
+          "note": "窄宽度核对 WeekStrip 日期胶囊换行 (CourseTableView.kt:1948-1963 逐日等宽拉伸, 220dp/7 日不足以单行排布胶囊)"
+        }
+      ],
+      "fixture": "golden"
+    },
+    {
+      "id": "conflict_layers",
+      "batch": "G13-conflict",
+      "enabled": true,
+      "kind": "conflict_schedule_variant",
+      "layouts": [
+        "single_pane"
+      ],
+      "themes": [
+        "classic_light",
+        "glass_dark",
+        "custom_light"
+      ],
+      "variants": [
+        "stack_two",
+        "rail_two",
+        "fold_two",
+        "stack_three_badge",
+        "picker_three_open"
+      ],
+      "fixture": "golden",
+      "note": "冲突叠层第 1-3 步画面固化: 两课叠层(stack/rail/fold) + 三课簇徽标 + 徽标选课弹窗打开态, 固定课程数据, 日期/时间复用 golden_date/golden_now。"
+    }
+  ]
+}

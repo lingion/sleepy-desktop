@@ -1,0 +1,10 @@
+#!/bin/sh
+# desktop-2 deb postinst: 刷新 MIME 与 desktop 数据库 (安装器写入关联)。
+# portable/AppImage 模式不经此脚本 = 跳过注册 (DESIGN.md:141)。
+set -e
+if command -v update-mime-database >/dev/null 2>&1; then
+    update-mime-database /usr/share/mime || true
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database /usr/share/applications || true
+fi

@@ -1,0 +1,44 @@
+{
+  "settings_widget_always_on_top": {
+    "zh": "总在最前",
+    "en": "Always on top",
+    "es": "Siempre encima",
+    "ja": "常に最前面",
+    "zh-TW": "總在最前"
+  },
+  "settings_widget_click_through": {
+    "zh": "点击穿透",
+    "en": "Click-through",
+    "es": "Clic a través",
+    "ja": "クリック透過",
+    "zh-TW": "點擊穿透"
+  },
+  "settings_widget_position_locked": {
+    "zh": "锁定位置",
+    "en": "Lock position",
+    "es": "Bloquear posición",
+    "ja": "位置を固定",
+    "zh-TW": "鎖定位置"
+  },
+  "widget_create_floating_title": {
+    "zh": "创建悬浮小窗",
+    "en": "Create floating widget",
+    "es": "Crear widget flotante",
+    "ja": "フローティングウィジェットを作成",
+    "zh-TW": "建立懸浮小視窗"
+  },
+  "about_external_links": {
+    "zh": "外部链接",
+    "en": "External links",
+    "es": "Enlaces externos",
+    "ja": "外部リンク",
+    "zh-TW": "外部連結"
+  },
+  "edit_policy_none": {
+    "zh": "不更改作息表",
+    "en": "Keep bell schedule unchanged",
+    "es": "No cambiar el horario de períodos",
+    "ja": "時程表を変更しない",
+    "zh-TW": "不更改作息表"
+  }
+}

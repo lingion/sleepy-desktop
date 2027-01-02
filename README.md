@@ -13,12 +13,9 @@ Sleepy 课程表桌面原生版 — Rust + egui/wgpu,支持 Windows 与 Linux。
 
 ## 构建
 
-```bash
-cargo build --release
-cargo test --workspace
-```
+构建与测试验证统一走 CI,本机不执行完整 `cargo build` / `cargo test`;规范与原因见 [docs/BUILD_POLICY.md](docs/BUILD_POLICY.md)。
 
-本机 crates 走项目级 .cargo/config.toml 的 rsproxy 镜像;CI 直连 crates.io。
+本机仅做编辑期的 `cargo check` / rust-analyzer 解析,依赖项目级 .cargo/config.toml 的 rsproxy 镜像;镜像只服务本机开发,CI 直连 crates.io。
 
 ## 许可
 
