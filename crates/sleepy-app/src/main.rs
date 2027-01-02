@@ -4618,17 +4618,21 @@ impl eframe::App for ShellApp {
         // 编辑弹窗(OccurrenceEditor)绘制与动作回灌。
         if self.occurrence_editor.is_some() {
             let mut editor = self.occurrence_editor.take().unwrap();
-            let mut actions = sleepy_app::render::edit_paint::show_occurrence_editor(
-                ui,
-                scheme,
-                &mut editor,
-                ui_style == UiStyle::LiquidGlass,
-            );
-            let dialog_action = editor
-                .dialogs
-                .question
-                .clone()
-                .and_then(|q| sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q));
+            let ctx = ui.ctx().clone();
+            let theme = self.dialog_theme(&ctx);
+            let (mut actions, dialog_action) =
+                sleepy_app::render::dialog_shell::with_dialog_theme(&ctx, theme, || {
+                    let actions = sleepy_app::render::edit_paint::show_occurrence_editor(
+                        ui,
+                        scheme,
+                        &mut editor,
+                        ui_style == UiStyle::LiquidGlass,
+                    );
+                    let dialog_action = editor.dialogs.question.clone().and_then(|q| {
+                        sleepy_app::render::edit_paint::show_save_dialog(ui, scheme, &q)
+                    });
+                    (actions, dialog_action)
+                });
             self.occurrence_editor = Some(editor);
             if let Some(sleepy_app::render::edit_paint::CourseEditAction::DialogAnswer(index)) =
                 dialog_action

@@ -166,51 +166,146 @@ fn click_text(c: &Context, ed: &mut OccurrenceEditor, text: &str) -> Vec<Occurre
     actions
 }
 
+/// 先跑两帧让面板上屏, 再按一次 Esc, 返回那一帧的动作。
+fn press_escape(c: &Context, ed: &mut OccurrenceEditor) -> Vec<OccurrenceEditAction> {
+    let scheme = light_scheme();
+    let mut actions = Vec::new();
+    for escape in [false, false, true] {
+        let mut input = base_input();
+        if escape {
+            input.events.push(Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::default(),
+            });
+        }
+        let mut out = c.run_ui(input, |ui| {
+            actions = show_occurrence_editor(ui, &scheme, ed, false);
+        });
+        out.textures_delta.clear();
+    }
+    actions
+}
+
 // ---- 1. 取消钮两态×busy 四格 ----
 
 #[test]
-fn cancel_menu_idle_emits_dismiss() {
+fn escape_menu_idle_emits_dismiss() {
     let c = ctx();
     let mut ed = editor(false, false);
-    let actions = click_text(&c, &mut ed, "取消");
+    let actions = press_escape(&c, &mut ed);
     assert!(
         actions.contains(&OccurrenceEditAction::Dismiss),
-        "菜单空闲点取消发 Dismiss"
+        "菜单空闲按 Esc 发 Dismiss"
     );
 }
 
 #[test]
-fn cancel_menu_busy_does_not_emit_dismiss() {
-    // 基线 :135 两态 dismiss 一律 if(!busy); 菜单 busy(删除确认待答)点取消不得发。
+fn escape_menu_busy_does_not_emit_dismiss() {
+    // 基线 :135 两态 dismiss 一律 if(!busy); 菜单 busy(删除确认待答)按 Esc 不得发。
     let c = ctx();
     let mut ed = editor(false, true);
-    let actions = click_text(&c, &mut ed, "取消");
+    let actions = press_escape(&c, &mut ed);
     assert!(
         !actions.contains(&OccurrenceEditAction::Dismiss),
-        "菜单 busy 点取消不发 Dismiss"
+        "菜单 busy 按 Esc 不发 Dismiss"
     );
 }
 
 #[test]
-fn cancel_form_idle_emits_dismiss() {
+fn escape_form_idle_emits_dismiss() {
     let c = ctx();
     let mut ed = editor(true, false);
-    let actions = click_text(&c, &mut ed, "取消");
+    let actions = press_escape(&c, &mut ed);
     assert!(
         actions.contains(&OccurrenceEditAction::Dismiss),
-        "表单空闲点取消发 Dismiss"
+        "表单空闲按 Esc 发 Dismiss"
     );
 }
 
 #[test]
-fn cancel_form_busy_does_not_emit_dismiss() {
+fn escape_form_busy_does_not_emit_dismiss() {
     let c = ctx();
     let mut ed = editor(true, true);
-    let actions = click_text(&c, &mut ed, "取消");
+    let actions = press_escape(&c, &mut ed);
     assert!(
         !actions.contains(&OccurrenceEditAction::Dismiss),
-        "表单 busy 点取消不发 Dismiss"
+        "表单 busy 按 Esc 不发 Dismiss"
     );
+}
+
+#[test]
+fn clicking_the_scrim_emits_dismiss() {
+    let c = ctx();
+    let mut ed = editor(false, false);
+    let scheme = light_scheme();
+    let pos = egui::pos2(4.0, 4.0);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::default(),
+    };
+    let mut actions = Vec::new();
+    for events in [
+        vec![],
+        vec![],
+        vec![Event::PointerMoved(pos), button(true)],
+        vec![button(false)],
+    ] {
+        let input = RawInput {
+            events,
+            ..base_input()
+        };
+        let mut out = c.run_ui(input, |ui| {
+            actions = show_occurrence_editor(ui, &scheme, &mut ed, false);
+        });
+        out.textures_delta.clear();
+    }
+    assert!(actions.contains(&OccurrenceEditAction::Dismiss));
+}
+
+#[test]
+fn glass_menu_adjust_emits_adjust() {
+    use sleepy_app::render::dialog_shell::{with_dialog_theme, DialogTheme};
+    let c = ctx();
+    let mut ed = editor(false, false);
+    let scheme = light_scheme();
+    let theme = DialogTheme {
+        style: sleepy_app::shell::nav::UiStyle::LiquidGlass,
+        dark: false,
+        tier: None,
+    };
+    let mut frame = |events: Vec<Event>| {
+        let input = RawInput {
+            events,
+            ..base_input()
+        };
+        let mut actions = Vec::new();
+        let mut out = c.run_ui(input, |ui| {
+            let context = ui.ctx().clone();
+            actions = with_dialog_theme(&context, theme, || {
+                show_occurrence_editor(ui, &scheme, &mut ed, false)
+            });
+        });
+        out.textures_delta.clear();
+        (actions, out)
+    };
+    frame(Vec::new());
+    frame(Vec::new());
+    let (_, out) = frame(Vec::new());
+    let pos = text_pos(&out, "调整本次");
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::default(),
+    };
+    frame(vec![Event::PointerMoved(pos), button(true)]);
+    let (actions, _) = frame(vec![button(false)]);
+    assert!(actions.contains(&OccurrenceEditAction::Adjust));
 }
 
 // ---- G15(修复批 B2 单元 7): 菜单态调整/删除两钮 busy 门禁 ----

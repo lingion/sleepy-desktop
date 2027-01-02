@@ -3521,6 +3521,53 @@ pub fn date_edit_action(raw: &str, current: chrono::NaiveDate) -> Option<Occurre
     Some(OccurrenceEditAction::SetDate(parsed))
 }
 
+/// 单次课面板里的全宽色块按钮: 可见高至少 40, 点击区至少 48, 禁用时按 Material 规则变灰。
+fn occurrence_tonal_button(
+    ui: &mut Ui,
+    text: &str,
+    fill: Color32,
+    content: Color32,
+    enabled: bool,
+    disabled_base: Color32,
+) -> bool {
+    let (fill, content) = if enabled {
+        (fill, content)
+    } else {
+        (
+            crate::render::theme::with_alpha(disabled_base, 0.12),
+            crate::render::theme::with_alpha(disabled_base, 0.38),
+        )
+    };
+    let mut format = text_format(TypeToken::LabelLarge);
+    format.font_id.family = crate::theme::fonts::medium_family();
+    format.color = content;
+    let galley = ui
+        .painter()
+        .layout_job(egui::text::LayoutJob::single_section(
+            text.to_owned(),
+            format,
+        ));
+    let visible_height = (galley.size().y + 16.0).max(40.0);
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), visible_height.max(48.0)),
+        sense,
+    );
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text.to_owned()));
+    let visible =
+        egui::Rect::from_center_size(rect.center(), egui::vec2(rect.width(), visible_height));
+    ui.painter()
+        .rect_filled(visible, corner_radius(ShapeToken::Large), fill);
+    let text_pos = visible.center() - galley.size() / 2.0;
+    ui.painter().galley(text_pos, galley, content);
+    response.clicked()
+}
+
 /// 单次课调整弹窗(OccurrenceEditor ModalBottomSheet :135-243):
 /// 菜单态(调整本次/删除本次) vs 表单态(日期/节次滑杆或文本框/自定义时间/地点/保存)。
 /// 决策全消费 screens/edit::occurrence_editor 已锁模型。
@@ -3538,196 +3585,245 @@ pub fn show_occurrence_editor(
         editor.occurrence.display_date.format("%Y-%m-%d"),
         crate::screens::today::model::node_string(&editor.occurrence.course),
     );
-    egui::Window::new(title)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, 0.0))
-        .show(ui.ctx(), |ui| {
-            ui.colored_label(scheme.on_surface_variant, subtitle);
-            if !editor.editing {
-                // 菜单态(:151-156): 调整本次 → 表单态; 删除本次 → 删除确认。
-                // G15: 两钮 busy 门禁(基线 :145-152 玻璃/经典双分支 confirmEnabled/
-                // dismissEnabled=!busy), 沿 fix3 c88efca 取消钮先例。
-                if ui
-                    .add_enabled(
-                        !editor.busy,
-                        egui::Button::new(resolve_string("occurrence_adjust")),
-                    )
-                    .clicked()
-                {
-                    actions.push(A::Adjust);
-                }
-                if ui
-                    .add_enabled(
-                        !editor.busy,
-                        egui::Button::new(resolve_string("occurrence_delete"))
-                            .fill(scheme.error_container),
-                    )
-                    .clicked()
-                {
-                    actions.push(A::Delete);
-                }
-                // 修复轮 2 P2: 菜单态同样可关(基线 scrim/返回键 dismiss)。
-                // 修复轮 3: 两态 dismiss 一律 if(!busy)(基线 :135), 与表单态同判据。
-                if ui
-                    .add_enabled(!editor.busy, egui::Button::new(resolve_string("cancel")))
-                    .clicked()
-                {
-                    actions.push(A::Dismiss);
-                }
-            } else {
-                // 表单态: 日期 + 节次(标准域滑杆/非常规文本框) + 自定义时间 + 地点。
-                // 修复轮 2 P2: 日期行可编辑(基线 :158-175 可点开日期选择器)。
-                {
-                    let date_label = resolve_string("occurrence_date");
-                    let mut date_text = editor.date.format("%Y-%m-%d").to_string();
-                    if crate::render::filled_text_field::filled_text_field(
-                        ui,
-                        scheme,
-                        &mut date_text,
-                        crate::render::filled_text_field::FilledTextFieldOptions {
-                            label: Some(&date_label),
-                            supporting_text: Some("yyyy-MM-dd"),
-                            enabled: !editor.busy,
-                            width: Some(160.0),
-                            id_salt: Some("occurrence_date"),
-                            ..Default::default()
-                        },
-                    )
-                    .text
-                    .changed()
-                    {
-                        if let Some(a) = date_edit_action(&date_text, editor.date) {
-                            actions.push(a);
+    let ctx = ui.ctx().clone();
+    let theme = crate::render::dialog_shell::current_dialog_theme(&ctx);
+    let glass = theme.map_or(glass, |theme| {
+        theme.style == crate::shell::nav::UiStyle::LiquidGlass
+    });
+    let (dark, tier) = theme.map_or((false, None), |theme| (theme.dark, theme.tier));
+    let style = if glass {
+        sleepy_core::prefs::store::UiStyle::LiquidGlass
+    } else {
+        sleepy_core::prefs::store::UiStyle::Classic
+    };
+    let sheet = crate::render::sheet_shell::show_bottom_sheet_with_material(
+        &ctx,
+        scheme,
+        style,
+        dark,
+        tier,
+        egui::Id::unique("occurrence_editor_sheet"),
+        |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(16))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 12.0;
+                    for (text, token, color) in [
+                        (title, TypeToken::TitleLarge, scheme.on_surface),
+                        (subtitle, TypeToken::BodyMedium, scheme.on_surface_variant),
+                    ] {
+                        let mut format = text_format(token);
+                        format.color = color;
+                        ui.add(
+                            egui::Label::new(egui::text::LayoutJob::single_section(text, format))
+                                .wrap()
+                                .selectable(false),
+                        );
+                    }
+                    if !editor.editing {
+                        // 菜单态: 调整本次 → 表单态; 删除本次 → 删除确认。两键 busy 时都禁用。
+                        let adjust = resolve_string("occurrence_adjust");
+                        let delete = resolve_string("occurrence_delete");
+                        if glass {
+                            let busy = editor.busy;
+                            let choice = ui
+                                .add_enabled_ui(!busy, |ui| {
+                                    let width = ui.available_width();
+                                    crate::render::dialog_actions::show_glass_dialog_actions(
+                                        ui,
+                                        scheme,
+                                        &DialogActionSpec {
+                                            dismiss: Some(&adjust),
+                                            third: None,
+                                            confirm: &delete,
+                                            destructive: true,
+                                            third_destructive: false,
+                                        },
+                                        width,
+                                        !busy,
+                                    )
+                                })
+                                .inner;
+                            match choice {
+                                Some(DialogActionChoice::Dismiss) => actions.push(A::Adjust),
+                                Some(DialogActionChoice::Confirm) => actions.push(A::Delete),
+                                Some(DialogActionChoice::Third) | None => {}
+                            }
+                        } else {
+                            if occurrence_tonal_button(
+                                ui,
+                                &adjust,
+                                scheme.secondary_container,
+                                scheme.on_secondary_container,
+                                !editor.busy,
+                                scheme.on_surface,
+                            ) {
+                                actions.push(A::Adjust);
+                            }
+                            if occurrence_tonal_button(
+                                ui,
+                                &delete,
+                                scheme.error_container,
+                                scheme.on_error_container,
+                                !editor.busy,
+                                scheme.on_surface,
+                            ) {
+                                actions.push(A::Delete);
+                            }
+                        }
+                    } else {
+                        // 表单态: 日期 + 节次(标准域滑杆/非常规文本框) + 自定义时间 + 地点。
+                        // 修复轮 2 P2: 日期行可编辑(基线 :158-175 可点开日期选择器)。
+                        {
+                            let date_label = resolve_string("occurrence_date");
+                            let mut date_text = editor.date.format("%Y-%m-%d").to_string();
+                            if crate::render::filled_text_field::filled_text_field(
+                                ui,
+                                scheme,
+                                &mut date_text,
+                                crate::render::filled_text_field::FilledTextFieldOptions {
+                                    label: Some(&date_label),
+                                    supporting_text: Some("yyyy-MM-dd"),
+                                    enabled: !editor.busy,
+                                    width: Some(160.0),
+                                    id_salt: Some("occurrence_date"),
+                                    ..Default::default()
+                                },
+                            )
+                            .text
+                            .changed()
+                            {
+                                if let Some(a) = date_edit_action(&date_text, editor.date) {
+                                    actions.push(a);
+                                }
+                            }
+                        }
+                        if editor.standard_range {
+                            // 标准区间卡: 双头滑杆替换两文本框(:176-205, 用户裁决「跟编辑节次完全对齐」)。
+                            let (s, e) = editor.display_range();
+                            let summary =
+                                crate::screens::edit::occurrence_editor::node_summary(s, e);
+                            let baseline = editor.ghost_baseline;
+                            let max_std = editor.max_std;
+                            int_range_slider(
+                                ui,
+                                scheme,
+                                &summary,
+                                (s, e),
+                                (1, max_std),
+                                baseline,
+                                glass,
+                                |ns, ne| {
+                                    editor.set_slider_values(ns, ne);
+                                },
+                            );
+                        } else {
+                            ui.horizontal(|ui| {
+                                let node_label = resolve_string("occurrence_node");
+                                crate::render::filled_text_field::filled_text_field(
+                                    ui,
+                                    scheme,
+                                    &mut editor.node,
+                                    crate::render::filled_text_field::FilledTextFieldOptions {
+                                        label: Some(&node_label),
+                                        enabled: !editor.busy,
+                                        width: Some(120.0),
+                                        id_salt: Some("occurrence_node"),
+                                        ..Default::default()
+                                    },
+                                );
+                                let step_label = resolve_string("occurrence_step");
+                                crate::render::filled_text_field::filled_text_field(
+                                    ui,
+                                    scheme,
+                                    &mut editor.step,
+                                    crate::render::filled_text_field::FilledTextFieldOptions {
+                                        label: Some(&step_label),
+                                        enabled: !editor.busy,
+                                        width: Some(120.0),
+                                        id_salt: Some("occurrence_step"),
+                                        ..Default::default()
+                                    },
+                                );
+                            });
+                        }
+                        let mut custom = editor.custom;
+                        ui.horizontal(|ui| {
+                            if ui
+                                .checkbox(&mut custom, resolve_string("occurrence_custom_time"))
+                                .changed()
+                            {
+                                editor.set_custom(custom);
+                            }
+                        });
+                        if editor.custom {
+                            ui.horizontal(|ui| {
+                                // G07-011 核对: OccurrenceEditor.kt:223-225 起止是带标签的裸 TextField
+                                // (非 TimePickerField), 桌面只补标签, 不接表盘弹窗(以安卓源码为准)。
+                                let start_label = resolve_string("occurrence_start");
+                                crate::render::filled_text_field::filled_text_field(
+                                    ui,
+                                    scheme,
+                                    &mut editor.start,
+                                    crate::render::filled_text_field::FilledTextFieldOptions {
+                                        label: Some(&start_label),
+                                        enabled: !editor.busy,
+                                        width: Some(120.0),
+                                        id_salt: Some("occurrence_start"),
+                                        ..Default::default()
+                                    },
+                                );
+                                let end_label = resolve_string("occurrence_end");
+                                crate::render::filled_text_field::filled_text_field(
+                                    ui,
+                                    scheme,
+                                    &mut editor.end,
+                                    crate::render::filled_text_field::FilledTextFieldOptions {
+                                        label: Some(&end_label),
+                                        enabled: !editor.busy,
+                                        width: Some(120.0),
+                                        id_salt: Some("occurrence_end"),
+                                        ..Default::default()
+                                    },
+                                );
+                            });
+                        }
+                        {
+                            let room_label = resolve_string("course_room");
+                            crate::render::filled_text_field::filled_text_field(
+                                ui,
+                                scheme,
+                                &mut editor.room,
+                                crate::render::filled_text_field::FilledTextFieldOptions {
+                                    label: Some(&room_label),
+                                    enabled: !editor.busy,
+                                    id_salt: Some("occurrence_room"),
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                        if ui
+                            .add_enabled(
+                                !editor.busy,
+                                egui::Button::new(resolve_string("occurrence_save")),
+                            )
+                            .clicked()
+                        {
+                            actions.push(A::Save);
                         }
                     }
-                }
-                if editor.standard_range {
-                    // 标准区间卡: 双头滑杆替换两文本框(:176-205, 用户裁决「跟编辑节次完全对齐」)。
-                    let (s, e) = editor.display_range();
-                    let summary = crate::screens::edit::occurrence_editor::node_summary(s, e);
-                    let baseline = editor.ghost_baseline;
-                    let max_std = editor.max_std;
-                    int_range_slider(
-                        ui,
-                        scheme,
-                        &summary,
-                        (s, e),
-                        (1, max_std),
-                        baseline,
-                        glass,
-                        |ns, ne| {
-                            editor.set_slider_values(ns, ne);
-                        },
-                    );
-                } else {
-                    ui.horizontal(|ui| {
-                        let node_label = resolve_string("occurrence_node");
-                        crate::render::filled_text_field::filled_text_field(
-                            ui,
-                            scheme,
-                            &mut editor.node,
-                            crate::render::filled_text_field::FilledTextFieldOptions {
-                                label: Some(&node_label),
-                                enabled: !editor.busy,
-                                width: Some(120.0),
-                                id_salt: Some("occurrence_node"),
-                                ..Default::default()
-                            },
-                        );
-                        let step_label = resolve_string("occurrence_step");
-                        crate::render::filled_text_field::filled_text_field(
-                            ui,
-                            scheme,
-                            &mut editor.step,
-                            crate::render::filled_text_field::FilledTextFieldOptions {
-                                label: Some(&step_label),
-                                enabled: !editor.busy,
-                                width: Some(120.0),
-                                id_salt: Some("occurrence_step"),
-                                ..Default::default()
-                            },
-                        );
-                    });
-                }
-                let mut custom = editor.custom;
-                ui.horizontal(|ui| {
-                    if ui
-                        .checkbox(&mut custom, resolve_string("occurrence_custom_time"))
-                        .changed()
-                    {
-                        editor.set_custom(custom);
+                    if let Some(err) = &editor.error {
+                        ui.colored_label(scheme.error, err);
                     }
                 });
-                if editor.custom {
-                    ui.horizontal(|ui| {
-                        // G07-011 核对: OccurrenceEditor.kt:223-225 起止是带标签的裸 TextField
-                        // (非 TimePickerField), 桌面只补标签, 不接表盘弹窗(以安卓源码为准)。
-                        let start_label = resolve_string("occurrence_start");
-                        crate::render::filled_text_field::filled_text_field(
-                            ui,
-                            scheme,
-                            &mut editor.start,
-                            crate::render::filled_text_field::FilledTextFieldOptions {
-                                label: Some(&start_label),
-                                enabled: !editor.busy,
-                                width: Some(120.0),
-                                id_salt: Some("occurrence_start"),
-                                ..Default::default()
-                            },
-                        );
-                        let end_label = resolve_string("occurrence_end");
-                        crate::render::filled_text_field::filled_text_field(
-                            ui,
-                            scheme,
-                            &mut editor.end,
-                            crate::render::filled_text_field::FilledTextFieldOptions {
-                                label: Some(&end_label),
-                                enabled: !editor.busy,
-                                width: Some(120.0),
-                                id_salt: Some("occurrence_end"),
-                                ..Default::default()
-                            },
-                        );
-                    });
-                }
-                {
-                    let room_label = resolve_string("course_room");
-                    crate::render::filled_text_field::filled_text_field(
-                        ui,
-                        scheme,
-                        &mut editor.room,
-                        crate::render::filled_text_field::FilledTextFieldOptions {
-                            label: Some(&room_label),
-                            enabled: !editor.busy,
-                            id_salt: Some("occurrence_room"),
-                            ..Default::default()
-                        },
-                    );
-                }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            !editor.busy,
-                            egui::Button::new(resolve_string("occurrence_save")),
-                        )
-                        .clicked()
-                    {
-                        actions.push(A::Save);
-                    }
-                    // 修复轮 2 P2: 取消/关闭口(busy 时禁, 基线 :135 if (!busy) onDismiss)。
-                    if ui
-                        .add_enabled(!editor.busy, egui::Button::new(resolve_string("cancel")))
-                        .clicked()
-                    {
-                        actions.push(A::Dismiss);
-                    }
-                });
-            }
-            if let Some(err) = &editor.error {
-                ui.colored_label(scheme.error, err);
-            }
-        });
+        },
+    );
+    // 点遮罩、Esc、下拉都等同安卓 onDismissRequest: 忙时不关。
+    if sheet.dismissed && !editor.busy {
+        actions.push(A::Dismiss);
+    }
+    crate::render::dialog_shell::set_self_closing_dialog_open(&ctx, !actions.contains(&A::Dismiss));
     actions
 }
 
