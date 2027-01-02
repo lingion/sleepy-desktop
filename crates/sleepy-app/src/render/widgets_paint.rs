@@ -49,13 +49,14 @@ use crate::widgets::fixed_window::{Status, WindowEntry, WindowResult};
 use crate::widgets::forms::{scroll_decision, WidgetFamily, WidgetScrollPolicy};
 use crate::widgets::geometry::{
     compact_shown_days, compute_today_window, compute_two_day_windows, compute_week_list_windows,
-    compute_week_view_windows, content_top_dp, today_content_height_dp, two_day_content_height_dp,
-    week_list_content_height_dp, WeekGridWideSettings,
+    compute_week_view_windows, today_content_height_dp, two_day_content_height_dp,
+    week_list_content_height_dp, WeekGridWideSettings, HEADER_ADVANCE_DP,
 };
 use crate::widgets::lanes::grid_day_lanes;
 use crate::widgets::models::{DayData, TwoDayData, WeekData, WidgetData};
 use crate::widgets::text::{
     course_meta_lines, display_name, ellipsize_by, today_header_parts, wrap_max_2_lines,
+    TodayHeaderParts,
 };
 use crate::widgets::wide_layout::{layout_with, WideLayoutSettings};
 
@@ -744,28 +745,73 @@ pub enum TodayPaintAction {
     BackToToday,
 }
 
+/// 今日表头标题: 15 加粗, 右侧有文字时让出其宽度, 放不下按省略号截断。
 fn today_header_title_galley(
     ui: &egui::Ui,
     title: &str,
-    right_text: Option<&str>,
+    right_width: f32,
     color: Color32,
 ) -> std::sync::Arc<egui::Galley> {
-    let right_w = right_text.map_or(0.0, |right| {
-        ui.painter()
-            .layout_job(egui::text::LayoutJob::single_section(
-                right.to_owned(),
-                text_format(TypeToken::LabelSmall),
-            ))
-            .size()
-            .x
-            + ui.spacing().item_spacing.x
-    });
-    let available_width = (ui.available_width() - 4.0 - right_w).max(40.0);
-    let mut format = text_format(TypeToken::BodyMedium);
-    format.color = color;
+    let available_width = (ui.available_width() - 4.0 - right_width).max(40.0);
+    let format = egui::TextFormat {
+        font_id: egui::FontId::new(15.0, crate::theme::fonts::bold_family()),
+        color,
+        ..Default::default()
+    };
     let mut job = egui::text::LayoutJob::single_section(title.to_owned(), format);
     job.wrap = egui::text::TextWrapping::truncate_at_width(available_width);
     ui.painter().layout_job(job)
+}
+
+/// 今日表头(WidgetBitmapRenderers.kt:425-462): 固定占 HEADER_ADVANCE_DP 高, 标题与右侧文字同一基线,
+/// 右侧文字贴右缘。返回「回到今天」是否被点击。
+fn paint_today_header(ui: &mut egui::Ui, parts: &TodayHeaderParts, ink: &WidgetInk) -> bool {
+    let right = parts.right_text.as_deref().map(|text| {
+        let (size, family, color) = if parts.right_is_action {
+            (11.0, crate::theme::fonts::bold_family(), ink.primary)
+        } else {
+            (12.0, FontFamily::Proportional, ink.on_surface_variant)
+        };
+        let (galley, ascent) = widget_text_galley(ui.painter(), text, size, family, color);
+        (text, galley, ascent, color)
+    });
+    let right_width = right
+        .as_ref()
+        .map_or(0.0, |(_, galley, _, _)| galley.size().x);
+    let title = today_header_title_galley(ui, &parts.title, right_width, ink.primary);
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), HEADER_ADVANCE_DP),
+        egui::Sense::hover(),
+    );
+    let baseline = rect.top() + 13.0;
+    let title_ascent = title
+        .rows
+        .first()
+        .and_then(|r| r.row.glyphs.first())
+        .map_or(0.0, |g| g.pos.y);
+    ui.painter().galley(
+        egui::pos2(rect.left(), baseline - title_ascent),
+        title,
+        ink.primary,
+    );
+    let Some((text, galley, ascent, color)) = right else {
+        return false;
+    };
+    let right_rect = egui::Rect::from_min_size(
+        egui::pos2(rect.right() - galley.size().x, baseline - ascent),
+        galley.size(),
+    );
+    ui.painter().galley(right_rect.min, galley, color);
+    if !parts.right_is_action {
+        return false;
+    }
+    let response = ui.interact(
+        right_rect,
+        ui.scope_id().with("today_back_to_today"),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    response.clicked()
 }
 
 /// Today 族绘制(Today/TodaySmall/TodayWide 共用):
@@ -827,37 +873,10 @@ pub fn show_today_widget(
     let card_rect = ui.available_rect_before_wrap();
     widget_card(ui, ink.bg, 10.0, |ui| {
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 3.0;
-            if header_space {
-                ui.add_space((content_top_dp(true) - 4.0).max(0.0));
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if paint_today_header(ui, &parts, &ink) {
+                action = Some(TodayPaintAction::BackToToday);
             }
-            ui.horizontal(|ui| {
-                let title = today_header_title_galley(
-                    ui,
-                    &parts.title,
-                    parts.right_text.as_deref(),
-                    ink.on_surface,
-                );
-                ui.add(egui::Label::new(title));
-                if let Some(right) = &parts.right_text {
-                    let color = if parts.right_is_action {
-                        ink.primary
-                    } else {
-                        ink.on_surface_variant
-                    };
-                    let resp = ui.add(
-                        egui::Label::new(egui::text::LayoutJob::single_section(right.clone(), {
-                            let mut f = text_format(TypeToken::LabelSmall);
-                            f.color = color;
-                            f
-                        }))
-                        .sense(egui::Sense::click()),
-                    );
-                    if parts.right_is_action && resp.clicked() {
-                        action = Some(TodayPaintAction::BackToToday);
-                    }
-                }
-            });
             let width = ui.available_width();
             match mode {
                 BodyMode::Clipped => paint_window_rows(
@@ -1339,7 +1358,6 @@ fn widget_bitmap_scheme(
 struct WidgetInk {
     bg: Color32,
     secondary_container: u32,
-    on_surface: Color32,
     on_surface_variant: Color32,
     surface_variant: Color32,
     primary: Color32,
@@ -1357,7 +1375,6 @@ impl WidgetInk {
         Self {
             bg: argb_to_color32(s.bg),
             secondary_container: s.secondary_container,
-            on_surface: argb_to_color32(s.on_surface),
             on_surface_variant: argb_to_color32(s.on_surface_variant),
             surface_variant: argb_to_color32(s.surface_variant),
             primary: argb_to_color32(s.primary),
@@ -2150,7 +2167,7 @@ mod tests {
     fn today_header_title_ellipsizes_only_when_width_is_limited() {
         let title = "本学期很长的课表名称与今日课程安排".repeat(3);
         for (header_width, expected_elided) in [(160.0, true), (1200.0, false)] {
-            for right_text in [None, Some("返回今天")] {
+            for right_width in [0.0, 44.0] {
                 let ctx = egui::Context::default();
                 crate::theme::fonts::install_fonts(&ctx);
                 let mut title_galley = None;
@@ -2165,7 +2182,7 @@ mod tests {
                     |ui| {
                         ui.horizontal(|ui| {
                             let galley =
-                                today_header_title_galley(ui, &title, right_text, Color32::WHITE);
+                                today_header_title_galley(ui, &title, right_width, Color32::WHITE);
                             title_galley = Some(galley.clone());
                             ui.add(egui::Label::new(galley));
                         });
@@ -2175,7 +2192,7 @@ mod tests {
                 let galley = title_galley.expect("应排出今日标题");
                 assert_eq!(
                     galley.elided, expected_elided,
-                    "标题只在宽度不足时省略: 宽度 {header_width}, 右侧文字 {right_text:?}"
+                    "标题只在宽度不足时省略: 宽度 {header_width}, 右侧宽度 {right_width}"
                 );
                 assert!(
                     galley.size().x <= galley.job.wrap.max_width,

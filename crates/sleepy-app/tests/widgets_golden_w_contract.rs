@@ -1168,6 +1168,101 @@ fn bitmap_forms_text_and_accent_follow_widget_scheme_not_app_scheme() {
     }
 }
 
+/// 不变量: 今日表头标题 15 加粗取 primary, 日期 12 与「回到今天」11 贴右缘(内边距 10), 三者基线都在
+/// 卡顶下 23; 首个课块顶边在卡顶下 30。安卓 WidgetBitmapRenderers.kt:418-462。
+#[test]
+fn today_header_follows_android_type_color_and_geometry() {
+    let week = standard_week();
+    let ink = widget_ink(&week);
+    let header = |shapes: &[Shape], text: &str| {
+        shapes
+            .iter()
+            .find_map(|shape| match shape {
+                Shape::Text(t) if t.galley.job.text == text => Some(t.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("应画出「{text}」"))
+    };
+    let today = form_frame(WidgetFamily::Today, &week, 300.0, 250.0);
+    let nav = today_nav_frame(&week);
+    for (shapes, title, right, right_size, right_color) in [
+        (&today, "今天 · 周一", "12/7", 12.0, ink[1]),
+        (&nav, "12/7 · 周一", "回到今天", 11.0, ink[2]),
+    ] {
+        let title = header(shapes, title);
+        let right = header(shapes, right);
+        let title_format = &title.galley.job.sections[0].format;
+        let right_format = &right.galley.job.sections[0].format;
+        assert_eq!(title_format.font_id.size, 15.0);
+        assert_eq!(title_format.color, ink[2]);
+        assert_eq!(right_format.font_id.size, right_size);
+        assert_eq!(right_format.color, right_color);
+        assert!((title.pos.x - 10.0).abs() <= TEXT_POS_TOL);
+        let right_edge = right.pos.x + right.galley.size().x;
+        assert!(
+            (right_edge - 290.0).abs() <= TEXT_POS_TOL,
+            "右侧文字右缘应在 290, 实际 {right_edge}"
+        );
+        for text in [&title, &right] {
+            let (baseline, _) = text_baseline_and_center(text);
+            assert!(
+                (baseline - 23.0).abs() <= TEXT_POS_TOL,
+                "「{}」基线应在 23, 实际 {baseline}",
+                text.galley.job.text
+            );
+        }
+    }
+}
+
+/// 不变量: 今日首个课块顶边在卡顶下 30(内边距 10 加表头 20), 块高 30。
+#[test]
+fn today_first_course_block_starts_right_after_header() {
+    let ctx = Context::default();
+    install_fonts(&ctx);
+    let scheme = light_scheme();
+    let prefs = JsonFilePrefs::in_memory();
+    let today = d("2026-12-07");
+    let data = WidgetData::new(
+        today,
+        vec![course(1, 1, 3, 2)],
+        DEFAULT_TIME_JSON.to_string(),
+        true,
+    );
+    let week = standard_week();
+    let input = RawInput {
+        screen_rect: Some(window(300.0, 250.0)),
+        ..Default::default()
+    };
+    let output = ctx.run_ui(input, |ui| {
+        paint_widget_form(
+            ui,
+            &scheme,
+            &prefs,
+            WidgetFamily::Today,
+            &data,
+            &TwoDayData::new(Vec::new(), true),
+            &week,
+            today,
+            Some(600),
+            300.0,
+            250.0,
+            |_| 0xFF33_6699,
+        );
+    });
+    let block = shapes_of(output)
+        .into_iter()
+        .find_map(|shape| match shape {
+            Shape::Rect(r) if (r.rect.height() - 30.0).abs() < 0.01 => Some(r.rect),
+            _ => None,
+        })
+        .expect("应画出课块");
+    assert!(
+        (block.top() - 30.0).abs() < 0.01,
+        "课块顶边 {}",
+        block.top()
+    );
+}
+
 /// 宿主 paint_widget_form 必须用调用方传进来的偏好决议 custom: 主题键(安卓 WidgetContent.kt:101-136
 /// resolveSchemePublic 的 custom 分支从 CustomThemeStore 取主题, 取不到才退回默认预设), 不能在本层另起
 /// 内存空偏好。偏好里存一套自定义主题, 小组件主题键指向它: 四种形态无外观时时
