@@ -1763,3 +1763,71 @@ fn today_row_style_gap_matches_window_gap() {
     assert_eq!(TODAY_ROW_STYLE.row_gap, 4.0);
     assert_eq!(TWO_DAY_ROW_STYLE.row_gap, 6.0);
 }
+
+/// 两天画面里指定文字的基线与左缘。
+fn two_day_text(shapes: &[Shape], text: &str) -> Vec<(f32, f32)> {
+    shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Text(t) if t.galley.job.text == text => {
+                Some((text_baseline_and_center(t).0, t.pos.x))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// 两天版式(WidgetBitmapRenderers.kt:1406-1582): 标题基线 24, 列距 10, 空列写无课, 列间有竖线。
+#[test]
+fn two_day_layout_follows_android_columns() {
+    let shapes = form_frame(WidgetFamily::TwoDay, &standard_week(), 300.0, 250.0);
+    let near = |got: (f32, f32), want: (f32, f32)| {
+        (got.0 - want.0).abs() <= TEXT_POS_TOL && (got.1 - want.1).abs() <= TEXT_POS_TOL
+    };
+    let today = two_day_text(&shapes, "今天");
+    let tomorrow = two_day_text(&shapes, "明天");
+    let empty = two_day_text(&shapes, "无课");
+    assert!(
+        today.len() == 1 && near(today[0], (24.0, 12.0)),
+        "{today:?}"
+    );
+    assert!(
+        tomorrow.len() == 1 && near(tomorrow[0], (24.0, 155.0)),
+        "{tomorrow:?}"
+    );
+    assert!(
+        empty.len() == 1 && near(empty[0], (43.0, 155.0)),
+        "{empty:?}"
+    );
+    let divider = shapes.iter().any(|s| match s {
+        Shape::Rect(r) => {
+            (r.rect.width() - 1.0).abs() < 0.01
+                && (r.rect.center().x - 150.0).abs() < 0.01
+                && (r.rect.top() - 12.0).abs() < 0.01
+                && (r.rect.bottom() - 238.0).abs() < 0.01
+        }
+        _ => false,
+    });
+    assert!(divider, "两列之间应有竖线");
+}
+
+/// 胶囊开关: 开着时每列都画, 没有隐藏课为「+0」; 关掉后不画。
+#[test]
+fn two_day_capsule_follows_switch_in_every_column() {
+    let mut week = standard_week();
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    assert_eq!(two_day_text(&shapes, "+0").len(), 2);
+    let shapes = form_frame(WidgetFamily::Today, &week, 300.0, 250.0);
+    assert_eq!(two_day_text(&shapes, "+0").len(), 1, "今日开着时恒画一枚");
+    week.appearance = Some(sleepy_app::widgets::appearance::TodayWidgetAppearance {
+        show_remaining_course_capsule: false,
+        ..Default::default()
+    });
+    let shapes = form_frame(WidgetFamily::TwoDay, &week, 300.0, 250.0);
+    assert!(two_day_text(&shapes, "+0").is_empty());
+    let shapes = form_frame(WidgetFamily::Today, &week, 300.0, 250.0);
+    assert!(
+        two_day_text(&shapes, "+0").is_empty(),
+        "今日小组件同受开关控制"
+    );
+}

@@ -392,15 +392,6 @@ fn paint_widget_period_header_three_line(
     );
 }
 
-fn styled_label(ui: &mut egui::Ui, text: &str, token: TypeToken, color: Color32) {
-    let mut format = text_format(token);
-    format.color = color;
-    ui.add(egui::Label::new(egui::text::LayoutJob::single_section(
-        text.to_string(),
-        format,
-    )));
-}
-
 /// 今日、两天、周列表、周视图共用的整卡外壳(WidgetBitmapRenderers.kt:411-414、:1422-1425、
 /// :922-925、:1246-1249): 先在调用方给的整幅可用矩形上画圆角 20dp 底, 再把内容放进按安卓
 /// pad 内缩的子区。底与窗口同大, 不随内容收缩。
@@ -979,16 +970,94 @@ pub fn show_today_widget(
             }
         });
     });
-    // 底部条胶囊恒画: 有隐藏课「+N」, 否则「+0」; 长状态行安卓已移除。
-    let capsule = today_capsule_label(&window);
-    let capsule_w = count_pill_text_w(ui.painter(), &capsule);
-    paint_count_pill(
-        ui.painter(),
-        today_capsule_rect(card_rect, capsule_w),
-        &capsule,
-        &ink,
-    );
+    // 底部条胶囊恒画: 有隐藏课「+N」, 否则「+0」; 长状态行安卓已移除。开关关掉时不画(TodayWidget.kt:209)。
+    let show_capsule = data
+        .appearance
+        .as_ref()
+        .is_none_or(|a| a.show_remaining_course_capsule);
+    if show_capsule {
+        let capsule = today_capsule_label(&window);
+        let capsule_w = count_pill_text_w(ui.painter(), &capsule);
+        paint_count_pill(
+            ui.painter(),
+            today_capsule_rect(card_rect, capsule_w),
+            &capsule,
+            &ink,
+        );
+    }
     action
+}
+
+/// 两天卡片内边距与列距(WidgetBitmapRenderers.kt:1430、:1467)。
+const TWO_DAY_PAD: f32 = 12.0;
+const TWO_DAY_COL_GAP: f32 = 10.0;
+
+/// 两天状态分支: 无课表 → 学期外。画了状态返回 true, 两栏不再画。
+fn paint_two_day_status(ui: &mut egui::Ui, ink: &WidgetInk, data: &TwoDayData) -> bool {
+    use crate::widgets::models::SemesterStatus;
+    if !data.has_table || data.days.is_empty() {
+        paint_widget_status(ui, ink, "widget_create_schedule", 15.0, false, None);
+        return true;
+    }
+    if data.semester_status == SemesterStatus::InRange {
+        return false;
+    }
+    let key = if data.semester_status == SemesterStatus::BeforeStart {
+        "semester_not_started"
+    } else {
+        "semester_ended"
+    };
+    let hint = Some(("today_semester_out_hint", 11.0));
+    paint_widget_status(ui, ink, key, 15.0, true, hint);
+    true
+}
+
+/// 两天列标题: 占高 20, 标题 12 加粗, 日期 10 常规隔 6, 同一基线(顶边下 12)。
+fn paint_two_day_header(
+    ui: &mut egui::Ui,
+    ink: &WidgetInk,
+    day: &DayData,
+    today: NaiveDate,
+    show_date: bool,
+) {
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
+    let painter = ui.painter();
+    let title = two_day_column_title(day.date, day.day_of_week, today);
+    let bold = crate::theme::fonts::bold_family();
+    let (galley, _) = widget_text_galley(painter, &title, 12.0, bold.clone(), ink.primary);
+    let baseline = rect.top() + 12.0;
+    paint_widget_baseline_text_left(
+        painter,
+        &title,
+        rect.left(),
+        baseline,
+        12.0,
+        bold,
+        ink.primary,
+    );
+    if let Some(date_text) = two_day_column_date(day.date, show_date) {
+        paint_widget_baseline_text_left(
+            painter,
+            &date_text,
+            rect.left() + galley.size().x + 6.0,
+            baseline,
+            10.0,
+            FontFamily::Proportional,
+            ink.on_surface_variant,
+        );
+    }
+}
+
+/// 列间竖线: 宽 1, 上下各留卡片内边距; 极简配色稍深(WidgetBitmapRenderers.kt 列间竖直分隔线)。
+fn paint_two_day_divider(painter: &Painter, ink: &WidgetInk, card: egui::Rect, center_x: f32) {
+    let [r, g, b, _] = ink.on_surface_variant.to_srgba_unmultiplied();
+    let alpha = if ink.minimal { 0x26 } else { 0x20 };
+    let rect = egui::Rect::from_min_max(
+        egui::pos2(center_x - 0.5, card.top() + TWO_DAY_PAD),
+        egui::pos2(center_x + 0.5, card.bottom() - TWO_DAY_PAD),
+    );
+    painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(r, g, b, alpha));
 }
 
 /// TwoDay 族绘制: 注入日期决定今日列 TIME_WINDOW, 明天列 HEAD。整幅底与列标题、页脚文字取
@@ -1011,6 +1080,12 @@ pub fn show_two_day_widget(
 ) {
     let holiday_style = prefs.get_string(KEY_HOLIDAY_STYLE, "grey");
     let show_date = prefs.get_bool(KEY_SHOW_DATE, true);
+    // 胶囊开关(TwoDayWidget.kt:50-54): 关掉时不画胶囊, 也不给它留高度。
+    let show_capsule = data
+        .appearance
+        .as_ref()
+        .is_none_or(|a| a.show_remaining_course_capsule);
+    let footer_h = if show_capsule { footer_h } else { 0.0 };
     let windows = compute_two_day_windows(data, height_dp, now_min, footer_h, today);
     let content_h = two_day_content_height_dp(data);
     let fits = windows.iter().all(window_fits);
@@ -1033,77 +1108,96 @@ pub fn show_two_day_widget(
         )
     };
     let card_rect = ui.available_rect_before_wrap();
-    widget_card(ui, ink.bg, 12.0, |ui| {
-        ui.vertical(|ui| {
-            ui.add_space(10.0);
-            let body = |ui: &mut egui::Ui| {
-                let col_w = (ui.available_width() - 6.0) / 2.0;
-                ui.horizontal(|ui| {
-                    for (day, result) in data.days.iter().zip(windows.iter()) {
-                        ui.allocate_ui(egui::vec2(col_w, ui.available_height()), |ui| {
-                            ui.vertical(|ui| {
-                                let col_center_x = ui.max_rect().center().x;
-                                ui.horizontal(|ui| {
-                                    styled_label(
-                                        ui,
-                                        &two_day_column_title(day.date, day.day_of_week, today),
-                                        TypeToken::LabelMedium,
-                                        ink.primary,
-                                    );
-                                    if let Some(date_text) =
-                                        two_day_column_date(day.date, show_date)
-                                    {
-                                        ui.add_space(6.0);
-                                        let mut format = text_format(TypeToken::BodySmall);
-                                        format.font_id.size = font_size(TypeToken::SmallMeta);
-                                        format.color = ink.on_surface_variant;
-                                        ui.add(egui::Label::new(
-                                            egui::text::LayoutJob::single_section(
-                                                date_text, format,
-                                            ),
-                                        ));
-                                    }
-                                });
-                                let block = CourseBlockCtx {
-                                    color_of: &color_of,
-                                    is_dark: data.is_dark,
-                                    is_grey: day.is_grey,
-                                    strike: course_block_strikes(day.is_grey, &holiday_style),
-                                };
-                                paint_window_rows(
-                                    ui,
-                                    scheme,
-                                    result,
-                                    col_w,
-                                    use_alias,
-                                    measure,
-                                    &block,
-                                    TWO_DAY_ROW_STYLE,
-                                );
-                                if let Some(label) = footer_label(result) {
-                                    // 每列独立「+N」药丸贴卡底, 不占列内文字流。
-                                    let text_w = count_pill_text_w(ui.painter(), &label);
-                                    let rect = two_day_pill_rect(
-                                        card_rect,
-                                        12.0,
-                                        col_center_x - card_rect.left(),
-                                        col_w,
-                                        text_w,
-                                    );
-                                    paint_count_pill(ui.painter(), rect, &label, &ink);
-                                }
-                            });
-                        });
-                    }
-                });
-            };
-            match mode {
-                BodyMode::Clipped => body(ui),
-                BodyMode::Scrolled => {
-                    egui::ScrollArea::vertical().show(ui, body);
+    widget_card(ui, ink.bg, TWO_DAY_PAD, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if paint_two_day_status(ui, &ink, data) {
+            return;
+        }
+        // 滚动展示全部课程时没有隐藏课, 安卓不画胶囊(TwoDayWidget.kt:158-180)。
+        let draw_capsule = show_capsule
+            && mode == BodyMode::Clipped
+            && data.days.iter().any(|day| !day.courses.is_empty());
+        let body = |ui: &mut egui::Ui| {
+            let area = ui.available_rect_before_wrap();
+            let count = data.days.len() as f32;
+            let col_w = (area.width() - TWO_DAY_COL_GAP * (count - 1.0)) / count;
+            let mut bottom = area.top();
+            for (index, (day, result)) in data.days.iter().zip(windows.iter()).enumerate() {
+                let left = area.left() + index as f32 * (col_w + TWO_DAY_COL_GAP);
+                let col = egui::Rect::from_min_size(
+                    egui::pos2(left, area.top()),
+                    egui::vec2(col_w, area.height()),
+                );
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(col)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                paint_two_day_header(&mut child, &ink, day, today, show_date);
+                if day.courses.is_empty() {
+                    let (rect, _) =
+                        child.allocate_exact_size(egui::vec2(col_w, 16.0), egui::Sense::hover());
+                    paint_widget_baseline_text_left(
+                        child.painter(),
+                        &resolve_widget_string("no_course"),
+                        rect.left(),
+                        rect.top() + 11.0,
+                        11.0,
+                        FontFamily::Proportional,
+                        ink.on_surface_variant,
+                    );
+                } else {
+                    let block = CourseBlockCtx {
+                        color_of: &color_of,
+                        is_dark: data.is_dark,
+                        is_grey: day.is_grey,
+                        strike: course_block_strikes(day.is_grey, &holiday_style),
+                    };
+                    paint_window_rows(
+                        &mut child,
+                        scheme,
+                        result,
+                        col_w,
+                        use_alias,
+                        measure,
+                        &block,
+                        TWO_DAY_ROW_STYLE,
+                    );
+                }
+                bottom = bottom.max(child.min_rect().bottom());
+                if index + 1 < data.days.len() {
+                    paint_two_day_divider(
+                        ui.painter(),
+                        &ink,
+                        card_rect,
+                        col.right() + TWO_DAY_COL_GAP / 2.0,
+                    );
+                }
+                if draw_capsule {
+                    // 每列独立「+N」药丸贴卡底, 不占列内文字流; 没有隐藏课时为「+0」。
+                    let label = today_capsule_label(result);
+                    let text_w = count_pill_text_w(ui.painter(), &label);
+                    let rect = two_day_pill_rect(
+                        card_rect,
+                        TWO_DAY_PAD,
+                        col.center().x - card_rect.left(),
+                        col_w,
+                        text_w,
+                    );
+                    paint_count_pill(ui.painter(), rect, &label, &ink);
                 }
             }
-        });
+            ui.advance_cursor_after_rect(egui::Rect::from_min_max(
+                area.min,
+                egui::pos2(area.right(), bottom),
+            ));
+        };
+        match mode {
+            BodyMode::Clipped => body(ui),
+            BodyMode::Scrolled => {
+                egui::ScrollArea::vertical().show(ui, body);
+            }
+        }
     });
 }
 
@@ -1435,6 +1529,7 @@ struct WidgetInk {
     on_surface_variant: Color32,
     surface_variant: Color32,
     primary: Color32,
+    minimal: bool,
 }
 
 impl WidgetInk {
@@ -1453,6 +1548,7 @@ impl WidgetInk {
             on_surface_variant: argb_to_color32(s.on_surface_variant),
             surface_variant: argb_to_color32(s.surface_variant),
             primary: argb_to_color32(s.primary),
+            minimal: s.minimal,
         }
     }
 }
