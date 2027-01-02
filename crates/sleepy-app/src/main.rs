@@ -4429,6 +4429,9 @@ impl eframe::App for ShellApp {
             }
         }
 
+        // 拖入文件导入(ref #235): 与双击关联文件同一条导入路径。
+        self.consume_file_drop(ui.ctx());
+
         // Esc = 一次 back: 加课选区(CourseTableView.kt:216 BackHandler
         // quickAdd dismiss) → 详情弹层 → 子页 → 主页 back 状态机 (基线栈序)。
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -4687,6 +4690,12 @@ impl eframe::App for ShellApp {
         route_seam::mine_backup::pump_frame(self, ui.ctx());
         self.paint_import_message(ui, scheme);
         self.paint_about_toast(ui, scheme);
+        // 拖入悬停提示(ref #235): 只在悬停期间绘制。
+        sleepy_app::host::file_drop::paint_drop_hint(
+            ui.ctx(),
+            scheme,
+            &resolve_string("drop_hint"),
+        );
         // 帧末落盘(安卓 edit().apply() 对位): JsonFilePrefs 内部 dirty 哨兵
         // 挡在序列化之前, 本帧没有任何 set_xxx 时这里是零 IO 的空操作。
         route_seam::widget_store::save(self);
@@ -7594,6 +7603,39 @@ impl ShellApp {
         ctx.request_repaint();
     }
 
+    /// 拖入文件导入(ref #235): 与双击关联文件同一条导入路径
+    /// (launch_file_payload → receive_channel_frame → consume_channel_pending)。
+    /// 教务登录窗口或自关闭弹窗开着时直接忽略。
+    fn consume_file_drop(&mut self, ctx: &egui::Context) {
+        use sleepy_app::host::file_drop::{drop_outcome, DropOutcome};
+        use sleepy_app::screens::import::receiver::ReceiverOutcome;
+        let files = ctx.input(|i| i.raw.dropped_files.clone());
+        if files.is_empty() {
+            return;
+        }
+        if self.jw_login_host.is_some()
+            || sleepy_app::render::dialog_shell::self_closing_dialog_open(ctx)
+        {
+            return;
+        }
+        match drop_outcome(&files) {
+            DropOutcome::None => {}
+            DropOutcome::Import(bytes) => {
+                let frame = sleepy_app::desktop::import_seam::frame_payload(&bytes);
+                if self.instance_wiring.receiver.receive_channel_frame(&frame)
+                    != ReceiverOutcome::SilentMainWindow
+                {
+                    self.consume_channel_pending(ctx);
+                } else {
+                    self.show_about_toast(resolve_string("drop_unsupported"));
+                }
+            }
+            DropOutcome::Unsupported => {
+                self.show_about_toast(resolve_string("drop_unsupported"));
+            }
+        }
+    }
+
     /// 解析点击链(基线 :456-468): isLoading=true → buildImportPreview →
     /// 成功 acceptPreview 路由 / 失败 onError 统一错误; finally isLoading=false。
     /// u11r: Parsed 产物过 build_import_preview(store) 装配 ImportPreview,
@@ -10283,6 +10325,42 @@ mod import_parse_wiring {
         app.consume_channel_pending(&ctx);
         assert_eq!(Some(b"PK\x03\x04x".to_vec()), app.pending_backup_bytes);
         assert_eq!(AssocRoute::BackupMigration, AssocRoute::BackupMigration);
+    }
+
+    #[test]
+    fn file_drop_ics_switches_manage_and_fills_import_text() {
+        // ref #235: 拖入带 .ics 路径的文件, 跑一帧后与双击关联走同一条导入路径。
+        #[derive(Debug)]
+        struct DroppedPathFile(std::path::PathBuf);
+        impl egui::DroppedFile for DroppedPathFile {
+            fn path(&self) -> &std::path::Path {
+                &self.0
+            }
+            fn bytes(&self) -> Result<Vec<u8>, String> {
+                std::fs::read(&self.0).map_err(|e| e.to_string())
+            }
+        }
+        let data = TestDataDir::new();
+        let mut app = ShellApp::new(
+            AppPrefs::new(JsonFilePrefs::in_memory()),
+            None,
+            Some(data.paths()),
+        )
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!("sleepy-drop-main-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("drop-main.ics");
+        std::fs::write(&path, "拖入课表".as_bytes()).unwrap();
+        let mut input = egui::RawInput::default();
+        input
+            .dropped_files
+            .push(std::sync::Arc::new(DroppedPathFile(path)));
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let _ = ctx.run_ui(input, |ui| app.consume_file_drop(ui.ctx()));
+        assert_eq!(Tab::Manage, app.host.session().selected());
+        assert_eq!(Some(Subpage::ImportEntry), app.subpages.last().copied());
+        assert_eq!("拖入课表", app.import_text);
     }
 
     #[test]
