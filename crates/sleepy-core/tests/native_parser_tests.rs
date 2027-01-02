@@ -128,11 +128,14 @@ C影视鉴赏|7|6|10-16双||D001||A\\|B候选||";
 // ---- 三态处置 (§7.2) ----
 
 #[test]
-fn empty_means_default_no_report() {
+fn empty_means_default_with_reminder() {
     let r = p("#sleepy-v1\nC课|||||||||");
     assert_eq!(1, r.courses.len());
     assert_eq!(1, r.courses[0].day);
-    assert!(r.warnings.is_empty());
+    assert_eq!(
+        vec!["课程「课」没有写星期和节次，已放到周一第 1 节，请核对".to_string()],
+        r.warnings
+    );
 }
 
 #[test]
@@ -586,4 +589,100 @@ fn added_course_line_backslash_supplementary_name_survives() {
     assert_eq!(1, r.courses.len());
     assert_eq!("😀", r.courses[0].course_name);
     assert!(r.dropped_lines.is_empty());
+}
+
+// ---- 原生文本解析容忍 (安卓 v1.1.3 对齐) ----
+
+#[test]
+fn tolerant_missing_day_and_span_reminders() {
+    let r =
+        p("#sleepy-v1\nC缺星期||3-4|1-16\nC缺节次|2||1-16\nC都缺\\|了|||1-16\nC完整|3|1-2|1-16");
+    assert_eq!(4, r.courses.len());
+    let slots: Vec<(i32, i32, i32)> = r
+        .courses
+        .iter()
+        .map(|c| (c.day, c.start_node, c.step))
+        .collect();
+    assert_eq!(vec![(1, 3, 2), (2, 1, 1), (1, 1, 1), (3, 1, 2)], slots);
+    assert_eq!(
+        vec![
+            "课程「缺星期」没有写星期，已放到周一，请核对".to_string(),
+            "课程「缺节次」没有写节次，已放到第 1 节，请核对".to_string(),
+            "课程「都缺|了」没有写星期和节次，已放到周一第 1 节，请核对".to_string(),
+        ],
+        r.warnings
+    );
+    assert!(r.dropped_lines.is_empty());
+}
+
+#[test]
+fn tolerant_bad_week_row_dropped_without_reminder() {
+    let r = p("#sleepy-v1\nC好课|1|1-2|1-16\nC坏周||1-2|1-16x");
+    assert_eq!(1, r.courses.len());
+    assert!(r.warnings.is_empty());
+    assert_eq!(1, r.dropped_lines.len());
+}
+
+#[test]
+fn tolerant_fixed_date_invalid_kept_and_reported() {
+    for value in ["2026-02-30", "2026/03/04", "abc"] {
+        let line = format!("C高数|3|1-2|1-16||||||||{value}");
+        let r = p(&format!("#sleepy-v1\n{line}"));
+        assert_eq!(1, r.courses.len(), "value={value}");
+        let c = &r.courses[0];
+        assert_eq!((3, 1, 2), (c.day, c.start_node, c.step), "value={value}");
+        assert_eq!(
+            (1, 16, 0),
+            (c.start_week, c.end_week, c.week_type),
+            "value={value}"
+        );
+        assert_eq!(None, c.fixed_date, "value={value}");
+        assert_eq!(vec![line.clone()], r.dropped_lines, "value={value}");
+    }
+    let valid = p("#sleepy-v1\nC高数|3|1-2|1-16||||||||2026-03-04");
+    assert_eq!(Some("2026-03-04".to_string()), valid.courses[0].fixed_date);
+    assert!(valid.dropped_lines.is_empty());
+    let blank = p("#sleepy-v1\nC高数|3|1-2|1-16||||||||  |x");
+    assert_eq!(None, blank.courses[0].fixed_date);
+    assert!(blank.dropped_lines.is_empty());
+}
+
+#[test]
+fn tolerant_node_span_en_dash_and_bad_spans_dropped() {
+    let r = p("#sleepy-v1\nC好课|1|5–6|1-16\nC逗号节|2|5,6|1-16\nC三x节|3|3x|1-16");
+    assert_eq!(1, r.courses.len());
+    assert_eq!((5, 2), (r.courses[0].start_node, r.courses[0].step));
+    assert_eq!(2, r.dropped_lines.len());
+}
+
+#[test]
+fn tolerant_code_fence_wrappers_accepted() {
+    let docs = [
+        "```\n#sleepy-v1\nC高数|1|1-2|1-16\n```",
+        "```text\n#sleepy-v1\nC高数|1|1-2|1-16\n````",
+        "``` text\n#sleepy-v1\nC高数|1|1-2|1-16\n```",
+    ];
+    for doc in docs {
+        let r = p(doc);
+        assert_eq!(1, r.courses.len(), "doc={doc:?}");
+        assert!(
+            r.dropped_lines.is_empty(),
+            "doc={doc:?} dropped={:?}",
+            r.dropped_lines
+        );
+        assert!(
+            r.warnings.is_empty(),
+            "doc={doc:?} warnings={:?}",
+            r.warnings
+        );
+    }
+}
+
+#[test]
+fn tolerant_stray_backtick_lines_still_dropped() {
+    for stray in ["``", "```a b", "```C高数|1|1-2|1-16", "```text```"] {
+        let r = p(&format!("#sleepy-v1\nC高数|1|1-2|1-16\n{stray}"));
+        assert_eq!(1, r.courses.len(), "stray={stray}");
+        assert_eq!(vec![stray.to_string()], r.dropped_lines);
+    }
 }

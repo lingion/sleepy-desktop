@@ -204,6 +204,13 @@ fn is_magic_line(line: &str) -> bool {
     detect_version(line) >= 1
 }
 
+static CODE_FENCE_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^`{3,}\s*[^\s`|]*$").unwrap());
+
+fn is_code_fence(line: &str) -> bool {
+    CODE_FENCE_REGEX.is_match(line).unwrap_or(false)
+}
+
 /// Kotlin String.take(40) = UTF-16 code unit 截断(基线 :541)。增补字符跨界时
 /// Kotlin 会留下孤立高位代理; Rust String 无法承载, 用 U+FFFD 替换该半个字符
 /// (全仓唯一表达力分歧, 仅影响 droppedLines 展示文本, 不影响解析判定)。
@@ -441,6 +448,9 @@ fn parse_native(
         if line.is_empty() {
             continue;
         }
+        if is_code_fence(line) {
+            continue;
+        }
         if line.starts_with('#') {
             if is_magic_line(line) {
                 dropped.push(shorten(line));
@@ -503,6 +513,7 @@ fn parse_native(
                     &mut courses,
                     &mut token_by_index,
                     &mut dropped,
+                    &mut warnings,
                 );
             }
             _ => {
@@ -730,6 +741,7 @@ fn parse_course_line(
     courses: &mut Vec<Course>,
     token_by_index: &mut Vec<String>,
     dropped: &mut Vec<String>,
+    warnings: &mut Vec<String>,
 ) {
     let body = drop_first_char(line);
     let mut cols = split_respecting_escape(body);
@@ -892,10 +904,24 @@ fn parse_course_line(
         String::new()
     };
     let fixed_date = if cols.len() >= 12 && !kotlin_is_blank(&text(11)) {
-        strict_iso_date(&text(11))
+        let parsed = strict_iso_date(&text(11));
+        if parsed.is_none() {
+            mark_clamped(dropped);
+        }
+        parsed
     } else {
         None
     };
+
+    if day_raw.is_empty() && span_raw.is_empty() {
+        warnings.push(format!(
+            "课程「{name}」没有写星期和节次，已放到周一第 1 节，请核对"
+        ));
+    } else if day_raw.is_empty() {
+        warnings.push(format!("课程「{name}」没有写星期，已放到周一，请核对"));
+    } else if span_raw.is_empty() {
+        warnings.push(format!("课程「{name}」没有写节次，已放到第 1 节，请核对"));
+    }
 
     let selected_vec: Vec<i32> = week_parsed
         .selected

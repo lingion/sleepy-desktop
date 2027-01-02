@@ -381,3 +381,18 @@ fn added_unescape_backslash_supplementary_recombines() {
     assert_eq!("😀", unescape("😀"));
     assert_eq!("a|b", unescape("a\\|b"));
 }
+
+// ---- 原生文本解析容忍 (安卓 v1.1.3 对齐) ----
+
+#[test]
+fn tolerant_node_span_en_dash() {
+    assert_eq!(Some((5, 6)), parse_node_span("5–6"));
+}
+
+#[test]
+fn tolerant_week_suffix_traditional_odd_even() {
+    assert_eq!(Some(ws(1, 15, 1)), parse_week_spec("1-15單"));
+    assert_eq!(parse_week_spec("1-15单"), parse_week_spec("1-15單"));
+    assert_eq!(Some(ws(2, 16, 2)), parse_week_spec("2-16雙"));
+    assert_eq!(parse_week_spec("2-16双"), parse_week_spec("2-16雙"));
+}

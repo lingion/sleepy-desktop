@@ -320,7 +320,7 @@ pub fn parse_node_span(s: &str) -> Option<(i32, i32)> {
     if t.is_empty() {
         return None;
     }
-    let parts: Vec<&str> = t.split('-').collect();
+    let parts: Vec<&str> = t.split(['-', '–']).collect();
     match parts.len() {
         1 => kotlin_to_int(parts[0]).map(|v| (v, v)),
         2 => Some((kotlin_to_int(parts[0])?, kotlin_to_int(parts[1])?)),
@@ -364,7 +364,7 @@ static EXPLICIT_WEEK_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static WEEK_SHAPE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\d+)(?:([-~–—〜至])(\d+))?(单|双|定|散|奇|偶|o|odd|e|even)?$").unwrap()
+    Regex::new(r"^(\d+)(?:([-~–—〜至])(\d+))?(单|單|双|雙|定|散|奇|偶|o|odd|e|even)?$").unwrap()
 });
 
 /// 周次五形态 + 容忍后缀 → WeekSpec; 形状非法 → None。反写区间(E<S)交调用方钳制(基线 :191-216)。
@@ -399,8 +399,8 @@ pub fn parse_week_spec(s: &str) -> Option<WeekSpec> {
             }
         }
         Some(g) => match g.as_str() {
-            "单" | "奇" | "o" | "odd" => 1,
-            "双" | "偶" | "e" | "even" => 2,
+            "单" | "單" | "奇" | "o" | "odd" => 1,
+            "双" | "雙" | "偶" | "e" | "even" => 2,
             "定" | "散" => 3,
             _ => return None,
         },
